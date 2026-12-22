@@ -414,6 +414,7 @@ namespace CNA::Gameplay
                 }
                 renderer_name_ = active;
                 renderer_ = std::make_unique<SceneRenderer>(getGraphicsDeviceProperty(), run_.session.assets());
+                run_.session.setModelProvider(renderer_->meshes());
                 audio_ = std::make_unique<AudioPlayer>(run_.session.assets());
                 // Here rather than before the window: a behaviour's onInitialize may create resources.
                 if (const std::string why = run_.session.openScene(run_.options.scene); !why.empty())

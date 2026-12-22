@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MS-PL
+#include "AnimatedModel.hpp"
 #include "TestHarness.hpp"
 
 #include <algorithm>
@@ -9,6 +10,7 @@
 
 #include "CNA/Studio/Assets/AssetDatabase.hpp"
 #include "CNA/Studio/Editor/EditorSession.hpp"
+#include "CNA/Studio/Editor/SceneViewport.hpp"
 #include "CNA/Studio/Scene/BuiltinComponents.hpp"
 
 using namespace CNA::Studio;
@@ -143,6 +145,37 @@ CNA_STUDIO_TEST(ATextureOrAModelBecomesAnEntityWhereItIsDropped)
     CNA_STUDIO_EXPECT(entity->findComponent(BuiltinComponentIds::kTransform)->getProperty("position").get<StudioVector3>() == (StudioVector3{1, 2, 3}));
     CNA_STUDIO_EXPECT(it.session.studio().getPrimarySelection() == made && !it.session.studio().getSelectedAsset().isValid());
     CNA_STUDIO_EXPECT(!it.session.placeAsset(it.session.createMaterial()).isValid());
+}
+
+CNA_STUDIO_TEST(AModelWithAnimationsMovesAndItsNamesAreOffered)
+{
+    Project3D it{"animated"};
+    AnimatedModel::write(it.root / "Column.gltf");
+    const Uuid model = it.session.importFiles({(it.root / "Column.gltf").string()}, "Assets/Models").front();
+    const Uuid column = it.session.placeAsset(model, StudioVector3{});
+    CNA_STUDIO_EXPECT(it.session.scene().findEntity(column)->findComponent(BuiltinComponentIds::kModelAnimation) != nullptr);
+    const auto clips = it.session.choicesFor("CNA.ModelAnimation/clip");
+    CNA_STUDIO_EXPECT(clips.size() == 4 && clips[0].second.empty() && clips[2].second == "Slide" && it.session.choicesFor("CNA.ModelAnimation/speed").empty());
+
+    // It moves in the scene view while it is selected, from the beginning, and the scene stays as it is.
+    SceneViewport view{it.session};
+    view.setAssets([&](const Uuid& id) { return it.session.studio().getMeshes().get(it.session.studio().getAssets(), id); }, [](const Uuid&) { return StudioVector2{}; });
+    it.session.setProperty(column, BuiltinComponentIds::kModelAnimation, "clip", PropertyValue{std::string{"Slide"}});
+    const Uuid held = it.session.create("mesh.box", column, StudioVector3{});
+    CNA_STUDIO_EXPECT(it.session.addComponent(held, BuiltinComponentIds::kFollowJoint));
+    const auto joints = it.session.choicesFor("CNA.FollowJoint/joint");
+    CNA_STUDIO_EXPECT(joints.size() == 5 && joints[0].second.empty());
+    it.session.setProperty(held, BuiltinComponentIds::kFollowJoint, "joint", PropertyValue{std::string{"Block"}});
+    const std::uint64_t before = it.session.revision();
+    const auto place = [&] { return view.world().find(held)->transform().worldPosition(); };
+    const auto isAt = [&](const StudioVector3& wanted) { return length(subtract(place(), wanted)) < 1e-4f; };
+    view.refresh();
+    CNA_STUDIO_EXPECT(isAt({0, 1.5f, 0}));
+    CNA_STUDIO_EXPECT(!view.animate(0.5f) && isAt({0, 1.5f, 0}));
+    it.session.select(column);
+    view.refresh();
+    CNA_STUDIO_EXPECT(view.animate(0.5f) && isAt({1.5f, 1.5f, 0}));
+    CNA_STUDIO_EXPECT(it.session.revision() >= before && it.session.scene().findEntity(held)->findComponent(BuiltinComponentIds::kTransform)->getProperty("position").get<StudioVector3>() == StudioVector3{});
 }
 
 CNA_STUDIO_TEST(APrefabIsMadePlacedOverriddenAppliedAndReverted)

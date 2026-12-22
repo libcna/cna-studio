@@ -494,8 +494,7 @@ namespace CNA::Studio
                 // information told truthfully: a control that does nothing teaches a user that the
                 // editor lies, which is worse than the gap it stands in for (STUDIO-10004).
                 fact("animationCount", "Animations", PropertyType::Integer, PropertyValue{0},
-                     "How many the file carries. Studio does not import animations yet, so this "
-                     "is what would be lost by baking this model into a build today."),
+                     "How many the file carries. A Model Animation component plays them."),
                 // The number the importer has always counted and never shown. "0 triangles" beside
                 // a 4 MB file diagnoses one kind of silent loss; this diagnoses the other.
                 fact("skippedPrimitives", "Skipped", PropertyType::Integer, PropertyValue{0},

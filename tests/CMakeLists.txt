@@ -119,7 +119,7 @@ target_compile_definitions(cna-studio-tests PRIVATE
 target_compile_definitions(cna-studio-tests PRIVATE
     CNA_STUDIO_SOURCE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/..")
 
-target_include_directories(cna-studio-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_include_directories(cna-studio-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/../gameplay/tests")
 target_link_libraries(cna-studio-tests PRIVATE
     cna-studio-code
     cna-studio-editor-core

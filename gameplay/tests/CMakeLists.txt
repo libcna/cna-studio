@@ -5,6 +5,7 @@ add_executable(cna-gameplay-tests
     PhysicsTests.cpp
     ProfileTests.cpp
     ParticleTests.cpp
+    ModelAnimationTests.cpp
     ComponentTests.cpp
     SceneInstanceTests.cpp
     PlaySessionTests.cpp

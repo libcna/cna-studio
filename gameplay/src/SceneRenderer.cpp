@@ -9,6 +9,7 @@
 #include "CNA/Studio/Assets/ImageDecode.hpp"
 #include "CNA/Studio/Assets/MaterialDocument.hpp"
 #include "CNA/Studio/Assets/ModelImport.hpp"
+#include "CNA/Studio/Core/ModelPose.hpp"
 #include "CNA/Studio/Assets/TextureImport.hpp"
 #include "CNA/Studio/Scene/SceneSky.hpp"
 
@@ -20,14 +21,17 @@
 #include "CnaEngine/Graphics/ShadowMap.hpp"
 #include "Microsoft/Xna/Framework/Graphics/PunctualLightEXT.hpp"
 #include "Microsoft/Xna/Framework/Graphics/SamplerState.hpp"
+#include "Microsoft/Xna/Framework/Graphics/SkinnedPbrEffect.hpp"
 #include "Microsoft/Xna/Framework/Graphics/TextureCube.hpp"
 #include "Microsoft/Xna/Framework/Graphics/VertexPositionColorTexture.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <exception>
 #include <map>
 #include <optional>
+#include <set>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -150,8 +154,27 @@ namespace CNA::Gameplay
 
     struct SceneRenderer::Impl
     {
-        struct GpuPart { eng::GpuMesh mesh; std::string name; int material = -1; };
-        struct Model { Studio::MeshData source; std::vector<GpuPart> parts; };
+        /** @brief As much of a part as follows few enough joints for one draw. */
+        struct SkinnedPiece
+        {
+            eng::GpuMesh mesh;
+            std::vector<std::uint16_t> joints;  ///< Of the skin, in the order of the mesh's own indices.
+            std::vector<float> reach;           ///< How far from each of them its vertices were bound.
+        };
+        struct GpuPart
+        {
+            eng::GpuMesh mesh;
+            std::string name;
+            int material = -1;
+            std::size_t source = 0;  ///< Of the model's parts.
+            std::optional<std::vector<SkinnedPiece>> pieces;  ///< Made when it is first animated.
+        };
+        struct Model
+        {
+            Studio::MeshData source;
+            std::vector<GpuPart> parts;
+            std::vector<std::optional<Matrix>> restInverse;  ///< For each node, from the model to it, as the file was saved.
+        };
 
         gfx::GraphicsDevice& device;
         const Studio::AssetDatabase& assets;
@@ -197,6 +220,8 @@ namespace CNA::Gameplay
 
         std::unique_ptr<gfx::BasicEffect> spriteEffect;
         std::unique_ptr<gfx::Texture2D> white;
+        std::deque<std::vector<xna::Matrix>> palettes;  ///< Of this frame's animated models; a deque, as items point into it.
+        std::size_t usedPalettes = 0;
         std::unique_ptr<gfx::Texture2D> dot;  ///< Round, and gone towards its edge.
         std::vector<Vector3> particleCorners;
         std::vector<Color> particleColors;
@@ -326,6 +351,65 @@ namespace CNA::Gameplay
             return slot.get();
         }
 
+        std::vector<SkinnedPiece> makePieces(const Studio::MeshPart& part, const Studio::ModelSkin& skin)
+        {
+            std::vector<SkinnedPiece> pieces;
+            Studio::MeshPart cut;
+            std::vector<std::uint16_t> joints;
+            std::vector<int> slotOf(skin.joints.size(), -1);
+            std::unordered_map<std::uint32_t, std::uint32_t> vertexOf;
+            const auto finish = [&] {
+                if (cut.indices.empty()) { return; }
+                std::vector<float> reach(joints.size(), 0.0f);
+                for (std::size_t i = 0; i < joints.size(); ++i)
+                {
+                    const Matrix bind = Studio::invert(skin.inverseBind[joints[i]]).value_or(Matrix{});
+                    for (std::size_t v = 0; v < cut.vertices.size(); ++v)
+                    {
+                        for (std::size_t k = 0; k < 4; ++k)
+                        {
+                            if (cut.influences[v].weights[k] > 0.0f && cut.influences[v].joints[k] == i) { reach[i] = std::max(reach[i], length(cut.vertices[v].position - Vector3{bind.m41, bind.m42, bind.m43})); }
+                        }
+                    }
+                }
+                pieces.push_back({upload(cut, false), std::exchange(joints, {}), std::move(reach)});
+                cut = {};
+                std::ranges::fill(slotOf, -1);
+                vertexOf.clear();
+            };
+            for (std::size_t triangle = 0; triangle + 2 < part.indices.size(); triangle += 3)
+            {
+                std::set<std::uint16_t> fresh;
+                for (std::size_t corner = 0; corner < 3; ++corner)
+                {
+                    const Studio::MeshInfluence& influence = part.influences[part.indices[triangle + corner]];
+                    for (std::size_t k = 0; k < 4; ++k) { if (influence.weights[k] > 0.0f && slotOf[influence.joints[k]] < 0) { fresh.insert(influence.joints[k]); } }
+                }
+                if (joints.size() + fresh.size() > static_cast<std::size_t>(gfx::SkinnedPbrEffect::MaxBones))
+                {
+                    finish();
+                    triangle -= 3;  // Once more, for the next piece.
+                    continue;
+                }
+                for (const std::uint16_t joint : fresh) { slotOf[joint] = static_cast<int>(joints.size()); joints.push_back(joint); }
+                for (std::size_t corner = 0; corner < 3; ++corner)
+                {
+                    const std::uint32_t from = part.indices[triangle + corner];
+                    const auto [place, added] = vertexOf.try_emplace(from, static_cast<std::uint32_t>(cut.vertices.size()));
+                    if (added)
+                    {
+                        cut.vertices.push_back(part.bound[from]);
+                        Studio::MeshInfluence influence = part.influences[from];
+                        for (std::size_t k = 0; k < 4; ++k) { influence.joints[k] = influence.weights[k] > 0.0f ? static_cast<std::uint16_t>(slotOf[influence.joints[k]]) : std::uint16_t{0}; }
+                        cut.influences.push_back(influence);
+                    }
+                    cut.indices.push_back(place->second);
+                }
+            }
+            finish();
+            return pieces;
+        }
+
         eng::GpuMesh upload(const Studio::MeshPart& part, bool importedYDown)
         {
             // Mirroring Y leaves an import, which winds its faces along the normals in a +Y down
@@ -344,7 +428,13 @@ namespace CNA::Gameplay
             // The engine's bitangent runs with v, which is down the picture. In a normal map as glTF has
             // it, and as Studio's materials do, green is up the picture.
             for (xna::Vector4& tangent : data.tangents) { tangent.W = -tangent.W; }
-            return eng::GpuMesh::Upload(device, data, eng::VertexLayout::PositionNormalTangentTexture());
+            if (importedYDown || part.influences.empty()) { return eng::GpuMesh::Upload(device, data, eng::VertexLayout::PositionNormalTangentTexture()); }
+            for (const Studio::MeshInfluence& influence : part.influences)
+            {
+                data.blendIndices.push_back({static_cast<std::uint8_t>(influence.joints[0]), static_cast<std::uint8_t>(influence.joints[1]), static_cast<std::uint8_t>(influence.joints[2]), static_cast<std::uint8_t>(influence.joints[3])});
+                data.blendWeights.emplace_back(influence.weights[0], influence.weights[1], influence.weights[2], influence.weights[3]);
+            }
+            return eng::GpuMesh::Upload(device, data, eng::VertexLayout::PositionNormalTangentTextureSkinned());
         }
 
         const eng::GpuMesh& primitive(PrimitiveShape shape)
@@ -368,10 +458,11 @@ namespace CNA::Gameplay
             for (const Studio::MeshPart& part : imported.mesh.parts)
             {
                 if (part.vertices.empty() || part.indices.size() < 3) { continue; }
-                try { made->parts.push_back({upload(part, true), part.name, part.materialIndex}); }
+                try { made->parts.push_back({upload(part, true), part.name, part.materialIndex, static_cast<std::size_t>(&part - imported.mesh.parts.data()), {}}); }
                 catch (const std::exception& error) { problem("'" + asset->sourcePath + "' part '" + part.name + "': " + error.what()); }
             }
             made->source = std::move(imported.mesh);
+            for (const Matrix& place : Studio::ModelPose{made->source}.places(made->source)) { made->restInverse.push_back(Studio::invert(place)); }
             slot = std::move(made);
             return slot.get();
         }
@@ -497,11 +588,65 @@ namespace CNA::Gameplay
             casts.push_back(castsShadow ? 1 : 0);
         }
 
+        /** @brief Draws @p part as @p places have it. @return False when it is to be drawn as it is. */
+        bool addSkinned(const Model& model, GpuPart& part, eng::Material& surface, const Matrix& matrix, const std::vector<Matrix>& places, const ModelRenderer& renderer)
+        {
+            const Studio::MeshPart& source = model.source.parts[part.source];
+            if (source.skin < 0) { return false; }
+            if (!device.SupportsRendererFeatureEXT(CNA::RendererFeature::SkinnedPbrEffectShading)) { problem("this renderer does not bend models with a skeleton"); return false; }
+            const Studio::ModelSkin& skin = model.source.skins[static_cast<std::size_t>(source.skin)];
+            if (!part.pieces)
+            {
+                part.pieces.emplace();
+                try { part.pieces = makePieces(source, skin); }
+                catch (const std::exception& error) { problem("model part '" + part.name + "': " + error.what()); }
+            }
+            const std::vector<Matrix> palette = skinPalette(skin, places);
+            const Matrix sized = Studio::createScale({model.source.scale, model.source.scale, model.source.scale});
+            const auto largest = [](const Matrix& m) { return std::max({length({m.m11, m.m12, m.m13}), length({m.m21, m.m22, m.m23}), length({m.m31, m.m32, m.m33})}); };
+            for (const SkinnedPiece& piece : *part.pieces)
+            {
+                if (usedPalettes == palettes.size()) { palettes.emplace_back(); }
+                std::vector<xna::Matrix>& bones = palettes[usedPalettes++];
+                bones.clear();
+                Vector3 low, high;
+                for (std::size_t i = 0; i < piece.joints.size(); ++i)
+                {
+                    const Matrix bone = Studio::multiply(palette[piece.joints[i]], sized);
+                    bones.push_back(toXna(bone));
+                    // Each vertex is between where its joints alone would have it, so balls round the joints hold them all.
+                    const Matrix& joint = places[static_cast<std::size_t>(skin.joints[piece.joints[i]])];
+                    const Vector3 at = Studio::transformPosition(sized, {joint.m41, joint.m42, joint.m43});
+                    const float reach = piece.reach[i] * largest(bone);
+                    const Vector3 from = at - Vector3{reach, reach, reach}, to = at + Vector3{reach, reach, reach};
+                    low = i == 0 ? from : Vector3{std::min(low.x, from.x), std::min(low.y, from.y), std::min(low.z, from.z)};
+                    high = i == 0 ? to : Vector3{std::max(high.x, to.x), std::max(high.y, to.y), std::max(high.z, to.z)};
+                }
+                const std::size_t before = items.size();
+                add(piece.mesh, surface, matrix, renderer.castShadows, renderer.receiveShadows);
+                if (items.size() == before) { return true; }
+                items.back().bones = &bones;
+                items.back().bounds = {toXna(Studio::transformPosition(matrix, (low + high) * 0.5f)), length(high - low) * 0.5f * largest(matrix)};
+            }
+            return true;
+        }
+
+        /** @brief @p matrix for a part that is not bent but hangs on a node that moves. */
+        static Matrix carried(const Model& model, const GpuPart& part, const Matrix& matrix, const std::vector<Matrix>& places)
+        {
+            const int node = model.source.parts[part.source].node;
+            if (node < 0 || !model.restInverse[static_cast<std::size_t>(node)] || !(model.source.scale > 0.0f)) { return matrix; }
+            const float size = model.source.scale;
+            const Matrix moved = Studio::multiply(*model.restInverse[static_cast<std::size_t>(node)], places[static_cast<std::size_t>(node)]);
+            return Studio::multiply(Studio::multiply(Studio::multiply(Studio::createScale({1.0f / size, 1.0f / size, 1.0f / size}), moved), Studio::createScale({size, size, size})), matrix);
+        }
+
         void collect(const World& world)
         {
             items.clear();
             casts.clear();
             usedMaterials = 0;
+            usedPalettes = 0;
             world.each<MeshRenderer>([&](MeshRenderer& renderer) {
                 eng::Material& surface = newMaterial();
                 if (const Studio::MaterialDocument* chosen = material(renderer.material.id)) { apply(surface, *chosen); }
@@ -519,7 +664,9 @@ namespace CNA::Gameplay
                 Model* shown = model(renderer.model.id);
                 if (shown == nullptr) { return; }
                 const Matrix matrix = renderMatrix(renderer.entity());
-                for (const GpuPart& part : shown->parts)
+                const ModelAnimation* animation = renderer.entity().get<ModelAnimation>();
+                const bool moves = animation != nullptr && animation->isEnabled() && !animation->places().empty() && animation->places().size() == shown->source.nodes.size();
+                for (GpuPart& part : shown->parts)
                 {
                     eng::Material& surface = newMaterial();
                     Uuid wanted = renderer.material.id;
@@ -532,7 +679,8 @@ namespace CNA::Gameplay
                     {
                         apply(surface, shown->source.materials[static_cast<std::size_t>(part.material)]);
                     }
-                    add(part.mesh, surface, matrix, renderer.castShadows, renderer.receiveShadows);
+                    if (moves && addSkinned(*shown, part, surface, matrix, animation->places(), renderer)) { continue; }
+                    add(part.mesh, surface, moves ? carried(*shown, part, matrix, animation->places()) : matrix, renderer.castShadows, renderer.receiveShadows);
                 }
             });
         }

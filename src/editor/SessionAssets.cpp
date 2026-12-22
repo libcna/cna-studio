@@ -365,6 +365,12 @@ namespace CNA::Studio::Editor
                 return {};
             }
             entity.setParentId(parent);
+            if (record->type == AssetType::Model)
+            {
+                // What comes with animations is to move.
+                const MeshData* model = studio_.getMeshes().get(studio_.getAssets(), asset);
+                if (model != nullptr && !model->clips.empty()) { (void)entity.addComponent(StudioComponent{BuiltinComponentIds::kModelAnimation}); }
+            }
             if (scene().getCoordinates() == SceneCoordinates::YUp) { studioPrepareFor3D(entity); }
             made = entity.getId();
             execute(std::make_unique<CreateEntityCommand>(studio_.getScene(), std::move(entity)));

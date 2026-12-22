@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: MS-PL
+#include "AnimatedModel.hpp"
+#include "CNA/Gameplay/Components.hpp"
+#include "CNA/Gameplay/World.hpp"
+#include "CNA/Studio/Assets/ModelImport.hpp"
+#include "CNA/Studio/Core/ModelPose.hpp"
+#include "TestHarness.hpp"
+
+#include <algorithm>
+#include <filesystem>
+
+using namespace CNA::Gameplay;
+namespace fs = std::filesystem;
+
+namespace
+{
+    bool near(const Vector3& a, const Vector3& b, float by = 1e-4f) { return length(a - b) <= by; }
+
+    CNA::Studio::MeshData load(float scale = 1.0f)
+    {
+        const fs::path path = fs::temp_directory_path() / ("cna-animated-" + Uuid::generate().toString() + ".gltf");
+        AnimatedModel::write(path);
+        CNA::Studio::ModelImportSettings settings;
+        settings.scaleFactor = scale;
+        CNA::Studio::ModelImportResult result = CNA::Studio::loadModel(path.string(), settings);
+        fs::remove(path);
+        CNA_STUDIO_EXPECT(result.succeeded && result.warnings.empty());
+        return std::move(result.mesh);
+    }
+
+    /** @brief Where the vertex bound at @p at is, as the renderer places it, in the file's frame. */
+    Vector3 bent(const CNA::Studio::MeshData& model, const std::vector<Matrix>& places, const Vector3& at)
+    {
+        const CNA::Studio::MeshPart& part = model.parts.front();
+        const std::vector<Matrix> palette = skinPalette(model.skins.front(), places);
+        for (std::size_t i = 0; i < part.bound.size(); ++i)
+        {
+            if (!near(part.bound[i].position, at)) { continue; }
+            Vector3 sum;
+            for (std::size_t k = 0; k < 4; ++k) { sum += CNA::Studio::transformPosition(palette[part.influences[i].joints[k]], at) * part.influences[i].weights[k]; }
+            return sum;
+        }
+        return {999, 999, 999};
+    }
+}
+
+CNA_STUDIO_TEST(AModelBringsItsSkeletonAndAnimations)
+{
+    const CNA::Studio::MeshData model = load(2.0f);
+    CNA_STUDIO_EXPECT_EQ(model.parts.size(), std::size_t{2});
+    CNA_STUDIO_EXPECT(model.nodes.size() == 4 && model.skins.size() == 1 && model.clips.size() == 3 && model.clips[0].name == "Bend" && model.clips[0].duration == 1.0f);
+    for (std::size_t i = 0; i < model.nodes.size(); ++i) { CNA_STUDIO_EXPECT(model.nodes[i].parent < static_cast<int>(i)); }
+    // At rest it is where the skeleton has it, whatever the mesh's node says: 2 high, twice as large, +Y down.
+    CNA_STUDIO_EXPECT(near(model.boundsMin, {-0.4f, -4.0f, -0.4f}) && near(model.boundsMax, {0.4f, 0.0f, 0.4f}));
+    const CNA::Studio::MeshPart& column = model.parts.front();
+    CNA_STUDIO_EXPECT(column.bound.size() == column.vertices.size() && column.influences.size() == column.vertices.size() && model.parts[1].skin < 0);
+    // It has no normals of its own. Those that are made for it look outwards in both frames.
+    for (std::size_t i = 0; i < column.bound.size(); ++i)
+    {
+        const Vector3 normal = column.bound[i].normal, at = column.bound[i].position;
+        const Vector3 out = normal.y > 0.5f ? Vector3{0, 1, 0} : normal.y < -0.5f ? Vector3{0, -1, 0} : normalize(Vector3{at.x * std::fabs(normal.x), 0, at.z * std::fabs(normal.z)});
+        CNA_STUDIO_EXPECT(near(normal, out, 1e-3f) && (std::fabs(normal.y) < 0.5f || at.y == (normal.y > 0 ? 2.0f : 0.0f)));
+        CNA_STUDIO_EXPECT(near(column.vertices[i].normal, {normal.x, -normal.y, normal.z}, 1e-3f));
+    }
+}
+
+CNA_STUDIO_TEST(APoseIsBetweenItsKeys)
+{
+    const CNA::Studio::MeshData model = load();
+    const auto at = [&](const char* clip, float seconds) { CNA::Studio::ModelPose pose{model}; pose.apply(*findClip(model, clip), seconds); return pose.places(model); };
+    CNA_STUDIO_EXPECT(near(bent(model, at("Bend", 0.0f), {0.2f, 2, 0.2f}), {0.2f, 2, 0.2f}));
+    CNA_STUDIO_EXPECT(near(bent(model, at("Bend", 1.0f), {0.2f, 2, 0.2f}), {-1, 1.2f, 0.2f}));
+    // Half the time is half the angle, and the middle ring is half with each joint.
+    const float s = std::sqrt(0.5f);
+    CNA_STUDIO_EXPECT(near(bent(model, at("Bend", 0.5f), {0.2f, 2, 0.2f}), {0.2f * s - s, 1 + s + 0.2f * s, 0.2f}));
+    CNA_STUDIO_EXPECT(near(bent(model, at("Bend", 1.0f), {0.2f, 1, 0.2f}), {0.1f, 1.1f, 0.2f}));
+    CNA_STUDIO_EXPECT(near(bent(model, at("Bend", 1.0f), {0.2f, 0, 0.2f}), {0.2f, 0, 0.2f}));
+    CNA_STUDIO_EXPECT(near(bent(model, at("Slide", 0.5f), {0.2f, 2, 0.2f}), {1.7f, 2, 0.2f}) && near(bent(model, at("Jump", 0.9f), {0.2f, 2, 0.2f}), {0.2f, 2, 0.2f}));
+    CNA_STUDIO_EXPECT(near(bent(model, at("Jump", 5.0f), {0.2f, 2, 0.2f}), {3.2f, 2, 0.2f}));
+
+    CNA::Studio::ModelTrack curve;
+    curve.between = CNA::Studio::ModelTrack::Between::Cubic;
+    curve.times = {0, 2};
+    curve.values = {0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0};
+    CNA::Studio::ModelClip clip;
+    clip.tracks.push_back(curve);
+    CNA::Studio::ModelPose pose{model};
+    pose.apply(clip, 1.0f);
+    // 0.5 * 4 for the way, and an eighth of the step times the slope of 1 at its beginning.
+    const std::vector<Matrix> places = pose.places(model);
+    CNA_STUDIO_EXPECT(std::ranges::any_of(places, [](const Matrix& place) { return std::fabs(place.m41 - 2.25f) < 1e-4f; }));
+}
+
+CNA_STUDIO_TEST(ModelAnimationPlaysGoesOverAndHoldsThings)
+{
+    for (const auto coordinates : {CNA::Studio::SceneCoordinates::YUp, CNA::Studio::SceneCoordinates::YDown})
+    {
+        const CNA::Studio::MeshData model = load(2.0f);
+        World world{std::make_shared<ComponentTypes>(), coordinates};
+        std::vector<std::string> said;
+        world.setLogSink([&](LogLevel, const std::string& text) { said.push_back(text); });
+        world.setModelProvider([&](const Uuid&) { return &model; });
+        const float up = world.isYUp() ? 1.0f : -1.0f;
+        Entity& column = world.createEntity("Column");
+        column.transform().position = {10, 0, 0};
+        column.add<ModelRenderer>().model.id = Uuid::generate();
+        ModelAnimation& animation = column.add<ModelAnimation>();
+        Entity& sword = world.createEntity("Sword", &column);
+        sword.add<FollowJoint>().joint = "Block";
+
+        world.advance(0.5f);
+        CNA_STUDIO_EXPECT(std::fabs(animation.time() - 0.5f) < 1e-5f && animation.clips().size() == 3 && animation.duration() == 1.0f);
+        // "Block" is half a unit above "Tip", which has turned by 45 degrees; all of it twice as large.
+        const float s = std::sqrt(0.5f);
+        CNA_STUDIO_EXPECT(near(animation.joint("Block")->position, {10 - s, (2 + s) * up, 0}) && near(sword.transform().worldPosition(), animation.joint("Block")->position));
+        CNA_STUDIO_EXPECT(near(rotate(sword.transform().world().rotation, {0, up, 0}), {-s, s * up, 0}));
+        CNA_STUDIO_EXPECT(!animation.joint("Nose"));
+        world.advance(0.75f);
+        CNA_STUDIO_EXPECT(std::fabs(animation.time() - 0.25f) < 1e-5f && !animation.isDone());
+
+        // Half of the way over, it is half in each.
+        animation.setTime(0.0f);
+        animation.speed = 0.0f;
+        world.advance(0.0f);
+        animation.clip = "Slide";
+        animation.blend = 1.0f;
+        world.advance(0.0f);
+        animation.setTime(1.0f - 1e-6f);
+        world.advance(0.5f);
+        CNA_STUDIO_EXPECT(near(animation.joint("Root")->position, {13, 0, 0}, 1e-3f));
+        world.advance(0.6f);
+        CNA_STUDIO_EXPECT(near(animation.joint("Root")->position, {16, 0, 0}, 1e-3f));
+
+        animation.speed = 1.0f;
+        animation.play("Bend", false);
+        world.advance(0.25f);
+        world.advance(0.25f);
+        CNA_STUDIO_EXPECT(!animation.isDone());
+        for (int i = 0; i < 8; ++i) { world.advance(0.25f); }
+        CNA_STUDIO_EXPECT(animation.isDone() && animation.time() == 1.0f && near(animation.joint("Block")->position, {9, 2 * up, 0}));
+
+        CNA_STUDIO_EXPECT(said.empty());
+        animation.clip = "Fly";
+        world.advance(0.1f);
+        world.advance(0.1f);
+        CNA_STUDIO_EXPECT(said.size() == 1 && said[0] == "the model of 'Column' has no animation 'Fly'; it has 'Bend', 'Slide', 'Jump'");
+    }
+}

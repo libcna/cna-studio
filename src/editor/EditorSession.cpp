@@ -387,6 +387,24 @@ namespace CNA::Studio::Editor
         }
     }
 
+    std::vector<std::pair<std::string, std::string>> EditorSession::choicesFor(const std::string& typeAndProperty)
+    {
+        const bool joints = typeAndProperty == std::string{BuiltinComponentIds::kFollowJoint} + "/joint";
+        if (!joints && typeAndProperty != std::string{BuiltinComponentIds::kModelAnimation} + "/clip") { return {}; }
+        const StudioEntity* entity = scene().findEntity(studio_.getPrimarySelection());
+        if (entity != nullptr && joints) { entity = scene().findEntity(entity->getParentId()); }
+        const StudioComponent* shown = entity != nullptr ? entity->findComponent(BuiltinComponentIds::kModelRenderer) : nullptr;
+        if (shown == nullptr) { return {}; }
+        const Uuid id = shown->getPropertyOrDefault("model", studio_.getComponentRegistry().find(shown->getTypeId())).get<PropertyValue::AssetReference>().id;
+        const MeshData* model = studio_.getMeshes().get(studio_.getAssets(), id);
+        std::vector<std::pair<std::string, std::string>> choices;
+        if (model == nullptr || (joints ? model->nodes.empty() : model->clips.empty())) { return choices; }
+        choices.emplace_back(joints ? "(none)" : "(the first)", "");
+        if (joints) { for (const ModelNode& node : model->nodes) { choices.emplace_back(node.name, node.name); } }
+        else { for (const ModelClip& clip : model->clips) { choices.emplace_back(clip.name, clip.name); } }
+        return choices;
+    }
+
     bool EditorSession::planComponent(CompositeCommand& plan, const Uuid& entity, const std::string& typeId)
     {
         auto command = std::make_unique<AddComponentCommand>(studio_.getScene(), studio_.getComponentRegistry(), entity, typeId);

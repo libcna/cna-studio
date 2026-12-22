@@ -12,6 +12,7 @@
 
 #include "CNA/Gameplay/ComponentType.hpp"
 #include "CNA/Gameplay/Input.hpp"
+#include "CNA/Studio/Core/MeshData.hpp"
 #include "CNA/Studio/Scene/SceneDocument.hpp"
 
 #include <functional>
@@ -84,6 +85,10 @@ namespace CNA::Gameplay
         using PrefabFactory = std::function<Entity*(World&, const Uuid& asset, Entity* parent)>;
         void setPrefabFactory(PrefabFactory factory) { prefabFactory_ = std::move(factory); }
 
+        /** @brief Lets components see the models they are about; without it there are none. */
+        void setModelProvider(Studio::MeshProvider provider) { models_ = std::move(provider); }
+        [[nodiscard]] const Studio::MeshData* model(const AssetRef& asset) const { return models_ && asset.isSet() ? models_(asset.id) : nullptr; }
+
         // -- running ----------------------------------------------------------------------------
         /**
          * @brief Initialises and enables everything created so far.
@@ -133,7 +138,7 @@ namespace CNA::Gameplay
         {
             std::map<std::string, Cost> behaviours;  ///< By type.
             double physics = 0.0;
-            double effects = 0.0;  ///< Sprite animations and particles.
+            double effects = 0.0;  ///< Animations and particles.
         };
         /** @brief Measures from now on, or no longer. Studio's Profiler asks for it. */
         void setProfiling(bool profiling) { profiling_ = profiling; }
@@ -182,6 +187,7 @@ namespace CNA::Gameplay
         Touches touching_;
         std::unique_ptr<Physics> physics_;
         PrefabFactory prefabFactory_;
+        Studio::MeshProvider models_;
         Input input_;
         bool started_ = false;
         int phaseDepth_ = 0;

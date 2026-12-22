@@ -149,8 +149,12 @@ namespace CNA::Studio::Editor
         seenScene_ = session_.sceneRevision();
         world_ = std::make_unique<World>(types_, session_.scene().getCoordinates(), WorldMode::Preview);
         world_->setPrefabFactory(prefabFactoryFor(session_.studio().getAssets()));
+        world_->setModelProvider([this](const Uuid& id) { return meshes_ ? meshes_(id) : nullptr; });
         // Types that only the game has are missing here by design; the Problems panel reports others.
         (void)instantiateScene(*world_, session_.scene());
+        // At the beginning of the animation.
+        world_->each<ModelAnimation>([](ModelAnimation& animation) { animation.advance(0.0f); });
+        world_->each<FollowJoint>([](FollowJoint& follower) { follower.follow(); });
         // As if they had been there for a while: a changed value is seen at once.
         world_->each<ParticleEmitter>([&](ParticleEmitter& emitter) {
             if (!animated_ && !session_.studio().isSelected(emitter.entity().id())) { return; }
@@ -180,7 +184,14 @@ namespace CNA::Studio::Editor
         if (world_ == nullptr) { return false; }
         bool any = false;
         if (animated_) { world_->each<SpriteAnimation>([&](SpriteAnimation& animation) { animation.advance(seconds); any = true; }); }
-        // Particles are only seen when they move, so those of what is selected always do.
+        // Models and particles are only judged when they move, so those of what is selected always do.
+        bool models = false;
+        world_->each<ModelAnimation>([&](ModelAnimation& animation) {
+            if (!animated_ && !session_.studio().isSelected(animation.entity().id())) { return; }
+            animation.advance(seconds);
+            models = true;
+        });
+        if (models) { world_->each<FollowJoint>([](FollowJoint& follower) { follower.follow(); }); any = true; }
         world_->each<ParticleEmitter>([&](ParticleEmitter& emitter) {
             if (!animated_ && !session_.studio().isSelected(emitter.entity().id())) { return; }
             if (emitter.isDone()) { emitter.restart(); }

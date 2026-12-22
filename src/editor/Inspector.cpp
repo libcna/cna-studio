@@ -152,6 +152,7 @@ namespace CNA::Studio::Editor
             {
                 const PropertyValue value = component.getPropertyOrDefault(property.name, type);
                 text += "," + property.name;
+                for (const auto& [name, choice] : session_.choicesFor(component.getTypeId() + "/" + property.name)) { text += "\"" + choice; }
                 if (property.type == PropertyType::List) { text += std::to_string(value.get<PropertyValue::ListValue>().items.size()); }
                 if (!property.appliesWhen.isAlways())
                 {
@@ -372,6 +373,12 @@ namespace CNA::Studio::Editor
                           const std::string shown = value.toDisplayString();
                           raw->setText(shown.empty() ? "\u2013" : shown);
                       }};
+        }
+        else if (const auto choices = session_.choicesFor(nodeId); !choices.empty())
+        {
+            std::vector<std::pair<std::string, PropertyValue>> options;
+            for (const auto& [name, value] : choices) { options.emplace_back(name, PropertyValue{value}); }
+            editor = makeChoice(nodeId, std::move(options), commit);
         }
         else { editor = makeEditor(property, nodeId, commit); }
         auto label = std::make_shared<Label>(property.displayName.empty() ? property.name : property.displayName);

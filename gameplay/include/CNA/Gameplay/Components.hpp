@@ -6,10 +6,12 @@
  * @brief The components every game has. Their type ids and fields are those of `.cnascene`.
  *
  * They are data: the renderer and the audio player read them, and none has a callback of its own,
- * except that `World` advances `SpriteAnimation`.
+ * except that `World` advances animations and particles.
  */
 
 #include "CNA/Gameplay/ComponentType.hpp"
+#include "CNA/Studio/Core/ModelPose.hpp"
+#include "CNA/Studio/Scene/SceneTransform.hpp"
 
 namespace CNA::Gameplay
 {
@@ -65,6 +67,61 @@ namespace CNA::Gameplay
         std::vector<std::pair<std::string, AssetRef>> partMaterials;
         bool castShadows = true;
         bool receiveShadows = true;
+    };
+
+    /**
+     * @brief Plays the animations that came with the model of the `ModelRenderer` beside it.
+     *
+     * Give `clip` another name, or call `play`, and it goes over to that one within `blend` seconds.
+     */
+    class ModelAnimation final : public Component
+    {
+    public:
+        static void describe(ComponentType<ModelAnimation>& type);
+        std::string clip;  ///< The model's first one when empty.
+        float speed = 1.0f;
+        bool loop = true;
+        bool playing = true;
+        float blend = 0.2f;
+
+        /** @brief From its beginning, also when it is the one that plays. */
+        void play(std::string name, bool looping = true);
+        /** @brief Whether one that does not loop has come to its end. */
+        [[nodiscard]] bool isDone() const;
+        [[nodiscard]] float time() const { return time_; }
+        void setTime(float seconds) { time_ = seconds; }
+        /** @brief Seconds of the one that plays; 0 when the model has none of that name. */
+        [[nodiscard]] float duration() const;
+        /** @brief The names the model has. */
+        [[nodiscard]] std::vector<std::string> clips() const;
+        /** @brief Where a joint is in the scene since the last frame, for a sword in a hand. */
+        [[nodiscard]] std::optional<Studio::WorldTransform> joint(std::string_view name) const;
+
+        /** @brief The world calls this once per frame, between update and late update. */
+        void advance(float seconds);
+        /** @brief For the renderer: each node's place in the model, in the frame of its file. */
+        [[nodiscard]] const std::vector<Matrix>& places() const { return places_; }
+
+    private:
+        friend class FollowJoint;
+        [[nodiscard]] const Studio::MeshData* model() const;
+        [[nodiscard]] std::optional<Studio::ModelNode> node(std::string_view name) const;
+        struct Playing { std::string clip; float time = 0.0f; bool loop = true; };
+        std::optional<std::string> current_;
+        float time_ = 0.0f;
+        std::optional<Playing> before_;
+        float faded_ = 0.0f;
+        std::string missing_;
+        std::vector<Matrix> places_;
+    };
+
+    /** @brief Keeps the entity at a joint of its parent's `ModelAnimation`. Its scale stays its own. */
+    class FollowJoint final : public Component
+    {
+    public:
+        static void describe(ComponentType<FollowJoint>& type);
+        std::string joint;
+        void follow();
     };
 
     enum class SpriteFlip { None, Horizontal, Vertical, Both };

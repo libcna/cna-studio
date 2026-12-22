@@ -273,6 +273,33 @@ namespace CNA::Studio
             return descriptor;
         }
 
+        ComponentDescriptor makeModelAnimation()
+        {
+            ComponentDescriptor descriptor;
+            descriptor.typeId = BuiltinComponentIds::kModelAnimation;
+            descriptor.displayName = "Model Animation";
+            descriptor.category = "Rendering (3D)";
+            descriptor.properties = {
+                makeProperty("clip", "Animation", PropertyType::String, PropertyValue{std::string{}}, "By its name in the model's file. The first one when this is empty."),
+                makeProperty("speed", "Speed", PropertyType::Float, PropertyValue{1.0f}, "2 is twice as fast, -1 backwards."),
+                makeProperty("loop", "Loop", PropertyType::Boolean, PropertyValue{true}),
+                makeProperty("playing", "Playing", PropertyType::Boolean, PropertyValue{true}),
+                makeProperty("blend", "Blend Time", PropertyType::Float, PropertyValue{0.2f}, "Seconds to go over from one animation to the next."),
+            };
+            return descriptor;
+        }
+
+        ComponentDescriptor makeFollowJoint()
+        {
+            ComponentDescriptor descriptor;
+            descriptor.typeId = BuiltinComponentIds::kFollowJoint;
+            descriptor.displayName = "Follow Joint";
+            descriptor.category = "Rendering (3D)";
+            descriptor.properties = {makeProperty("joint", "Joint", PropertyType::String, PropertyValue{std::string{}},
+                                                  "The joint of the parent's animated model that this entity is held by.")};
+            return descriptor;
+        }
+
         ComponentDescriptor makeParticleEmitter()
         {
             ComponentDescriptor descriptor;
@@ -653,6 +680,8 @@ namespace CNA::Studio
         registry.registerComponent(makeAudioListener());
         registry.registerComponent(makeModelRenderer());
         registry.registerComponent(makeMeshRenderer());
+        registry.registerComponent(makeModelAnimation());
+        registry.registerComponent(makeFollowJoint());
         registry.registerComponent(makeParticleEmitter());
         registry.registerComponent(makeBoxCollider());
         registry.registerComponent(makeSphereCollider());

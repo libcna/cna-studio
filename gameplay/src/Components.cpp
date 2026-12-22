@@ -288,6 +288,8 @@ namespace CNA::Gameplay
         types.add<AudioSource>(Ids::kAudioSource);
         types.add<AudioListener>(Ids::kAudioListener);
         types.add<Tags>(Ids::kTags);
+        types.add<ModelAnimation>(Ids::kModelAnimation);
+        types.add<FollowJoint>(Ids::kFollowJoint);
         types.add<ParticleEmitter>(Ids::kParticleEmitter);
         types.add<BoxCollider>(Ids::kBoxCollider);
         types.add<SphereCollider>(Ids::kSphereCollider);

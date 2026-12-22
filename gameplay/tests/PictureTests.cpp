@@ -13,6 +13,7 @@
 #include "CNA/Studio/Assets/ImageDecode.hpp"
 #include "CNA/Studio/Core/Json.hpp"
 
+#include "AnimatedModel.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -414,6 +415,27 @@ int main(int argc, char** argv)
         expect(middle.r > 230 && middle.b < 30 && edge.r > 20 && edge.r < 160 && outside.b > 250 && outside.r < 5,
                "a particle is a soft dot" + in + ": " + tell(middle) + ", at its edge " + tell(edge) + ", beside it " + tell(outside));
         expect(bright.r > 230 && bright.b > 250, "or light on what is behind" + in + ": " + tell(bright));
+    }
+
+    // A column that bends to the left, and the block on it. The renderer takes the bones from the animation.
+    fs::create_directories(work / "Assets/Models");
+    AnimatedModel::write(work / "Assets/Models/Column.gltf");
+    const std::string column = newId();
+    asset("Models/Column.gltf", column, "Model", "CNA.ModelImporter");
+    for (const bool yUp : {true, false})
+    {
+        const std::string in = yUp ? " (+Y up)" : " (+Y down)", suffix = yUp ? "up" : "down";
+        const auto shown = [&](const std::string& name, const std::string& more, double x = 0.0) {
+            return seen(draw("bones-" + name + "-" + suffix, yUp, camera(triple(0, yUp ? 1 : -1, yUp ? 10 : -10), 3)
+                        + entity(triple(x, 0, 0), kUpright, "[1,1,1]", "\"CNA.ModelRenderer\":{\"model\":\"" + column + "\",\"material\":\"" + material("\"diffuseColor\":[1,0,0],\"emissiveColor\":[1,0,0]") + "\"}" + more)));
+        };
+        const auto animation = [](const char* clip) { return std::string{",\"CNA.ModelAnimation\":{\"clip\":\""} + clip + "\",\"speed\":1000,\"loop\":false}"; };
+        // 40 pixels a unit; the middle of the picture is one above the ground.
+        const Seen rest = shown("rest", ""), bend = shown("bend", animation("Bend")), slide = shown("slide", animation("Slide"), -3.0);
+        const auto is = [](const Seen& box, int left, int top, int right, int bottom) { return std::abs(box.left - left) <= 2 && std::abs(box.top - top) <= 2 && std::abs(box.right - right) <= 2 && std::abs(box.bottom - bottom) <= 2; };
+        expect(is(rest, 72, 20, 87, 99), "a model with a skeleton is drawn as it was saved" + in + ": " + say(rest));
+        expect(is(bend, 40, 52, 87, 99), "bends as its animation has it" + in + ": " + say(bend));
+        expect(is(slide, 72, 20, 87, 99), "and is carried by it, also from outside the picture" + in + ": " + say(slide));
     }
 
     std::cout << (failures == 0 ? "all pictures are right\n" : std::to_string(failures) + " failed\n");

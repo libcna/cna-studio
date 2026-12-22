@@ -199,8 +199,7 @@ add_library(cna-studio-assets STATIC
     src/assets/AudioImport.cpp
     src/assets/FontImport.cpp
     src/assets/ImportJobs.cpp
-    src/assets/MaterialPreview.cpp
-    src/assets/MeshCache.cpp)
+    src/assets/MaterialPreview.cpp)
 target_link_libraries(cna-studio-assets PUBLIC cna-studio-core)
 
 # cna-studio-project -- the .cnaproject format and the backend capability table.

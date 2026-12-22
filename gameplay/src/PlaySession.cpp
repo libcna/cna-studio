@@ -98,6 +98,7 @@ namespace CNA::Gameplay
         world_->setLogSink(log_);
         world_->setHost(host_);
         world_->setProfiling(profiling_);
+        world_->setModelProvider([this](const Uuid& id) { return models_ ? models_(id) : readModels_.get(assets_, id); });
         world_->input().setMap(inputMap_);
         world_->setPrefabFactory(prefabFactoryFor(assets_));
         const SceneInstance made = instantiateScene(*world_, scene);
@@ -183,6 +184,7 @@ namespace CNA::Gameplay
                 const Studio::AssetScanResult scanned = assets_.scan(assetDirectory_, false);
                 if (!scanned.succeeded) { answer("error", scanned.errorMessage); break; }
                 const Uuid id = Uuid::parse(payload["assetId"].asString());
+                readModels_.invalidate(id);
                 if (id.isValid() && std::ranges::find(reloaded_, id) == reloaded_.end()) { reloaded_.push_back(id); }
                 break;
             }

@@ -40,6 +40,7 @@
  */
 
 #include <cstddef>
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -47,6 +48,7 @@
 #include <vector>
 
 #include "CNA/Studio/Core/StudioMath.hpp"
+#include "CNA/Studio/Core/StudioMatrix.hpp"
 #include "CNA/Studio/Core/Uuid.hpp"
 
 namespace CNA::Studio
@@ -57,7 +59,7 @@ namespace CNA::Studio
      * The field order and types match `Microsoft::Xna::Framework::Graphics::VertexPositionNormalTexture`
      * exactly, which is what lets ED-402 hand a span of these to a `VertexBuffer` without walking
      * them. Anything a glTF primitive carries beyond these three -- vertex colours, tangents, a
-     * second UV set, joint weights -- is dropped by the importer, because `BasicEffect` cannot use
+     * second UV set -- is dropped by the importer, because `BasicEffect` cannot use
      * it and this editor has nothing else to draw with yet.
      */
     struct MeshVertex
@@ -74,6 +76,13 @@ namespace CNA::Studio
         StudioVector3 normal{0.0f, 0.0f, 1.0f};
 
         StudioVector2 texCoord;
+    };
+
+    /** @brief The joints a vertex follows, as indices into `ModelSkin::joints`. The weights add up to 1. */
+    struct MeshInfluence
+    {
+        std::array<std::uint16_t, 4> joints{};
+        std::array<float, 4> weights{1.0f, 0.0f, 0.0f, 0.0f};
     };
 
     /**
@@ -113,6 +122,20 @@ namespace CNA::Studio
          * than skip the part.
          */
         int materialIndex = -1;
+
+        /** @brief The node this hangs on, into `MeshData::nodes`; -1 when the model has none of interest. */
+        int node = -1;
+
+        /**
+         * @brief The skin that moves this, into `MeshData::skins`, or -1.
+         *
+         * Then `bound` holds the same vertices as they were bound to the skeleton, in the file's own
+         * frame, and `influences` what each follows. `vertices` show the pose the file was saved in,
+         * so that whoever knows nothing of skeletons still has the model.
+         */
+        int skin = -1;
+        std::vector<MeshVertex> bound;
+        std::vector<MeshInfluence> influences;
 
         /** @brief Number of triangles, which is `indices.size() / 3`. */
         [[nodiscard]] std::size_t getTriangleCount() const { return indices.size() / 3; }
@@ -259,6 +282,42 @@ namespace CNA::Studio
         std::string occlusionTexturePath;
     };
 
+    /** @brief A joint, or whatever else a model hangs together by. In the file's own frame. */
+    struct ModelNode
+    {
+        std::string name;
+        int parent = -1;  ///< Always before its children.
+        StudioVector3 translation;
+        StudioQuaternion rotation;
+        StudioVector3 scale{1.0f, 1.0f, 1.0f};
+    };
+
+    struct ModelSkin
+    {
+        std::vector<int> joints;                ///< Into `MeshData::nodes`.
+        std::vector<StudioMatrix> inverseBind;  ///< One for each joint.
+    };
+
+    /** @brief How one property of one node changes with time. */
+    struct ModelTrack
+    {
+        enum class Path { Translation, Rotation, Scale };
+        enum class Between { Step, Linear, Cubic };
+        int node = 0;
+        Path path = Path::Translation;
+        Between between = Between::Linear;
+        std::vector<float> times;
+        /** @brief Three numbers for each time, four of a rotation; three times as many when cubic. */
+        std::vector<float> values;
+    };
+
+    struct ModelClip
+    {
+        std::string name;
+        float duration = 0.0f;
+        std::vector<ModelTrack> tracks;
+    };
+
     /**
      * @brief A whole model: its parts, its materials and its extent.
      *
@@ -269,6 +328,13 @@ namespace CNA::Studio
     {
         std::vector<MeshPart> parts;
         std::vector<MeshMaterial> materials;
+
+        /** @brief Empty for a model that has neither a skin nor an animation. */
+        std::vector<ModelNode> nodes;
+        std::vector<ModelSkin> skins;
+        std::vector<ModelClip> clips;
+        /** @brief `ModelImportSettings::scaleFactor`, which nodes and bound vertices do not have in them. */
+        float scale = 1.0f;
 
         /**
          * @brief The axis-aligned extent of every vertex in `parts`.

@@ -359,6 +359,8 @@ namespace CNA::Gameplay
         runPhase("onUpdate", &Behaviour::onUpdate, elapsed);
         const auto effects = std::chrono::steady_clock::now();
         each<SpriteAnimation>([elapsed](SpriteAnimation& animation) { animation.advance(elapsed); });
+        each<ModelAnimation>([elapsed](ModelAnimation& animation) { animation.advance(elapsed); });
+        each<FollowJoint>([](FollowJoint& follower) { follower.follow(); });
         std::vector<EntityHandle> done;
         each<ParticleEmitter>([&](ParticleEmitter& emitter) {
             emitter.advance(elapsed);

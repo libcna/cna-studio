@@ -105,6 +105,13 @@ namespace CNA::Studio::Editor
         bool addComponent(const Uuid& entity, const std::string& typeId);
         /** @brief How large an entity's picture is, from one corner to the other, before its own transform. Set by the view. */
         std::function<std::optional<std::pair<StudioVector3, StudioVector3>>(const Uuid&)> extentOf;
+        /**
+         * @brief What a property of the selected entity can be, by names and what each stands for.
+         *
+         * The animations of its model for "CNA.ModelAnimation/clip", the joints of its parent's for
+         * "CNA.FollowJoint/joint". Empty where anything can be typed.
+         */
+        [[nodiscard]] std::vector<std::pair<std::string, std::string>> choicesFor(const std::string& typeAndProperty);
         bool removeComponent(const Uuid& entity, const std::string& typeId);
         void setProperty(const Uuid& entity, const std::string& component, const std::string& property,
                          const PropertyValue& value, bool interaction = false);

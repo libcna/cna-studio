@@ -10,6 +10,7 @@
 
 #include "CNA/Gameplay/SceneInstance.hpp"
 #include "CNA/Studio/Assets/AssetDatabase.hpp"
+#include "CNA/Studio/Assets/MeshCache.hpp"
 #include "CNA/Studio/RuntimeBridge/StudioProtocol.hpp"
 
 #include <optional>
@@ -49,6 +50,8 @@ namespace CNA::Gameplay
         using LogSink = World::LogSink;
         void setLogSink(LogSink sink) { log_ = std::move(sink); }
         void setHost(void* host) { host_ = host; }
+        /** @brief Shares the models of a renderer; without it they are read once more when something asks for them. */
+        void setModelProvider(Studio::MeshProvider provider) { models_ = std::move(provider); }
         /** @brief Lets every world measure where its time goes. */
         void setProfiling(bool profiling) { profiling_ = profiling; if (world_) { world_->setProfiling(profiling); } }
 
@@ -74,5 +77,7 @@ namespace CNA::Gameplay
         LogSink log_;
         void* host_ = nullptr;
         bool profiling_ = false;
+        Studio::MeshProvider models_;
+        Studio::MeshCache readModels_;
     };
 }

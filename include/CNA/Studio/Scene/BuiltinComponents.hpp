@@ -36,6 +36,8 @@ namespace CNA::Studio
         inline constexpr const char* kSpriteAnimation = "CNA.SpriteAnimation";
         /** @brief A box, sphere, cylinder or plane that needs no model asset. */
         inline constexpr const char* kMeshRenderer = "CNA.MeshRenderer";
+        inline constexpr const char* kModelAnimation = "CNA.ModelAnimation";
+        inline constexpr const char* kFollowJoint = "CNA.FollowJoint";
         inline constexpr const char* kParticleEmitter = "CNA.ParticleEmitter";
         inline constexpr const char* kBoxCollider = "CNA.BoxCollider";
         inline constexpr const char* kSphereCollider = "CNA.SphereCollider";

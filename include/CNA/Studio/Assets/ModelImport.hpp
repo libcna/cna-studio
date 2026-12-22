@@ -135,11 +135,7 @@ namespace CNA::Studio
         std::size_t skippedPrimitives = 0;
 
         /**
-         * @brief How many animations the file carries. None of them are read.
-         *
-         * On the *result* although nothing was imported, because this is the only place with the
-         * parsed file in hand -- and counting it costs one field read of something already parsed.
-         * What it is for is on `ModelDescription::animationCount`.
+         * @brief How many animations the file carries. They are in `mesh.clips`.
          */
         std::size_t animationCount = 0;
     };
@@ -156,11 +152,8 @@ namespace CNA::Studio
      * Y-down world, triangle winding reversed to survive that mirror, and `scaleFactor` applied.
      * A consumer draws the result without knowing any of it happened.
      *
-     * Animations are not read, and there is no setting pretending otherwise: an animation needs a
-     * skeleton to drive, `MeshData` deliberately has no node hierarchy yet, and building one
-     * against no consumer is the mistake ED-311 is parked to avoid. What a file carries is
-     * *reported* instead, as `ModelDescription::animationCount`. When skeletal animation becomes a
-     * task, it arrives as fields beside `MeshData::parts` and this signature does not change.
+     * A file with a skeleton or animations has its nodes, skins and clips beside the parts, in the
+     * file's own frame; `ModelPose` tells where they are at a moment. Morph targets are not read.
      */
     [[nodiscard]] ModelImportResult loadModel(const std::string& absolutePath,
                                               const ModelImportSettings& settings = {});

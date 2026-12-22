@@ -18,6 +18,7 @@ add_library(cna-scene-format STATIC
     ../src/core/StudioFileWrite.cpp
     ../src/core/FormatMigration.cpp
     ../src/core/MeshData.cpp
+    ../src/core/ModelPose.cpp
     ../src/core/NumberText.cpp
     ../src/core/StudioMatrix.cpp
     ../src/scene/StudioEntity.cpp
@@ -28,6 +29,7 @@ add_library(cna-scene-format STATIC
     ../src/scene/SceneTransform.cpp
     ../src/assets/AssetDatabase.cpp
     ../src/assets/ModelImport.cpp
+    ../src/assets/MeshCache.cpp
     ../src/assets/ImageDecode.cpp
     ../src/assets/TextureImport.cpp
     ../src/assets/EnvironmentMapImport.cpp
@@ -65,6 +67,7 @@ add_library(cna-gameplay-core STATIC
     src/Collision.cpp
     src/Physics.cpp
     src/Particles.cpp
+    src/ModelAnimation.cpp
     src/ComponentMetadata.cpp
     src/PlaySession.cpp
     src/SceneView.cpp

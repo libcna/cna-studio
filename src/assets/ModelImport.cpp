@@ -9,6 +9,7 @@
 #include <unordered_set>
 
 #include "CNA/Studio/Core/Json.hpp"
+#include "CNA/Studio/Core/ModelPose.hpp"
 #include "CNA/Studio/Core/StudioMatrix.hpp"
 
 #include "cgltf_prefixed.h"
@@ -350,6 +351,16 @@ namespace CNA::Studio
             /** @brief Guards against a glTF whose node graph contains a cycle. */
             std::unordered_set<const cgltf_node*> visited;
 
+            /** @brief By cgltf's index, the index in `MeshData::nodes`. Empty when nothing moves. */
+            std::vector<int> nodeOf;
+            /** @brief In the pose the file was saved in. */
+            std::vector<StudioMatrix> restPlaces;
+
+            void readSkeleton();
+            void readClips();
+            /** @brief Reads what the vertices follow. @return Whether the part has a skin now. */
+            bool readSkin(const cgltf_node& node, const cgltf_primitive& primitive, std::size_t vertexCount, MeshPart& part);
+
             void addWarning(std::string subject, std::string reason)
             {
                 // Bounded, because a file with a thousand broken primitives should produce a
@@ -360,12 +371,138 @@ namespace CNA::Studio
             }
 
             void addNode(const cgltf_node& node);
-            void addPrimitive(const cgltf_primitive& primitive, const std::string& name,
+            void addPrimitive(const cgltf_node& node, const cgltf_primitive& primitive, const std::string& name,
                               const StudioMatrix& world);
         };
 
-        void Loader::addPrimitive(const cgltf_primitive& primitive, const std::string& name,
-                                  const StudioMatrix& world)
+        void Loader::readSkeleton()
+        {
+            MeshData& mesh = result.mesh;
+            mesh.scale = settings.scaleFactor;
+            if (data->skins_count == 0 && data->animations_count == 0) { return; }
+            nodeOf.assign(data->nodes_count, -1);
+            const auto add = [&](const auto& self, const cgltf_node& node, int parent) -> void {
+                int& index = nodeOf[cgltf_node_index(data, &node)];
+                if (index >= 0) { return; }
+                index = static_cast<int>(mesh.nodes.size());
+                const int own = index;
+                ModelNode made;
+                made.name = node.name != nullptr ? node.name : "node" + std::to_string(cgltf_node_index(data, &node));
+                made.parent = parent;
+                if (node.has_matrix != 0) { decompose(toStudioMatrix(node.matrix), made); }
+                else
+                {
+                    made.translation = {node.translation[0], node.translation[1], node.translation[2]};
+                    made.rotation = {node.rotation[0], node.rotation[1], node.rotation[2], node.rotation[3]};
+                    made.scale = {node.scale[0], node.scale[1], node.scale[2]};
+                }
+                mesh.nodes.push_back(std::move(made));
+                for (cgltf_size i = 0; i < node.children_count; ++i) { self(self, *node.children[i], own); }
+            };
+            for (cgltf_size i = 0; i < data->nodes_count; ++i) { if (data->nodes[i].parent == nullptr) { add(add, data->nodes[i], -1); } }
+            restPlaces = ModelPose{mesh}.places(mesh);
+
+            for (cgltf_size i = 0; i < data->skins_count; ++i)
+            {
+                const cgltf_skin& source = data->skins[i];
+                ModelSkin skin;
+                skin.inverseBind.resize(source.joints_count);
+                for (cgltf_size joint = 0; joint < source.joints_count; ++joint)
+                {
+                    // A node in a ring has no parentless ancestor and was not reached; validation leaves none of those.
+                    skin.joints.push_back(std::max(nodeOf[cgltf_node_index(data, source.joints[joint])], 0));
+                    cgltf_float values[16];
+                    if (source.inverse_bind_matrices != nullptr && cgltf_accessor_read_float(source.inverse_bind_matrices, joint, values, 16) != 0)
+                    {
+                        skin.inverseBind[joint] = toStudioMatrix(values);
+                    }
+                }
+                mesh.skins.push_back(std::move(skin));
+            }
+        }
+
+        void Loader::readClips()
+        {
+            bool shapes = false;
+            for (cgltf_size i = 0; i < data->animations_count; ++i)
+            {
+                const cgltf_animation& source = data->animations[i];
+                ModelClip clip;
+                clip.name = source.name != nullptr && source.name[0] != '\0' ? source.name : "Animation " + std::to_string(i + 1);
+                for (cgltf_size c = 0; c < source.channels_count; ++c)
+                {
+                    const cgltf_animation_channel& channel = source.channels[c];
+                    if (channel.target_path == cgltf_animation_path_type_weights) { shapes = true; }
+                    if (channel.target_node == nullptr || channel.sampler == nullptr || channel.target_path == cgltf_animation_path_type_weights
+                        || channel.target_path == cgltf_animation_path_type_invalid) { continue; }
+                    ModelTrack track;
+                    track.node = nodeOf[cgltf_node_index(data, channel.target_node)];
+                    track.path = channel.target_path == cgltf_animation_path_type_rotation ? ModelTrack::Path::Rotation
+                               : channel.target_path == cgltf_animation_path_type_scale    ? ModelTrack::Path::Scale
+                                                                                            : ModelTrack::Path::Translation;
+                    track.between = channel.sampler->interpolation == cgltf_interpolation_type_step           ? ModelTrack::Between::Step
+                                  : channel.sampler->interpolation == cgltf_interpolation_type_cubic_spline ? ModelTrack::Between::Cubic
+                                                                                                             : ModelTrack::Between::Linear;
+                    const std::size_t width = track.path == ModelTrack::Path::Rotation ? 4 : 3;
+                    const bool read = readAccessor<1>(channel.sampler->input, track.times)
+                                      && (width == 4 ? readAccessor<4>(channel.sampler->output, track.values) : readAccessor<3>(channel.sampler->output, track.values));
+                    const std::size_t wanted = track.times.size() * width * (track.between == ModelTrack::Between::Cubic ? 3 : 1);
+                    if (!read || track.node < 0 || track.times.empty() || track.values.size() < wanted || !std::ranges::is_sorted(track.times))
+                    {
+                        addWarning(clip.name, "one of its animated properties could not be read");
+                        continue;
+                    }
+                    clip.duration = std::max(clip.duration, track.times.back());
+                    clip.tracks.push_back(std::move(track));
+                }
+                result.mesh.clips.push_back(std::move(clip));
+            }
+            if (shapes) { addWarning("animations", "they change the shape of a mesh (morph targets), which is not played"); }
+        }
+
+        bool Loader::readSkin(const cgltf_node& node, const cgltf_primitive& primitive, std::size_t vertexCount, MeshPart& part)
+        {
+            if (node.skin == nullptr) { return false; }
+            const cgltf_accessor* joints = nullptr;
+            const cgltf_accessor* weights = nullptr;
+            for (cgltf_size i = 0; i < primitive.attributes_count; ++i)
+            {
+                const cgltf_attribute& attribute = primitive.attributes[i];
+                if (attribute.type == cgltf_attribute_type_joints && attribute.index == 0) { joints = attribute.data; }
+                if (attribute.type == cgltf_attribute_type_weights && attribute.index == 0) { weights = attribute.data; }
+                if (attribute.type == cgltf_attribute_type_joints && attribute.index == 1) { addWarning(part.name, "its vertices follow more than four joints; the first four are used"); }
+            }
+            const auto skin = static_cast<std::size_t>(cgltf_skin_index(data, node.skin));
+            const std::size_t count = result.mesh.skins[skin].joints.size();
+            std::vector<float> weightData;
+            if (joints == nullptr || weights == nullptr || joints->count != vertexCount || weights->count != vertexCount || count == 0 || !readAccessor<4>(weights, weightData))
+            {
+                addWarning(part.name, "it has a skeleton, but not which joints its vertices follow");
+                return false;
+            }
+            part.influences.resize(vertexCount);
+            for (std::size_t i = 0; i < vertexCount; ++i)
+            {
+                cgltf_uint indices[4]{};
+                (void)cgltf_accessor_read_uint(joints, i, indices, 4);
+                MeshInfluence& influence = part.influences[i];
+                float sum = 0.0f;
+                for (std::size_t k = 0; k < 4; ++k)
+                {
+                    const bool usable = indices[k] < count && std::isfinite(weightData[i * 4 + k]) && weightData[i * 4 + k] > 0.0f;
+                    influence.joints[k] = usable ? static_cast<std::uint16_t>(indices[k]) : std::uint16_t{0};
+                    influence.weights[k] = usable ? weightData[i * 4 + k] : 0.0f;
+                    sum += influence.weights[k];
+                }
+                if (sum <= 0.0f) { influence = {}; continue; }
+                for (float& weight : influence.weights) { weight /= sum; }
+            }
+            part.skin = static_cast<int>(skin);
+            return true;
+        }
+
+        void Loader::addPrimitive(const cgltf_node& node, const cgltf_primitive& primitive, const std::string& name,
+                                  const StudioMatrix& nodeWorld)
         {
             const cgltf_accessor* positions = nullptr;
             const cgltf_accessor* normals = nullptr;
@@ -427,6 +564,19 @@ namespace CNA::Studio
             }
             if (indices->empty()) { return; }
 
+            MeshPart part;
+            part.name = name;
+            if (!nodeOf.empty()) { part.node = nodeOf[cgltf_node_index(data, &node)]; }
+            const bool skinned = readSkin(node, primitive, vertexCount, part);
+            std::vector<StudioMatrix> palette;
+            // A skin places its vertices by its joints alone; what the mesh hangs on does not count.
+            StudioMatrix world = nodeWorld;
+            if (skinned)
+            {
+                palette = skinPalette(result.mesh.skins[static_cast<std::size_t>(part.skin)], restPlaces);
+                world = palette[part.influences.front().joints[0]];
+            }
+
             // Normals do not transform by the matrix that moves positions. Under non-uniform scale
             // the inverse transpose is what keeps them perpendicular to the surface; a node scaled
             // to nothing on some axis has no such matrix, and the file's normals are used unchanged
@@ -434,8 +584,6 @@ namespace CNA::Studio
             // failure than one lit as if it had none.
             const std::optional<StudioMatrix> normalMatrix = inverseTranspose(world);
 
-            MeshPart part;
-            part.name = name;
             part.materialIndex = -1;
             if (settings.importMaterials && primitive.material != nullptr)
             {
@@ -450,14 +598,33 @@ namespace CNA::Studio
 
                 const StudioVector3 local{positionData[i * 3], positionData[i * 3 + 1],
                                           positionData[i * 3 + 2]};
-                vertex.position = scale(mirrorY(transformPosition(world, local)), settings.scaleFactor);
+                StudioVector3 placed = transformPosition(world, local);
+                if (skinned)
+                {
+                    placed = {};
+                    for (std::size_t k = 0; k < 4; ++k)
+                    {
+                        const float weight = part.influences[i].weights[k];
+                        if (weight > 0.0f) { placed = add(placed, scale(transformPosition(palette[part.influences[i].joints[k]], local), weight)); }
+                    }
+                }
+                vertex.position = scale(mirrorY(placed), settings.scaleFactor);
 
                 if (hasNormals)
                 {
                     const StudioVector3 sourceNormal{normalData[i * 3], normalData[i * 3 + 1],
                                                      normalData[i * 3 + 2]};
-                    const StudioVector3 transformed =
+                    StudioVector3 transformed =
                         normalMatrix ? transformDirection(*normalMatrix, sourceNormal) : sourceNormal;
+                    if (skinned)
+                    {
+                        transformed = {};
+                        for (std::size_t k = 0; k < 4; ++k)
+                        {
+                            const float weight = part.influences[i].weights[k];
+                            if (weight > 0.0f) { transformed = add(transformed, scale(transformDirection(palette[part.influences[i].joints[k]], sourceNormal), weight)); }
+                        }
+                    }
                     const StudioVector3 mirrored = mirrorY(transformed);
                     vertex.normal = dot(mirrored, mirrored) > 0.0f ? normalize(mirrored)
                                                                    : StudioVector3{0.0f, 0.0f, 1.0f};
@@ -479,7 +646,8 @@ namespace CNA::Studio
             // scale on one axis, which authoring tools produce routinely -- has flipped once
             // already, and the two flips cancel. So the test is on the sign of the total
             // transform, not on the mirror alone.
-            if (determinant3x3(world) * -1.0f < 0.0f)
+            const bool turnedOver = determinant3x3(world) * -1.0f < 0.0f;
+            if (turnedOver)
             {
                 for (std::size_t triangle = 0; triangle + 2 < part.indices.size(); triangle += 3)
                 {
@@ -487,7 +655,31 @@ namespace CNA::Studio
                 }
             }
 
+            const std::vector<std::uint32_t> before = part.indices;
             if (!hasNormals) { computeFlatNormals(part); }
+            if (skinned)
+            {
+                part.bound = part.vertices;
+                const auto original = [&](std::size_t i) { return hasNormals ? i : static_cast<std::size_t>(before[i]); };
+                const auto at = [&](std::size_t i) { const std::size_t from = original(i) * 3; return StudioVector3{positionData[from], positionData[from + 1], positionData[from + 2]}; };
+                std::vector<MeshInfluence> influences;
+                for (std::size_t i = 0; i < part.bound.size(); ++i)
+                {
+                    MeshVertex& vertex = part.bound[i];
+                    vertex.position = at(i);
+                    influences.push_back(part.influences[original(i)]);
+                    StudioVector3 normal;
+                    if (hasNormals) { normal = {normalData[i * 3], normalData[i * 3 + 1], normalData[i * 3 + 2]}; }
+                    else
+                    {
+                        const std::size_t corner = i / 3 * 3;
+                        normal = cross(subtract(at(corner + 1), at(corner)), subtract(at(corner + 2), at(corner)));
+                        if (turnedOver) { normal = scale(normal, -1.0f); }
+                    }
+                    vertex.normal = dot(normal, normal) > 0.0f ? normalize(normal) : StudioVector3{0.0f, 0.0f, 1.0f};
+                }
+                part.influences = std::move(influences);
+            }
 
             result.mesh.parts.push_back(std::move(part));
         }
@@ -517,7 +709,7 @@ namespace CNA::Studio
                         node.mesh->primitives_count > 1
                             ? meshName + "." + std::to_string(static_cast<unsigned long long>(i))
                             : meshName;
-                    addPrimitive(node.mesh->primitives[i], partName, world);
+                    addPrimitive(node, node.mesh->primitives[i], partName, world);
                 }
             }
 
@@ -565,6 +757,8 @@ namespace CNA::Studio
         Loader loader;
         loader.data = handle.data;
         loader.settings = settings;
+        loader.readSkeleton();
+        loader.readClips();
 
         // The file's own default scene, when it names one. A glTF may carry several scenes and a
         // default; walking every node instead would import a variant set as though it were one
