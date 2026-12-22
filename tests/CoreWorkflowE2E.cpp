@@ -43,6 +43,7 @@
 #include "CNA/Studio/Scene/SceneDocument.hpp"
 #include "CNA/Studio/StudioContext.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -262,12 +263,14 @@ int main(int argc, char** argv)
     // step rather than exported into the environment, so what the build is told is visible here.
     if (!cnaRoot.empty()) { job.steps.front().arguments.push_back("-DCNA_ROOT=" + cnaRoot); }
 
-    // The build step plans `--parallel` with no number, which means one job per core -- right for
-    // a developer's machine and wrong for a CI runner, where four simultaneous compilations of
-    // CNA's graphics-ext exhaust the memory and the kernel kills the compiler. The template-build
-    // tests pass a count for the same reason, and an out-of-memory kill reads in the log as a
-    // build failure with no diagnostic in it, which is the least useful failure there is.
-    if (!jobs.empty() && job.steps.size() > 1) { job.steps.back().arguments.push_back(jobs); }
+    // Studio's own limit suits a desk; this test takes the one the build machine was given.
+    if (!jobs.empty() && job.steps.size() > 1)
+    {
+        std::vector<std::string>& arguments = job.steps.back().arguments;
+        const auto parallel = std::find(arguments.begin(), arguments.end(), "--parallel");
+        if (parallel != arguments.end()) { arguments.erase(parallel, arguments.end()); }
+        arguments.insert(arguments.end(), {"--parallel", jobs});
+    }
 
     BuildProcess build;
     std::string buildProblem;

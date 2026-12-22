@@ -4,7 +4,7 @@ A scene states which way its Y axis points, in its `coordinates` field. Everythi
 
 | | `yUp` (format version 2, new 3D scenes) | `yDown` (Studio 1.0 and new 2D scenes) |
 |---|---|---|
-| Axes | +X right, +Y up, +Z towards the viewer; right-handed, as in XNA | +X right, +Y down, +Z away from a 2D viewer; right-handed |
+| Axes | +X right, +Y up, +Z towards the viewer; right-handed, as in XNA | +X right, +Y down, +Z towards a 2D viewer, who sees a mirror image of a right-handed space |
 | Camera looks along | its -Z, with its +Y up, rolls with its rotation | perspective: its +Z, never rolls; orthographic: into the screen, never rotates |
 | Light travels along | its -Z | its +Z |
 | `Transform::up()` | rotated +Y | rotated -Y |

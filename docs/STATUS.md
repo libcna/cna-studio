@@ -26,8 +26,9 @@ menu entry.
 | +Y up scenes; a 1.0 scene converts only on request, with undo | Tested | `SceneViewTests`, `SceneCoordinatesTests` |
 | Entities, transforms, behaviours, lifecycle, fixed steps, collisions of boxes | Tested | `CnaGameplayTests` |
 | Named input actions; keyboard, mouse, gamepad | Keyboard tested; mouse and gamepad written, not exercised | `CnaGameplayTests` |
-| Meshes, PBR materials, lights, shadows on OPENGLES3 and SOFTWARE | Tested by picture for primitives, a directional light and its shadow. Imported models, textured materials, point and spot lights: written, geometry tested, not yet checked by picture | `CnaGameRunsWithoutStudio` |
-| Sprites, tilemaps, sprite animation | Order and geometry tested, not yet checked by picture | `SceneViewTests` |
+| Meshes, imported models, textured PBR materials, directional, point and spot lights, shadows of a directional light, on OPENGLES3 and SOFTWARE | Tested by picture, in both kinds of scene. Normal, emissive and roughness maps and fog: written, not checked by picture | `CnaGameplayPictures`, `CnaGameRunsWithoutStudio` |
+| Sprites | Tested, by picture too | `SceneViewTests`, `CnaGameplayPictures` |
+| Tilemaps, sprite animation | Order and geometry tested, not checked by picture | `SceneViewTests` |
 | Audio | Written, compiles, **not exercised** | |
 | Sky and environment light | **Missing.** CNA retired what 1.0 used | [DEPENDENCIES](DEPENDENCIES.md) |
 | Create a project, a behaviour, build, find the error, play, crash, stop | Tested | `CnaStudioGameWorkflow` |
@@ -42,7 +43,12 @@ menu entry.
 
 Three directional lights; one point or spot light per mesh, the strongest; no separate occlusion
 map, only one shared with roughness and metalness; no mipmaps; sprites are filtered linearly. The
-software renderer draws about two 960x540 frames a second and is for tests.
+software renderer draws about two 960x540 frames a second and is for tests. It also leaves out some
+pixels on the line that two triangles share; that is in CNA 0.3.0, not here.
+
+A point or spot light weakens by Studio's rule, (1 - distance / range)², whatever the unit. CNA's
+effect would divide by the square of the plain distance, which made lamps invisible in scenes
+measured in pixels; `SceneRenderer.cpp` draws each item at the scale of its light instead.
 
 ## Commands
 
@@ -57,8 +63,11 @@ cd build && ctest -j 6 -LE slow            # `slow` compiles CNA again, several 
 tools/verify-standalone-game.sh build/sdk  # the shipped game, in a sandbox
 ```
 
-Last results, 2026-12-22, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, CNA enabled: **97 of 97**
-CTest cases (1859 cases of `cna-studio-tests`, 41 of `cna-gameplay-tests`) in 32 s with `-LE slow`.
+Last results, 2026-12-22, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, CNA enabled: **104 of
+104** CTest cases (1859 cases of `cna-studio-tests`, 41 of `cna-gameplay-tests`) in 35 s with `-LE slow`.
+
+Tests that open windows do so on an Xvfb which CTest starts and stops. `CNA_STUDIO_TEST_DISPLAY` names
+another display; a build directory configured before 2026-12-22 may still name `:0`, your desktop.
 
 Editing text, RelWithDebInfo, 50 visible lines coloured after each key near the top of the file:
 
@@ -73,4 +82,4 @@ This is the model and the colouring, without drawing.
 ## Next
 
 1. The owner's answer about CNAUI, then the shell of milestone 1: scene tree, viewport, Inspector.
-2. Check by picture: a textured glTF model, each kind of light, a sprite scene.
+2. Check by picture: normal, emissive and roughness maps, fog, tilemaps.

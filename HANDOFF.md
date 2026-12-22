@@ -258,7 +258,7 @@ cmake -S . -B build-gl -G Ninja -DCNA_STUDIO_WITH_CNA=ON \
       -DCNA_GRAPHICS_RENDERER=OPENGL4 -DCNA_PLATFORM=SDL3 \
       -DCNA_BUILD_TESTS=OFF -DCNA_BUILD_EXAMPLES=OFF \
       -DCNA_ENABLE_NET=OFF -DCNA_ENABLE_DRACO=OFF -DCNA_CNAEXT=ON \
-      -DCNA_STUDIO_TEST_DISPLAY=:99
+      -DCNA_STUDIO_TEST_DISPLAY=:99   # leave it out, and CTest starts an Xvfb itself
 cmake --build build-gl -j4
 
 # xvfb-run rather than a backgrounded Xvfb: --server-num must agree with

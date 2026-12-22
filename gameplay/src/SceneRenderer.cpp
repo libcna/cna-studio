@@ -18,6 +18,7 @@
 #include "Microsoft/Xna/Framework/Graphics/VertexPositionColorTexture.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <exception>
 #include <map>
 #include <unordered_map>
@@ -63,12 +64,24 @@ namespace CNA::Gameplay
             void BeginFrame(gfx::GraphicsDevice& device, const eng::Camera& camera, const eng::ForwardLighting& lighting) override
             {
                 inner_.BeginFrame(device, camera, lighting);
+                scaled_.clear();
+                for (const eng::LocalLight& light : lights)
+                {
+                    const float scale = kFalloffReach / light.range;
+                    eng::Camera moved;
+                    moved.SetPosition(camera.Position() * scale);
+                    moved.SetMatrices(xna::Matrix::CreateScale(1.0f / scale) * camera.View(), camera.Projection());
+                    scaled_.push_back(moved);
+                }
                 if (shadows != nullptr)
                 {
                     inner_.Effect().setShadowMapEXT(&shadows->Map());
                     inner_.Effect().setLightViewProjectionEXT(shadows->LightViewProjection());
-                    // The suggestion fits a floor; walls lie steeper to the light and would stripe.
-                    inner_.Effect().setShadowDepthBiasEXT(shadows->SuggestedBias() * 4.0f);
+                    // Twelve texels of depth: three, on a surface four times as steep to the light as
+                    // to its side. The map is 2 radii wide and 4 deep, and depth is stored in half
+                    // its range. SuggestedBias() assumes that everything lies as level ground does,
+                    // which stripes walls under a high sun and loses shadows under a low one.
+                    inner_.Effect().setShadowDepthBiasEXT(3.0f / static_cast<float>(shadows->Size()) + 1.5f * std::ldexp(1.0f, -shadows->PrecisionBits()));
                     inner_.Effect().setShadowFilterRadiusEXT(1);
                 }
                 else
@@ -82,29 +95,43 @@ namespace CNA::Gameplay
                        const eng::Camera& camera, const eng::FallbackSink& fallback) override
             {
                 gfx::PunctualLightEXT punctual;
+                // The effect weakens a light by 1 / (1 + d * d) of the plain distance, which leaves
+                // nothing of a lamp in a scene measured in pixels. Studio's rule is (1 - d / range)^2,
+                // in any unit. So an item is drawn in a space where its light reaches kFalloffReach
+                // units: there the two agree to within 0.07. View space, and with it fog, stays the same.
+                float scale = 1.0f;
+                const eng::Camera* seenFrom = &camera;
+                eng::RenderItem drawn = item;
                 if (const auto chosen = eng::StrongestLight(lights, item.bounds))
                 {
                     const eng::LocalLight& light = lights[*chosen];
+                    scale = kFalloffReach / light.range;
+                    seenFrom = &scaled_[*chosen];
+                    drawn.world = item.world * xna::Matrix::CreateScale(scale);
                     punctual.Kind = light.kind == eng::LocalLight::Kind::Spot ? gfx::PunctualLightKindEXT::Spot : gfx::PunctualLightKindEXT::Point;
-                    punctual.Position = light.position;
+                    punctual.Position = light.position * scale;
                     punctual.Direction = light.direction;
                     punctual.DiffuseColor = light.color;
-                    punctual.Range = light.range;
+                    punctual.Range = kFalloffReach;
                     punctual.InnerAngle = light.innerAngle;
                     punctual.OuterAngle = light.outerAngle;
                 }
                 inner_.Effect().setPunctualLightEXT(punctual);
                 if (shadows != nullptr)
                 {
+                    inner_.Effect().setLightViewProjectionEXT(xna::Matrix::CreateScale(1.0f / scale) * shadows->LightViewProjection());
                     const auto* options = static_cast<const ItemOptions*>(item.userData);
                     inner_.Effect().setShadowsEnabledEXT(options == nullptr || options->receiveShadows);
                 }
-                return inner_.Apply(device, item, bucket, camera, fallback);
+                return inner_.Apply(device, drawn, bucket, *seenFrom, fallback);
             }
 
             [[nodiscard]] const gfx::BlendState& BlendStateFor(const eng::RenderItem& item) const override { return inner_.BlendStateFor(item); }
 
         private:
+            static constexpr float kFalloffReach = 3.5f;
+
+            std::vector<eng::Camera> scaled_;  ///< The frame's camera in the space of each light.
             std::shared_ptr<eng::StockMaterialBinder> stock_;
             CnaEngine::Enhanced::PbrMaterialBinder inner_;
         };

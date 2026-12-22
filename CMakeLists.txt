@@ -106,6 +106,8 @@ endif()
 
 # cna-scene-format -- the document formats, without the editor -- and the gameplay runtime that reads
 # them. A shipped game links both, so neither may link anything below; see gameplay/CMakeLists.txt.
+# Before the first directory with tests: CTest does not see those added earlier.
+enable_testing()
 add_subdirectory(gameplay)
 
 # cna-studio-core -- identity, JSON, reflection metadata, commands, undo.

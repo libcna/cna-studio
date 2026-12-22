@@ -624,8 +624,29 @@ if(CNA_STUDIO_WITH_CNA)
 
     # Where the ctests that need a real graphics context find one. Declared here rather than
     # inside one of the blocks below because more than one of them needs it.
-    set(CNA_STUDIO_TEST_DISPLAY ":0" CACHE STRING
-        "DISPLAY used by cna-studio ctests that need a real graphics context")
+    #
+    # By default on a virtual screen that CTest starts and stops itself. The default used to be `:0`,
+    # which is the desktop of whoever runs the suite. CI names the one it has started.
+    set(CNA_STUDIO_TEST_DISPLAY "" CACHE STRING
+        "DISPLAY used by cna-studio ctests that need a real graphics context; empty for a private Xvfb")
+    if(CNA_STUDIO_TEST_DISPLAY STREQUAL "")
+        find_program(CNA_STUDIO_XVFB Xvfb)
+        if(NOT CNA_STUDIO_XVFB)
+            message(WARNING "Xvfb was not found, so the ctests that open windows will fail. Install it, or name a display with CNA_STUDIO_TEST_DISPLAY.")
+        endif()
+        # A number of its own for every build directory, far from those that sessions take.
+        string(MD5 _displayNumber "${CMAKE_BINARY_DIR}")
+        string(SUBSTRING "${_displayNumber}" 0 4 _displayNumber)
+        math(EXPR _displayNumber "2000 + 0x${_displayNumber} % 50000")
+        set(CNA_STUDIO_TEST_DISPLAY ":${_displayNumber}")
+        foreach(_action start stop)
+            add_test(NAME CnaStudioTestDisplay_${_action}
+                COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/../tools/test-display.sh"
+                    ${_action} ${_displayNumber} "${CMAKE_CURRENT_BINARY_DIR}")
+        endforeach()
+        set_tests_properties(CnaStudioTestDisplay_start PROPERTIES FIXTURES_SETUP cna-studio-display TIMEOUT 30)
+        set_tests_properties(CnaStudioTestDisplay_stop PROPERTIES FIXTURES_CLEANUP cna-studio-display TIMEOUT 30)
+    endif()
 
     # How a windowed case gets a surface, decided once.
     #
@@ -1160,3 +1181,19 @@ set_tests_properties(CnaStudioComparisonNeedsADevice PROPERTIES WILL_FAIL TRUE T
 # something to paper over with a default.
 add_test(NAME CnaPlayerRequiresAProject COMMAND cna-player)
 set_tests_properties(CnaPlayerRequiresAProject PROPERTIES WILL_FAIL TRUE)
+
+# Every test that opens a window: on the display chosen above, and only there. SDL would otherwise
+# take a desktop's Wayland socket, which it finds without being told of it.
+get_property(_tests DIRECTORY PROPERTY TESTS)
+foreach(_test IN LISTS _tests)
+    get_property(_environment TEST ${_test} PROPERTY ENVIRONMENT)
+    if(NOT _environment MATCHES "(^|;)DISPLAY=")
+        continue()
+    endif()
+    if(NOT _environment MATCHES "SDL_VIDEODRIVER=")
+        set_property(TEST ${_test} APPEND PROPERTY ENVIRONMENT "SDL_VIDEODRIVER=x11")
+    endif()
+    if(TEST CnaStudioTestDisplay_start)
+        set_property(TEST ${_test} APPEND PROPERTY FIXTURES_REQUIRED cna-studio-display)
+    endif()
+endforeach()
