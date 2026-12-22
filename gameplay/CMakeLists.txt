@@ -113,7 +113,9 @@ if(CNA_STUDIO_WITH_CNA)
         CNA/Studio/Core/ComponentDescriptor.hpp
         CNA/Studio/Core/FormatMigration.hpp
         CNA/Studio/Core/Json.hpp
+        CNA/Studio/Assets/MeshCache.hpp
         CNA/Studio/Core/MeshData.hpp
+        CNA/Studio/Core/ModelPose.hpp
         CNA/Studio/Core/PropertyValue.hpp
         CNA/Studio/Core/StudioMath.hpp
         CNA/Studio/Core/StudioMatrix.hpp

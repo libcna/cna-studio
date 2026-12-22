@@ -100,6 +100,15 @@ is how a lift is made. Move it in `onFixedUpdate`; `addForce` belongs there too.
 A `ParticleEmitter` can be made in code as well, and `emit(20)` lets twenty more begin at once; the dust in
 `examples/Crates` is one.
 
+## Models that move
+
+    ModelAnimation* animation = entity().get<ModelAnimation>();
+    animation->clip = moving ? "Walk" : "Idle";       // goes over within `blend` seconds
+    if (input().wasPressed("Fire")) { animation->play("Wave", false); }   // once, from its beginning
+    if (animation->isDone()) { animation->play("Idle"); }
+
+`animation->joint("HandLeft")` tells where a joint is in the scene.
+
 ## Text and what lies on the window
 
 A **Text** shows words in a TrueType or OpenType font of the project. **On Screen** beside it, or on an entity

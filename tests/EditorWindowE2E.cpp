@@ -33,6 +33,7 @@
 #include <CNAUI/scene/control/TextField.hpp>
 #include <CNAUI/stage/Window.hpp>
 
+#include "../gameplay/tests/AnimatedModel.hpp"
 #include "CNA/GraphicsRendererSelection.hpp"
 #include "CNA/GraphicsRendererType.hpp"
 #include "CNA/Studio/Core/UserPaths.hpp"
@@ -645,6 +646,27 @@ namespace
         hand.until("and is drawn", [&] { return editor.drawn().triangles > before; });
         // It was made for a scene that counts in pixels, and stands over everything.
         for (const char* axis : {"X", "Y", "Z"}) { hand.fill(std::string{"CNA.Transform/scale/"} + axis, "0.02"); }
+
+        // A model with a skeleton: its animations are offered by name, and the chosen one plays.
+        AnimatedModel::write(folder / "Props/Column.gltf");
+        hand.until("a model with animations is listed", [&] { return database().findByPath("Assets/Props/Column.gltf") != nullptr; });
+        hand.fill("asset-search", "Column");
+        hand.drag(rowOf("Column.gltf"), ground(-2.0f, 2.0f));
+        hand.until("and can be placed", [&] { return selected(editor) == "Column"; });
+        hand.click("CNA.ModelAnimation/clip");
+        hand.clickText("Slide");
+        hand.until("one of its animations is chosen", [&] {
+            const StudioEntity* column = editor.session().scene().findEntity(editor.session().studio().getPrimarySelection());
+            const StudioComponent* animation = column != nullptr ? column->findComponent(BuiltinComponentIds::kModelAnimation) : nullptr;
+            return animation != nullptr && animation->getProperty("clip").get<std::string>() == "Slide";
+        });
+        hand.until("and plays in the scene view", [&] {
+            const auto* column = editor.view().world().find("Column");
+            const auto at = column != nullptr ? column->get<CNA::Gameplay::ModelAnimation>()->joint("Root") : std::nullopt;
+            return at && at->position.x > -1.5f && at->position.x < 1.0f;
+        });
+        hand.shoot("animated");
+        hand.press("Delete");
 
         hand.fill("asset-search", "New Mat");
         hand.drag(rowOf("New Material.cnamaterial"), hand.ask([&] { return onScreen(editor, {0.0f, 0.5f, 0.0f}); }));

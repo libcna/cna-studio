@@ -695,7 +695,7 @@ namespace CNA::Studio::Editor
         items.push_back(check("Normals", "view-normals", view_.showNormals, [this] { view_.showNormals = !view_.showNormals; }));
         items.push_back(check("Boxes round All Meshes", "view-boxes", view_.showBoxes, [this] { view_.showBoxes = !view_.showBoxes; }));
         items.push_back(check("All Colliders", "view-colliders", view_.showColliders, [this] { view_.showColliders = !view_.showColliders; }));
-        items.push_back(check("Play Sprite Animations", "view-animations", view_.isAnimated(), [this] { view_.setAnimated(!view_.isAnimated()); }));
+        items.push_back(check("Play Animations", "view-animations", view_.isAnimated(), [this] { view_.setAnimated(!view_.isAnimated()); }));
         items.push_back(check("Grid", "view-grid", view_.showGrid, [this] { view_.showGrid = !view_.showGrid; }));
         items.push_back(check("Gizmo along the Entity's Own Axes", "view-own-axes", view_.ownAxes, [this] { view_.ownAxes = !view_.ownAxes; }));
         items.push_back(check("Gizmo in the Middle of the Selection", "view-middle", view_.gizmoInMiddle, [this] { view_.gizmoInMiddle = !view_.gizmoInMiddle; }));

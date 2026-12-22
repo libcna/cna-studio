@@ -21,7 +21,7 @@ inside; F2 renames; the field above searches. From the context menu, or the Edit
 In the picture, a click selects, a drag over nothing selects a frame, the right mouse button turns the camera
 and with W A S D flies. **F** goes to what is selected. The tools are Select, Move, Rotate, Scale and Tiles
 (Q W E R T); Snap moves in steps. View has the picture's kinds (edges, normals, one part of the material), six
-sides, the grid, and **Play Sprite Animations**.
+sides, the grid, and **Play Animations**.
 
 A scene of a 3D game has +Y up. One of a 2D game counts in pixels, +Y down.
 
@@ -80,6 +80,13 @@ A tilemap gets a **Tilemap Collider**: every tile stops things, or those whose n
 collider, mass and drag to the body. **Freeze Rotation** keeps a walking figure upright. How strong gravity is belongs
 to the scene: click where nothing is. In a 2D scene everything stays in the plane of the picture, and a hundred pixels
 fall like a metre.
+
+## Models that move
+
+A glTF model with animations gets a **Model Animation** when it is placed. Choose the **Animation** by its name; it
+plays in the scene view while the entity is selected, or always with View > Play Animations. **Blend Time** is how long
+the game takes to go over from one to the next. An entity under the model with **Follow Joint** is held by the joint you
+choose, as a sword by a hand. `examples/Walker` is a figure that walks and waves.
 
 ## Smoke, sparks, rain
 
@@ -143,6 +150,6 @@ The keys of the menu's commands can be changed in Edit > Shortcuts.
 
 ## What it does not do
 
-No visual scripting, no shader graph, no terrain, no skeletal animation.
+No visual scripting, no shader graph, no terrain, no morph targets.
 Physics has boxes, spheres and capsules: no collider of a model's own shape, no joints, and everything
 collides with everything. A sky is a picture of 8 bits a colour: no HDR files.
