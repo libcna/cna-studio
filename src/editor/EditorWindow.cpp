@@ -132,9 +132,17 @@ namespace CNA::Studio::Editor
     }
 
     EditorWindow::EditorWindow(EditorSession& session, SceneViewport& view, stage::Stage& stage)
-        : session_(session), view_(view), stage_(stage), inspector_(session)
+        : session_(session), view_(view), stage_(stage), inspector_(session), code_(session), codePane_(code_)
     {
         inspector_.onNewBehaviour = [this] { newBehaviour(); };
+        inspector_.onOpenSource = [this](const std::string& path) { openCode(path); };
+        codePane_.onSave = [this] { save(); };
+        codePane_.onProblem = [this](const std::string& title, const std::string& text) { tell(title, text); };
+        codePane_.onCloseModified = [this](CodeFile& file) {
+            askToSave("Save the changes to " + file.name + "?",
+                      [this, file = &file] { if (const std::string problem = code_.save(*file); problem.empty()) { code_.close(file); } else { tell("The file was not saved.", problem); } },
+                      [this, file = &file] { code_.close(file); });
+        };
         status_ = std::make_shared<Label>();
         status_->setId("status");
         viewStatus_ = std::make_shared<Label>();
@@ -145,7 +153,9 @@ namespace CNA::Studio::Editor
         upper->setDividerPositions(0.17, 0.75);
         SplitPane::setResizableWithParent(*upper->getItems().get(0), false);
         SplitPane::setResizableWithParent(*upper->getItems().get(2), false);
-        auto all = std::make_shared<SplitPane>(upper, buildPanels());
+        sceneSide_ = upper;
+        upper_ = std::make_shared<scene::layout::StackPane>(upper);
+        auto all = std::make_shared<SplitPane>(upper_, buildPanels());
         all->setOrientation(geometry::Orientation::VERTICAL);
         all->setDividerPositions(0.74);
         SplitPane::setResizableWithParent(*all->getItems().get(1), false);
@@ -191,20 +201,21 @@ namespace CNA::Studio::Editor
                                 menuItem("New 3D Scene", "new-scene-3d", "Shortcut+N", [this] { whenSaved([this] { session_.newScene("Untitled", SceneCoordinates::YUp); }); }),
                                 menuItem("New 2D Scene", "new-scene-2d", "", [this] { whenSaved([this] { session_.newScene("Untitled", SceneCoordinates::YDown); }); }),
                                 menuItem("Open _Scene\u2026", "open-scene", "Shortcut+O", [this] { openScene(); }),
-                                menuItem("_Save Scene", "save", "Shortcut+S", [this] { save(); }),
+                                menuItem("_Save", "save", "Shortcut+S", [this] { save(); }),
                                 menuItem("Save Scene _As\u2026", "save-as", "Shortcut+Shift+S", [this] { saveAs(); }), line(),
                                 menuItem("_Quit", "quit", "Shortcut+Q", [this] { whenSaved([this] { if (onQuit) { onQuit(); } }); }));
-        undoItem_ = menuItem("_Undo", "undo-item", "Shortcut+Z", [this] { (void)session_.undo(); });
-        redoItem_ = menuItem("_Redo", "redo-item", "Shortcut+Shift+Z", [this] { (void)session_.redo(); });
+        undoItem_ = menuItem("_Undo", "undo-item", "Shortcut+Z", [this] { undo(); });
+        redoItem_ = menuItem("_Redo", "redo-item", "Shortcut+Shift+Z", [this] { redo(); });
         convertItem_ = menuItem("Convert Scene to +Y Up", "convert", "", [this] { (void)session_.convertToYUp(); });
         auto edit = std::make_shared<Menu>("_Edit");
         edit->getItems().addAll(undoItem_, redoItem_, line(), menuItem("_Duplicate", "duplicate", "Shortcut+D", [this] { session_.duplicateSelection(); }),
-                                menuItem("De_lete", "delete", "", [this] { session_.deleteSelection(); }), line(), convertItem_);
+                                menuItem("De_lete", "delete", "", [this] { session_.deleteSelection(); }), line(),
+                                menuItem("_Find in Files\u2026", "find-in-files", "Shortcut+Shift+F", [this] { showCode(true); codePane_.findInFiles(); }), line(), convertItem_);
         auto entity = std::make_shared<Menu>("E_ntity");
         entity->getItems().addAll(createItems());
         auto game = std::make_shared<Menu>("_Game");
         game->getItems().addAll(menuItem("_Play", "play-item", "F5", [this] { playOrResume(); }), menuItem("_Stop", "stop-item", "Shift+F5", [this] { session_.game().stop(); }),
-                                menuItem("_Build", "build", "Shortcut+B", [this] { (void)session_.game().build(); }), line(),
+                                menuItem("_Build", "build", "Shortcut+B", [this] { build(); }), line(),
                                 menuItem("New C++ _Behaviour\u2026", "new-behaviour-item", "", [this] { newBehaviour(); }));
         auto bar = std::make_shared<MenuBar>(file, edit, entity, game);
         bar->setId("menu");
@@ -221,15 +232,17 @@ namespace CNA::Studio::Editor
             if (wide) { HBox::setHgrow(space, Priority::ALWAYS); } else { space->setMinWidth(14); }
             bar->getChildren().add(space);
         };
-        undo_ = toolButton("\u21b6", "undo", "Undo (Ctrl+Z)", [this] { (void)session_.undo(); });
-        redo_ = toolButton("\u21b7", "redo", "Redo (Ctrl+Shift+Z)", [this] { (void)session_.redo(); });
-        bar->getChildren().addAll(toolButton("Save", "save-button", "Save the scene (Ctrl+S)", [this] { save(); }), undo_, redo_);
+        undo_ = toolButton("\u21b6", "undo", "Undo (Ctrl+Z)", [this] { undo(); });
+        redo_ = toolButton("\u21b7", "redo", "Redo (Ctrl+Shift+Z)", [this] { redo(); });
+        bar->getChildren().addAll(toolButton("Save", "save-button", "Save the scene and the code (Ctrl+S)", [this] { save(); }), undo_, redo_);
         gap(false);
         for (const auto& [mode, text, id] : {std::tuple{ViewMode::TwoD, "2D", "mode-2d"}, std::tuple{ViewMode::ThreeD, "3D", "mode-3d"}, std::tuple{ViewMode::Game, "Game", "mode-game"}})
         {
-            modes_.emplace_back(mode, toolButton<ToggleButton>(text, id, mode == ViewMode::Game ? "What the game's camera shows" : "The scene, with a camera of the editor's own", [this, mode] { view_.setMode(mode); }));
+            modes_.emplace_back(mode, toolButton<ToggleButton>(text, id, mode == ViewMode::Game ? "What the game's camera shows" : "The scene, with a camera of the editor's own", [this, mode] { showCode(false); view_.setMode(mode); }));
             bar->getChildren().add(modes_.back().second);
         }
+        codeMode_ = toolButton<ToggleButton>("Code", "mode-code", "The game's C++ source files", [this] { showCode(true); });
+        bar->getChildren().add(codeMode_);
         gap(false);
         for (const auto& [tool, text, id, tip] : {std::tuple{Tool::Select, "Select", "tool-select", "Select (Q)"}, std::tuple{Tool::Move, "Move", "tool-move", "Move (W)"},
                                                   std::tuple{Tool::Rotate, "Rotate", "tool-rotate", "Rotate (E)"}, std::tuple{Tool::Scale, "Scale", "tool-scale", "Scale (R)"}})
@@ -368,6 +381,7 @@ namespace CNA::Studio::Editor
         panels_ = std::make_shared<TabPane>(tab("Assets", assets_), tab("Console", console_), tab("Build", buildLog_), problemsTab_);
         panels_->setId("panels");
         panels_->setTabClosingPolicy(TabPane::TabClosingPolicy::UNAVAILABLE);
+        problems_->setOnMouseClicked([this](MouseEvent&) { openProblem(problems_->getSelectionModel()->getSelectedIndex()); });
         assets_->setOnMouseClicked([this](MouseEvent& event) {
             if (event.getClickCount() != 2) { return; }
             const std::string path = assets_->getSelectionModel()->getSelectedItem();
@@ -401,7 +415,7 @@ namespace CNA::Studio::Editor
 
     geometry::Bounds EditorWindow::viewArea() const
     {
-        if (root_->getCenter() != workspace_) { return {}; }
+        if (root_->getCenter() != workspace_ || coding_) { return {}; }
         return area_->localToScene(area_->getLayoutBounds());
     }
 
@@ -426,6 +440,8 @@ namespace CNA::Studio::Editor
         if (tree_->isEditable() && tree_->getEditingItem() == nullptr) { tree_->setEditable(false); }
         for (const std::function<void()>& action : std::exchange(later_, {})) { action(); }
         view_.fly(seconds, flying_, false);
+        code_.poll();
+        if (coding_) { codePane_.update(); }
         const NodePtr wanted = session_.studio().hasProject() || !session_.studio().getScenePath().empty() ? workspace_ : start_;
         if (root_->getCenter() != wanted) { root_->setCenter(wanted); }
 
@@ -517,15 +533,20 @@ namespace CNA::Studio::Editor
         const CommandHistory& history = session_.studio().getHistory();
         using State = GameWorkflow::State;
         const State state = session_.game().state();
-        undo_->setDisable(!history.canUndo());
-        redo_->setDisable(!history.canRedo());
-        undoItem_->setDisable(!history.canUndo());
-        redoItem_->setDisable(!history.canRedo());
-        undoItem_->setText(history.canUndo() ? "_Undo " + history.getUndoDescription() : "_Undo");
-        redoItem_->setText(history.canRedo() ? "_Redo " + history.getRedoDescription() : "_Redo");
+        const CodeFile* file = code_.active();
+        const bool canUndo = coding_ ? file != nullptr && file->text.canUndo() : history.canUndo();
+        const bool canRedo = coding_ ? file != nullptr && file->text.canRedo() : history.canRedo();
+        undo_->setDisable(!canUndo);
+        redo_->setDisable(!canRedo);
+        undoItem_->setDisable(!canUndo);
+        redoItem_->setDisable(!canRedo);
+        undoItem_->setText(canUndo && !coding_ ? "_Undo " + history.getUndoDescription() : "_Undo");
+        redoItem_->setText(canRedo && !coding_ ? "_Redo " + history.getRedoDescription() : "_Redo");
         convertItem_->setDisable(session_.scene().getCoordinates() == SceneCoordinates::YUp);
-        for (const auto& [mode, button] : modes_) { button->setSelected(view_.mode() == mode); }
-        for (const auto& [tool, button] : tools_) { button->setSelected(view_.tool() == tool); }
+        for (const auto& [mode, button] : modes_) { button->setSelected(!coding_ && view_.mode() == mode); }
+        codeMode_->setSelected(coding_);
+        for (const auto& [tool, button] : tools_) { button->setSelected(view_.tool() == tool); button->setDisable(coding_); }
+        snap_->setDisable(coding_);
         snap_->setSelected(view_.snapping);
         play_->setDisable(!session_.game().isAvailable() || state == State::Building || state == State::Playing);
         pause_->setDisable(state != State::Playing && state != State::Paused);
@@ -594,23 +615,97 @@ namespace CNA::Studio::Editor
 
     void EditorWindow::whenSaved(std::function<void()> go)
     {
-        if (!session_.isModified()) { go(); return; }
+        if (!session_.isModified() && !code_.isModified()) { go(); return; }
+        std::string what = session_.isModified() ? session_.scene().getName() : std::string{};
+        for (const auto& file : code_.files()) { if (file->text.isModified()) { what += (what.empty() ? "" : ", ") + file->name; } }
+        askToSave("Save the changes to " + what + "?", [this, go] { save(go); }, [this, go] {
+            // What was discarded must not come back with the next question.
+            while (true)
+            {
+                const auto& files = code_.files();
+                const auto changed = std::find_if(files.begin(), files.end(), [](const auto& file) { return file->text.isModified(); });
+                if (changed == files.end()) { break; }
+                code_.close(changed->get());
+            }
+            go();
+        });
+    }
+
+    void EditorWindow::askToSave(const std::string& question, std::function<void()> save, std::function<void()> discard)
+    {
         static const ButtonType kSave{"Save", ButtonBar::ButtonData::YES};
         static const ButtonType kDiscard{"Discard", ButtonBar::ButtonData::NO};
         auto alert = std::make_shared<Alert>(Alert::AlertType::CONFIRMATION, "Changes that are not saved are lost.", std::vector{kSave, kDiscard, ButtonType::CANCEL});
-        alert->setHeaderText("Save the changes to " + session_.scene().getName() + "?");
+        alert->setHeaderText(question);
         alert->initOwner(&stage_);
-        alert->setOnHidden([this, go = std::move(go), raw = alert.get()](DialogEvent&) {
+        alert->setOnHidden([this, save = std::move(save), discard = std::move(discard), raw = alert.get()](DialogEvent&) {
             const std::optional<ButtonType> answer = raw->getResult();
-            if (answer == kSave) { later([this, go] { save(go); }); }
-            else if (answer == kDiscard) { later(go); }
+            if (answer == kSave) { later(save); }
+            else if (answer == kDiscard) { later(discard); }
         });
         dialog_ = alert;
         alert->show();
     }
 
+    // --- code -------------------------------------------------------------------------------------
+
+    void EditorWindow::showCode(bool code)
+    {
+        if (coding_ == code) { return; }
+        coding_ = code;
+        upper_->getChildren().setAll(code ? codePane_.node() : sceneSide_);
+        setViewStatus({});
+        if (code && code_.active() == nullptr)
+        {
+            // The first source file, so that the mode does not begin empty.
+            const std::vector<std::string> files = code_.projectFiles();
+            if (!files.empty() && files.front().starts_with("Source/")) { (void)codePane_.open(files.front()); }
+        }
+        if (code) { codePane_.view().requestFocus(); }
+    }
+
+    void EditorWindow::openCode(const std::string& path, const std::optional<TextPosition>& at)
+    {
+        if (codePane_.open(path, at)) { showCode(true); codePane_.view().requestFocus(); }
+    }
+
+    bool EditorWindow::saveCode()
+    {
+        const std::string problem = code_.saveAll();
+        if (!problem.empty()) { tell("The code was not saved.", problem); }
+        return problem.empty();
+    }
+
+    void EditorWindow::undo()
+    {
+        if (!coding_) { (void)session_.undo(); }
+        else if (CodeFile* file = code_.active(); file != nullptr && file->cursor.undo()) { codePane_.view().reveal(); }
+    }
+
+    void EditorWindow::redo()
+    {
+        if (!coding_) { (void)session_.redo(); }
+        else if (CodeFile* file = code_.active(); file != nullptr && file->cursor.redo()) { codePane_.view().reveal(); }
+    }
+
+    void EditorWindow::build() { if (saveCode()) { (void)session_.game().build(); } }
+
+    void EditorWindow::openProblem(int row)
+    {
+        const std::vector<BuildDiagnostic>& entries = session_.game().diagnostics().entries;
+        if (row < 0 || static_cast<std::size_t>(row) >= entries.size()) { return; }
+        const BuildDiagnostic& entry = entries[static_cast<std::size_t>(row)];
+        if (entry.file.empty()) { return; }
+        openCode(entry.file, TextPosition{static_cast<std::size_t>(std::max(entry.line, 1) - 1), static_cast<std::size_t>(std::max(entry.column, 1) - 1)});
+    }
+
+    // --- files ------------------------------------------------------------------------------------
+
     void EditorWindow::save(std::function<void()> then)
     {
+        if (!saveCode()) { return; }
+        // While code is written, a scene that has not changed is left alone, one without a file above all.
+        if (coding_ && !session_.isModified()) { if (then) { then(); } return; }
         if (session_.studio().getScenePath().empty()) { saveAs(std::move(then)); return; }
         if (session_.save()) { if (then) { then(); } }
         else { tell("The scene was not saved.", session_.log().entries().empty() ? std::string{} : session_.log().entries().back().message); }
@@ -725,7 +820,9 @@ namespace CNA::Studio::Editor
             if (!name) { return; }
             later([this, name = *name, entity] {
                 const StudioNewBehaviourResult made = session_.createBehaviour(name, entity);
-                if (!made.succeeded()) { tell("The behaviour was not created.", made.problem); }
+                if (!made.succeeded()) { tell("The behaviour was not created.", made.problem); return; }
+                // The header first, so that the source file is the one shown.
+                for (const std::string& file : made.writtenFiles) { openCode(file); }
             });
         });
         dialog_ = dialog;
@@ -735,6 +832,7 @@ namespace CNA::Studio::Editor
     void EditorWindow::playOrResume()
     {
         if (session_.game().state() == GameWorkflow::State::Paused) { (void)session_.game().setPaused(false); return; }
+        if (!saveCode()) { return; }
         if (session_.game().play()) { panels_->getSelectionModel()->select(2); }
         else { panels_->getSelectionModel()->select(1); }
     }

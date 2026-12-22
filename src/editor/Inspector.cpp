@@ -2,6 +2,7 @@
 #include "Inspector.hpp"
 
 #include <algorithm>
+#include <filesystem>
 #include <cmath>
 #include <map>
 
@@ -227,6 +228,17 @@ namespace CNA::Studio::Editor
         });
     }
 
+    std::string Inspector::sourceOf(const std::string& typeId) const
+    {
+        const StudioContext& studio = session_.studio();
+        const std::size_t dot = typeId.rfind('.');
+        if (!studio.hasProject() || !session_.game().isAvailable() || dot == std::string::npos) { return {}; }
+        // Where New C++ Behaviour puts it. A class that was moved is found by searching.
+        const std::string path = "Source/" + typeId.substr(dot + 1) + ".cpp";
+        std::error_code code;
+        return std::filesystem::is_regular_file(std::filesystem::path{studio.getProject().getRootPath()} / path, code) ? path : std::string{};
+    }
+
     void Inspector::buildComponent(const StudioEntity& entity, const StudioComponent& component)
     {
         const Uuid id = entity.getId();
@@ -237,6 +249,14 @@ namespace CNA::Studio::Editor
         grow(title);
         auto header = styled(std::make_shared<HBox>(4, title), "component-header");
         header->setAlignment(geometry::Pos::CENTER_LEFT);
+        if (const std::string source = sourceOf(typeId); !source.empty())
+        {
+            auto code = styled(std::make_shared<Button>("Code"), "flat");
+            code->setId("source/" + typeId);
+            code->setTooltip(std::make_shared<Tooltip>("Open " + source));
+            code->setOnAction([this, source](event::ActionEvent&) { if (onOpenSource) { onOpenSource(source); } });
+            header->getChildren().add(code);
+        }
         if (type == nullptr || !type->required)
         {
             auto remove = styled(std::make_shared<Button>("\u2715"), "flat");

@@ -19,9 +19,11 @@
 #include <CNAUI/scene/control/TreeView.hpp>
 #include <CNAUI/scene/layout/BorderPane.hpp>
 #include <CNAUI/scene/layout/Pane.hpp>
+#include <CNAUI/scene/layout/StackPane.hpp>
 #include <CNAUI/stage/FileChooser.hpp>
 #include <CNAUI/stage/Stage.hpp>
 
+#include "CodePane.hpp"
 #include "Inspector.hpp"
 #include "CNA/Studio/Editor/SceneViewport.hpp"
 
@@ -58,6 +60,13 @@ namespace CNA::Studio::Editor
         [[nodiscard]] cnaui::geometry::Bounds viewArea() const;
         /** @brief Puts a line under the picture, such as what was drawn. */
         void setViewStatus(const std::string& text);
+        /** @brief The Code mode takes the place of the scene and the Inspector. */
+        void showCode(bool code);
+        [[nodiscard]] bool isCodeShown() const { return coding_; }
+        /** @brief Shows a source file, given absolutely or as the project names it. */
+        void openCode(const std::string& path, const std::optional<TextPosition>& at = {});
+        [[nodiscard]] CodeWorkspace& code() { return code_; }
+        [[nodiscard]] CodePane& codePane() { return codePane_; }
 
         /** @brief Asks about unsaved changes, then calls @p go unless the user cancels. */
         void whenSaved(std::function<void()> go);
@@ -87,18 +96,29 @@ namespace CNA::Studio::Editor
         void openScene();
         void saveAs(std::function<void()> then = {});
         void save(std::function<void()> then = {});
+        void askToSave(const std::string& question, std::function<void()> save, std::function<void()> discard);
         void newBehaviour();
         void playOrResume();
+        void build();
+        void undo();
+        void redo();
+        /** @brief Before the game is built. */
+        [[nodiscard]] bool saveCode();
+        void openProblem(int row);
         void tell(const std::string& title, const std::string& text);
 
         EditorSession& session_;
         SceneViewport& view_;
         cnaui::stage::Stage& stage_;
         Inspector inspector_;
+        CodeWorkspace code_;
+        CodePane codePane_;
+        bool coding_ = false;
 
         std::shared_ptr<cnaui::scene::Scene> scene_;
         std::shared_ptr<cnaui::scene::layout::BorderPane> root_, centre_;
-        std::shared_ptr<cnaui::scene::Node> workspace_, start_;
+        std::shared_ptr<cnaui::scene::Node> workspace_, start_, sceneSide_;
+        std::shared_ptr<cnaui::scene::layout::StackPane> upper_;
         std::shared_ptr<cnaui::scene::layout::Pane> area_;
         std::shared_ptr<cnaui::scene::control::TreeView<EntityRow>> tree_;
         std::unordered_map<Uuid, TreeItemPtr> items_;
@@ -110,7 +130,7 @@ namespace CNA::Studio::Editor
         std::shared_ptr<cnaui::scene::control::MenuItem> undoItem_, redoItem_, convertItem_;
         std::vector<std::pair<Tool, std::shared_ptr<cnaui::scene::control::ToggleButton>>> tools_;
         std::vector<std::pair<ViewMode, std::shared_ptr<cnaui::scene::control::ToggleButton>>> modes_;
-        std::shared_ptr<cnaui::scene::control::ToggleButton> snap_;
+        std::shared_ptr<cnaui::scene::control::ToggleButton> snap_, codeMode_;
 
         // A dialog lives in the window that shows it and ends in a later frame, so it is kept here.
         std::shared_ptr<cnaui::scene::control::DialogBase> dialog_;

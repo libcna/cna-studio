@@ -11,10 +11,10 @@ menu entry.
 | | State |
 |---|---|
 | 0 Restore the baseline | Core and CNA-enabled builds work on Linux, and their tests run. The 1.0 desktop starts on CNA 0.3.0 without shadows and sky |
-| 1 New CNAUI shell | **Works.** `cna-studio-editor` opens a project, shows its scene in 3D and 2D, selects from the picture or the tree, edits in the Inspector and with the gizmo, undoes, saves, reopens, and stays right after resizing. `CnaStudioEditorEditing` does all of it with a real pointer and keyboard on a virtual screen |
-| 2 Gameplay, the moving cube | **Works**, in the window too: project, cube, behaviour, a compile error with its place, Play, the cube walks by keyboard, the speed is edited meanwhile, Pause, Step, Stop, a crash (`CnaStudioEditorBehaviour`). The game alone gives the same result (`CnaStudioGameWorkflow`, `CnaGameRunsWithoutStudio`) |
+| 1 New CNAUI shell | **Works.** `cna-studio-editor` opens a project, shows its scene in 3D and 2D, selects from the picture or the tree, edits in the Inspector and with the gizmo, undoes, saves, reopens, and stays right after resizing. `CnaStudioEditor_editing` does all of it with a real pointer and keyboard on a virtual screen |
+| 2 Gameplay, the moving cube | **Works**, in the window too: project, cube, behaviour, a compile error with its place, Play, the cube walks by keyboard, the speed is edited meanwhile, Pause, Step, Stop, a crash (`CnaStudioEditor_behaviour`). The game alone gives the same result (`CnaStudioGameWorkflow`, `CnaGameRunsWithoutStudio`) |
 | 3 Editor workflows | Not started in the new shell. 1.0's workflows still work in the old one |
-| 4 C++ editing | The model works without a user interface: text, undo, search, colours, clangd |
+| 4 C++ editing | **Works.** The Code mode has the project's files, tabs, colours, find and replace, search in the project, completion, errors as you type, go to definition and back (`CnaStudioEditor_code`, `CnaStudioEditor_behaviour`). Missing: opening a file in another editor from the new window; an input method is written and not exercised |
 | 5 Hardening | Partly: the SDK, a stripped 18 MB game, verification in a sandbox |
 
 ## Feature parity and new features
@@ -67,8 +67,8 @@ cd build && ctest -j 6 -LE slow            # `slow` compiles CNA again, several 
 tools/verify-standalone-game.sh build/sdk  # the shipped game, in a sandbox
 ```
 
-Last results, 2026-12-22, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, CNA enabled: **106 of
-106** CTest cases (1870 cases of `cna-studio-tests`, 41 of `cna-gameplay-tests`) in 42 s with `-LE slow`.
+Last results, 2026-12-22, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, CNA enabled: **107 of
+107** CTest cases (1881 cases of `cna-studio-tests`, 41 of `cna-gameplay-tests`) in 60 s with `-LE slow`.
 
 Tests that open windows do so on an Xvfb which CTest starts and stops. `CNA_STUDIO_TEST_DISPLAY` names
 another display; a build directory configured before 2026-12-22 may still name `:0`, your desktop.
@@ -84,9 +84,18 @@ Editing text, RelWithDebInfo, 50 visible lines coloured after each key near the 
 | 10 000 | 3.5 ms | 8.4 ms | 0.04 ms | 0.14 ms |
 | 100 000 | 31 ms | 94 ms | 0.05 ms | 1.0 ms |
 
-This is the model and the colouring, without drawing.
+This is the model and the colouring, without drawing. In the window, 1440x900, OPENGLES3 drawn by the
+processor (llvmpipe), frame to frame, printed by `CnaStudioEditor_code`:
+
+| Lines | Typing, median | 99th percentile | Scrolling, median | 99th percentile |
+|---|---|---|---|---|
+| 1 000 | 12.1 ms | 14.8 ms | 10.1 ms | 18.0 ms |
+| 10 000 | 12.5 ms | 15.6 ms | 11.9 ms | 18.3 ms |
+| 100 000 | 15.3 ms | 20.5 ms | 12.7 ms | 18.0 ms |
+
+Completion and checking need clangd and the first build, which writes the compile commands.
 
 ## Next
 
-1. The Code mode of the new editor, on the model that is there. CNAUI is compiled as a dependency inside this project's build directory, as the owner allowed; its own checkout is never built in.
+1. Milestone 3 in the new editor: the asset browser, prefabs, materials, docking and saved layouts, recovery, recent projects, preferences with the external editor. CNAUI is compiled as a dependency inside this project's build directory, as the owner allowed; its own checkout is never built in.
 2. Check by picture: normal, emissive and roughness maps, fog, tilemaps.

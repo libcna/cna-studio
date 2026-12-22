@@ -33,6 +33,8 @@ namespace CNA::Studio::Editor
         void refresh();
         /** @brief Asks for a name and creates a behaviour; the window has the dialog. */
         std::function<void()> onNewBehaviour;
+        /** @brief Shows the source file of a behaviour, given as the project names it. */
+        std::function<void(const std::string& path)> onOpenSource;
 
     private:
         /** @param interaction More changes of the same gesture follow. */
@@ -47,6 +49,8 @@ namespace CNA::Studio::Editor
         void rebuild();
         void buildEntity(const StudioEntity& entity);
         void buildComponent(const StudioEntity& entity, const StudioComponent& component);
+        /** @brief The file a behaviour is written in, as the project names it; empty for other components. */
+        [[nodiscard]] std::string sourceOf(const std::string& typeId) const;
         void buildAddButton(const StudioEntity& entity);
         [[nodiscard]] ValueEditor makeEditor(const PropertyDescriptor& property, const std::string& id, Commit commit);
         [[nodiscard]] ValueEditor makeNumbers(const std::vector<std::string>& names, const PropertyDescriptor& property, const std::string& id, bool whole,

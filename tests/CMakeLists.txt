@@ -9,6 +9,8 @@ add_executable(cna-studio-tests
     CoreTests.cpp
     GameplayProjectTests.cpp
     CodeEditingTests.cpp
+    CodeCursorTests.cpp
+    CodeWorkspaceTests.cpp
     EditorSessionTests.cpp
     NumberTextTests.cpp
     SceneTests.cpp
@@ -1179,17 +1181,19 @@ if(TARGET cna-studio-editor-window AND CNA_STUDIO_XVFB_RUN AND X11_XTest_FOUND)
     add_executable(cna-studio-editor-e2e EditorWindowE2E.cpp)
     target_link_libraries(cna-studio-editor-e2e PRIVATE cna-studio-editor-window X11::X11 X11::Xtst)
     # OPENGLES3 only: CNA's SOFTWARE renderer opens no window.
-    add_test(NAME CnaStudioEditorEditing
-        COMMAND "${CNA_STUDIO_XVFB_RUN}" -a -s "-screen 0 1440x900x24"
-            "$<TARGET_FILE:cna-studio-editor-e2e>" editing --graphics=OPENGLES3
-            "--work-dir=${CMAKE_CURRENT_BINARY_DIR}/editor-e2e" "--examples=${CMAKE_SOURCE_DIR}/examples")
-    set_tests_properties(CnaStudioEditorEditing PROPERTIES TIMEOUT 240 ENVIRONMENT "SDL_VIDEODRIVER=x11;SDL_AUDIODRIVER=dummy")
+    foreach(_scenario editing code)
+        add_test(NAME CnaStudioEditor_${_scenario}
+            COMMAND "${CNA_STUDIO_XVFB_RUN}" -a -s "-screen 0 1440x900x24"
+                "$<TARGET_FILE:cna-studio-editor-e2e>" ${_scenario} --graphics=OPENGLES3
+                "--work-dir=${CMAKE_CURRENT_BINARY_DIR}/editor-e2e-${_scenario}" "--examples=${CMAKE_SOURCE_DIR}/examples")
+        set_tests_properties(CnaStudioEditor_${_scenario} PROPERTIES TIMEOUT 240 ENVIRONMENT "SDL_VIDEODRIVER=x11;SDL_AUDIODRIVER=dummy")
+    endforeach()
     if(TARGET cna-studio-game-e2e)
-        add_test(NAME CnaStudioEditorBehaviour
+        add_test(NAME CnaStudioEditor_behaviour
             COMMAND "${CNA_STUDIO_XVFB_RUN}" -a -s "-screen 0 1440x900x24"
                 "$<TARGET_FILE:cna-studio-editor-e2e>" behaviour --graphics=OPENGLES3
                 "--work-dir=${CMAKE_SOURCE_DIR}/build-consumer/studio-editor-behaviour")
-        set_tests_properties(CnaStudioEditorBehaviour PROPERTIES
+        set_tests_properties(CnaStudioEditor_behaviour PROPERTIES
             FIXTURES_REQUIRED cna-game-sdk RESOURCE_LOCK cna-studio-heavy-build TIMEOUT 900
             ENVIRONMENT "SDL_VIDEODRIVER=x11;SDL_AUDIODRIVER=dummy;CNA_GAMEPLAY_SDK=${CNA_STUDIO_SDK_DIR}")
     endif()

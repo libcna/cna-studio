@@ -382,6 +382,7 @@ target_link_libraries(cna-studio-plugins PUBLIC cna-studio-core)
 # interface and nothing of a scene, so a hundred thousand lines can be measured without a window.
 add_library(cna-studio-code STATIC
     src/code/TextDocument.cpp
+    src/code/CodeCursor.cpp
     src/code/CppHighlighter.cpp
     src/code/LanguageServer.cpp)
 target_link_libraries(cna-studio-code PUBLIC cna-studio-core)
@@ -496,6 +497,7 @@ target_link_libraries(cna-studio-shell-panels PUBLIC cna-studio-ui-core cna-stud
 # cna-studio-editor-core -- what the CNAUI editor does, without its window: the open project and
 # scene, the game's workflow, the cameras, picking and gizmos of the scene view.
 add_library(cna-studio-editor-core STATIC
+    src/editor/CodeWorkspace.cpp
     src/editor/EditorSession.cpp
     src/editor/SceneViewport.cpp)
 target_link_libraries(cna-studio-editor-core PUBLIC cna-studio-context cna-studio-code)
@@ -504,6 +506,8 @@ target_link_libraries(cna-studio-editor-core PUBLIC cna-studio-context cna-studi
 # draws. The window is a library of its own so that tests can hold it.
 if(CNA_STUDIO_WITH_CNA AND CNA_STUDIO_BUILD_EDITOR)
     add_library(cna-studio-editor-window STATIC
+        src/editor/CodePane.cpp
+        src/editor/CodeView.cpp
         src/editor/EditorGame.cpp
         src/editor/EditorWindow.cpp
         src/editor/Inspector.cpp

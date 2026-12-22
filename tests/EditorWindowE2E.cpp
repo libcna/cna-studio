@@ -71,6 +71,9 @@ namespace
         void frame()
         {
             const std::lock_guard lock{mutex_};
+            const auto now = std::chrono::steady_clock::now();
+            frameTimes_.push_back(std::chrono::duration<double, std::milli>(now - lastFrame_).count());
+            lastFrame_ = now;
             if (work_ && work_()) { work_ = nullptr; done_.notify_all(); }
         }
 
@@ -98,6 +101,9 @@ namespace
             return *answer;
         }
 
+        /** @brief Milliseconds from frame to frame since the last call. */
+        std::vector<double> takeFrameTimes() { return ask([this] { return std::exchange(frameTimes_, {}); }); }
+        void wheel(int notches) { for (int i = 0; i < std::abs(notches); ++i) { button(notches > 0 ? 5 : 4, true); button(notches > 0 ? 5 : 4, false); } }
         void frames(int count) { for (int i = 0; i < count; ++i) { (void)ask([] { return 0; }); } }
         void shoot(const std::string& name)
         {
@@ -221,7 +227,7 @@ namespace
             std::istringstream parts{keys};
             for (std::string part; std::getline(parts, part, '+');)
             {
-                all.push_back(part == "ctrl" ? XK_Control_L : part == "shift" ? XK_Shift_L : XStringToKeysym(part.c_str()));
+                all.push_back(part == "ctrl" ? XK_Control_L : part == "shift" ? XK_Shift_L : part == "alt" ? XK_Alt_L : part == "slash" ? XK_slash : XStringToKeysym(part.c_str()));
             }
             for (const KeySym key : all) { hold(key, true); }
             frames(2);
@@ -265,6 +271,8 @@ namespace
         }
 
         EditorGame& editor_;
+        std::vector<double> frameTimes_;
+        std::chrono::steady_clock::time_point lastFrame_ = std::chrono::steady_clock::now();
         fs::path shots_;
         Display* display_;
         ::Window window_ = 0;
@@ -415,27 +423,64 @@ namespace
             return fs::exists(work / "Walker" / "Source" / "Walk.cpp") && named(editor, "Cube")->findComponent("Walker.Walk") != nullptr;
         });
         hand.shoot("behaviour");
-        std::cout << read(work / "Walker" / "Source" / "Walk.cpp") << std::endl;
 
-        // Wrong code first: the editor says where, and keeps working.
         const fs::path source = work / "Walker" / "Source" / "Walk.cpp";
-        const std::string good = read(source);
-        const auto write = [&](const std::string& text) { std::ofstream{source, std::ios::binary} << text; };
-        const auto with = [&](const std::string& extra) { std::string text = good; return text.insert(text.find("    const Vector3 direction"), extra); };
         const auto state = [&] { return editor.session().game().state(); };
-        write(with("    sped = 1.0f;\n"));
+        const auto file = [&] { return editor.window().code().active(); };
+        const auto line = [&] { return file()->text.line(file()->cursor.caret().line); };
+        hand.until("its code is shown", [&] { return editor.window().isCodeShown() && file() != nullptr && file()->name == "Source/Walk.cpp" && file()->text.lineCount() > 10; });
+
+        // Wrong code first: the editor says where, and leads there.
+        hand.press("ctrl+f");
+        hand.type("transform");
+        hand.press("Return");
+        hand.until("the text is found", [&] { return file()->cursor.selectedText() == "transform"; });
+        hand.press("Escape");
+        hand.press("End");
+        hand.press("Return");
+        hand.type("sped = 1.0f; // \"wrong\"");
+        hand.until("a line is written below, as deep", [&] { return line() == "    sped = 1.0f; // \"wrong\""; });
+        const std::size_t wrong = hand.ask([&] { return file()->cursor.caret().line; });
         hand.click("play");
-        hand.until("Play builds", [&] { return state() == GameWorkflow::State::Building; });
+        hand.until("Play saves it and builds", [&] { return state() == GameWorkflow::State::Building && read(source).find("sped") != std::string::npos; });
         hand.shoot("building");
         hand.until("wrong code ends the build", [&] { return state() == GameWorkflow::State::Idle; }, 300);
-        const auto problem = [](const cnaui::scene::Node& node) {
+        hand.press("ctrl+Home");
+        hand.click(hand.find("the error with its file", [](const cnaui::scene::Node& node) {
             const auto* labeled = dynamic_cast<const cnaui::scene::control::Labeled*>(&node);
             return labeled != nullptr && labeled->getText().starts_with("Source/Walk.cpp:") && labeled->getText().find("sped") != std::string::npos;
-        };
-        (void)hand.find("the error with its file", problem);
+        }));
+        hand.until("a click on the error goes there", [&] { return file()->cursor.caret() == TextPosition{wrong, 4}; });
+        hand.until("clangd marks it too", [&] { return !file()->problems.empty() && file()->problems.front().range.start.line == wrong; }, 60);
         hand.shoot("compile-error");
+        hand.press("ctrl+x");
+        hand.until("the line is cut", [&] { return file()->text.bytes().find("sped") == std::string::npos; });
 
-        write(good);
+        // Completion and definitions.
+        hand.press("Up");
+        hand.press("End");
+        hand.press("Return");
+        hand.type("transform().transl");
+        (void)hand.find("completions", Hand::id("completions"));
+        hand.shoot("completion");
+        hand.press("Return");
+        hand.until("Enter takes the suggestion", [&] { return line().starts_with("    transform().translate"); });
+        hand.press("ctrl+x");
+        hand.press("Up");
+        hand.press("Home");
+        hand.press("ctrl+Right");
+        hand.press("ctrl+Right");
+        hand.press("F12");
+        hand.until("F12 opens the definition, read only", [&] { return file()->readOnly && file()->name != "Walk.cpp" && line().find("translate") != std::string::npos; }, 30);
+        hand.shoot("definition");
+        hand.press("alt+Left");
+        hand.until("and Alt+Left comes back", [&] { return file()->name == "Source/Walk.cpp"; });
+        hand.until("the text is as it was", [&] { return file()->text.bytes().find("transl") == file()->text.bytes().find("translate(direction") && file()->problems.empty(); }, 30);
+        const std::string good = hand.ask([&] { return file()->text.bytes(); });
+        const auto write = [&](const std::string& text) { std::ofstream{source, std::ios::binary} << text; };
+        const auto with = [&](const std::string& extra) { std::string text = good; return text.insert(text.find("    const Vector3 direction"), extra); };
+        hand.click("mode-3d");
+
         const fs::path world = work / "world.json";
         (void)hand.ask([&] { editor.session().game().setGameArguments({"--dump-world=" + world.string()}); return 0; });
         hand.click("play");
@@ -472,6 +517,106 @@ namespace
         hand.press("ctrl+s");
         hand.until("and the editor saves the scene as before", [&] { return !editor.session().isModified(); });
     }
+
+    /** @brief Milestone 4: files, tabs, finding, the clipboard, unsaved changes, and how long texts behave. */
+    void writing(Hand& hand, const fs::path& work)
+    {
+        EditorGame& editor = hand.editor();
+        const fs::path sources = work / "MovingCube" / "Source";
+        const std::string mover = read(sources / "Mover.cpp");
+        const auto file = [&] { return editor.window().code().active(); };
+        const auto text = [&] { return file()->text.bytes(); };
+        const auto openByName = [&](const std::string& name) {
+            hand.click("code-filter");
+            hand.press("ctrl+a");
+            hand.type(name);
+            hand.press("Return");
+            hand.until(name + " is open", [&] { return file() != nullptr && file()->name.find(name) != std::string::npos; });
+        };
+        hand.click("mode-code");
+        hand.until("the Code mode shows a source file", [&] { return editor.window().isCodeShown() && file() != nullptr && file()->name == "Source/Mover.cpp"; });
+
+        // Finding and replacing.
+        hand.press("ctrl+f");
+        hand.type("speed");
+        hand.press("Return");
+        hand.click("code-replace");
+        hand.type("pace");
+        hand.click("replace-one");
+        hand.until("one is replaced", [&] { return text().find("\"pace\"") != std::string::npos && text().find("Mover::speed") != std::string::npos; });
+        hand.click("replace-all");
+        hand.until("all are replaced", [&] { return text().find("speed") == std::string::npos; });
+        hand.press("Escape");
+        hand.press("ctrl+z");
+        hand.press("ctrl+z");
+        hand.until("undo brings each back in one step", [&] { return text() == mover && !file()->text.isModified(); });
+
+        // The clipboard, and a line that is moved.
+        hand.press("ctrl+Home");
+        hand.press("shift+End");
+        hand.press("ctrl+c");
+        hand.press("End");
+        hand.press("Return");
+        hand.press("ctrl+v");
+        hand.until("a line is copied", [&] { return file()->text.line(1) == file()->text.line(0) && file()->text.isModified(); });
+        hand.press("ctrl+slash");
+        hand.until("and made a comment", [&] { return file()->text.line(1).starts_with("// #include"); });
+
+        // Unsaved changes are not lost by closing.
+        hand.click("close/Source/Mover.cpp");
+        hand.clickText("Cancel");
+        hand.until("Cancel keeps the file", [&] { return file() != nullptr && file()->text.isModified(); });
+        hand.click("close/Source/Mover.cpp");
+        hand.shoot("unsaved");
+        hand.clickText("Discard");
+        hand.until("Discard closes it", [&] { return editor.window().code().files().empty(); });
+        if (read(sources / "Mover.cpp") != mover) { throw Failure{"the file on disk is as it was"}; }
+
+        // Searching the project.
+        hand.press("ctrl+shift+f");
+        hand.type("translate(");
+        hand.press("Return");
+        hand.until("a match in the project is opened and selected", [&] { return file() != nullptr && file()->cursor.selectedText() == "translate("; });
+        hand.press("ctrl+s");
+        hand.click("code-search");
+        hand.press("ctrl+a");
+        hand.press("BackSpace");
+
+        // Long files.
+        std::cout << "| Lines | Frame while typing, median | 99th percentile | Frame while scrolling, median | 99th percentile | Drawing the text |\n";
+        std::string longest;
+        for (const int lines : {1'000, 10'000, 100'000})
+        {
+            const std::string name = "Long" + std::to_string(lines);
+            {
+                std::ofstream out{sources / (name + ".cpp"), std::ios::binary};
+                for (int i = 0; i < lines; ++i) { out << (i % 5 == 0 ? "/* part */ void " : "    const auto ") << "value" << i << " = compute(\"text\", " << i << ".5f, other); // note\n"; }
+            }
+            hand.until(name + " is listed", [&] {
+                const auto all = editor.window().code().projectFiles();
+                return std::find(all.begin(), all.end(), "Source/" + name + ".cpp") != all.end();
+            });
+            std::this_thread::sleep_for(std::chrono::milliseconds{1100});
+            openByName(name);
+            hand.press("ctrl+End");
+            hand.press("ctrl+Home");
+            const auto percentile = [](std::vector<double> times, double part) { std::sort(times.begin(), times.end()); return times.empty() ? 0.0 : times[static_cast<std::size_t>(part * static_cast<double>(times.size() - 1))]; };
+            (void)hand.takeFrameTimes();
+            hand.type("int typed = 0; int more = typed + 1; int last = more;");
+            const std::vector<double> typing = hand.takeFrameTimes();
+            hand.move(hand.find("code", Hand::id("code")));
+            (void)hand.takeFrameTimes();
+            hand.wheel(15);
+            const std::vector<double> scrolling = hand.takeFrameTimes();
+            const double drawing = hand.ask([&] { return editor.window().codePane().view().drawTime(); });
+            hand.until("it scrolls and is written in", [&] { return file()->scrollY > 100 && file()->text.line(0).starts_with("int typed = 0; int more"); });
+            char row[200];
+            std::snprintf(row, sizeof row, "| %d | %.1f ms | %.1f ms | %.1f ms | %.1f ms | %.2f ms |", lines, percentile(typing, 0.5), percentile(typing, 0.99), percentile(scrolling, 0.5), percentile(scrolling, 0.99), drawing);
+            std::cout << row << std::endl;
+            if (percentile(typing, 0.5) > 100.0) { throw Failure{"typing keeps up with the hand"}; }
+        }
+        hand.shoot("long");
+    }
 }
 
 int main(int argc, char** argv)
@@ -486,12 +631,12 @@ int main(int argc, char** argv)
         else if (argument.starts_with("--graphics=")) { graphics = argument.substr(11); }
         else { scenario = argument; }
     }
-    if (work.empty() || (scenario != "editing" && scenario != "behaviour")) { std::cerr << "usage: SCENARIO --work-dir=DIRECTORY\n"; return 2; }
+    if (work.empty() || (scenario != "editing" && scenario != "behaviour" && scenario != "code")) { std::cerr << "usage: SCENARIO --work-dir=DIRECTORY\n"; return 2; }
     fs::remove_all(work);
     fs::create_directories(work);
 
     EditorSession session;
-    if (scenario == "editing")
+    if (scenario != "behaviour")
     {
         for (const char* example : {"MovingCube", "HelloSprites"}) { fs::copy(examples / example, work / example, fs::copy_options::recursive); }
         if (!session.openProject((work / "MovingCube" / "MovingCube.cnaproject").string())) { std::cerr << "the example does not open\n"; return 1; }
@@ -514,7 +659,7 @@ int main(int argc, char** argv)
                     try
                     {
                         hand->focusWindow();
-                        (scenario == "editing" ? editing : behaviour)(*hand, work);
+                        (scenario == "editing" ? editing : scenario == "code" ? writing : behaviour)(*hand, work);
                     }
                     catch (const Failure& failure) { std::cerr << "FAILED: " << failure.what << std::endl; code = 1; }
                     catch (const std::exception& error) { std::cerr << "FAILED: " << error.what() << std::endl; code = 1; }

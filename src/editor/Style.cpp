@@ -39,6 +39,12 @@ namespace CNA::Studio::Editor
 .button.flat { -fx-background-color: transparent; -fx-padding: 1 5 1 5; -fx-text-fill: #9aa3b0; }
 .button.flat:hover { -fx-background-color: #454b55; -fx-background-radius: 3; }
 .toggle-button:selected { -fx-color: #3f7fbf; }
+.text-field { -fx-prompt-text-fill: #7f8896; }
+.code-tabs { -fx-padding: 3 4 0 4; -fx-background-color: #1d2024; }
+.code-tab { -fx-background-color: transparent; -fx-padding: 4 4 4 10; -fx-text-fill: #9aa3b0; }
+.code-tab:selected { -fx-background-color: #1b1e22; -fx-text-fill: #e4e8ee; -fx-border-color: #4f93d6 transparent transparent transparent; }
+.code-foot { -fx-padding: 3 8 3 8; -fx-background-color: -fx-background; }
+.code-foot .label:problem { -fx-text-fill: #ff8a80; }
 .start-title { -fx-font-size: 28px; -fx-font-weight: bold; }
 )css";
         std::string address = "data:text/css,";
