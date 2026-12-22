@@ -18,12 +18,16 @@
 #include <vector>
 
 #include "CNA/Studio/Assets/AssetDependencies.hpp"
+#include "CNA/Studio/Assets/AssetRelink.hpp"
+#include "CNA/Studio/Assets/AssetShortcuts.hpp"
 #include "CNA/Studio/Assets/AssetWatcher.hpp"
 #include "CNA/Studio/Assets/ImportJobs.hpp"
 #include "CNA/Studio/Assets/MaterialDocument.hpp"
 #include "CNA/Studio/Core/StudioJobs.hpp"
 #include "CNA/Studio/GameWorkflow.hpp"
+#include "CNA/Studio/Project/ProjectValidation.hpp"
 #include "CNA/Studio/Project/RecentProjects.hpp"
+#include "CNA/Studio/Scene/MissingReferences.hpp"
 #include "CNA/Studio/Scene/PrefabCommands.hpp"
 #include "CNA/Studio/StudioContext.hpp"
 #include "CNA/Studio/Scene/SceneValidation.hpp"
@@ -112,9 +116,19 @@ namespace CNA::Studio::Editor
         bool addComponentToSelected(const std::string& typeId);
         bool removeComponentFromSelected(const std::string& typeId);
         void setSelectedEnabled(bool enabled);
+        /** @brief A locked entity is neither picked in the picture nor moved, copied or deleted. */
+        void setSelectedLocked(bool locked);
 
         /** @brief What is missing in the scene or contradicts itself, with the entity it is about. */
         [[nodiscard]] std::vector<SceneIssue> checkScene() const { return validateScene(scene(), studio_.getComponentRegistry()); }
+        /** @brief What the scene refers to and the project has not got, or whose file is gone. */
+        [[nodiscard]] std::vector<MissingReference> missingReferences() const;
+        /** @brief What is wrong with the project's own settings. */
+        [[nodiscard]] std::vector<StudioProjectDiagnostic> checkProject() const;
+        /** @brief What the project is built for, and which of these Build and Play use. @return Whether anything changed. */
+        bool setTargetProfiles(std::vector<StudioTargetProfile> profiles, std::size_t active);
+        /** @brief Chooses the scene a finished game begins with, given as the project names it. */
+        bool setStartScene(const std::string& scene);
         /** @brief The entities on one of the project's layers; those that name none are on the first. */
         [[nodiscard]] std::vector<Uuid> entitiesOnLayer(const std::string& layer) const;
         /** @brief Changes the project's layers. Entities keep the name they have. @return Whether anything changed. */
@@ -146,6 +160,23 @@ namespace CNA::Studio::Editor
 
         /** @brief Where an asset is used, the scene as it is now included. Reads the project's files. */
         [[nodiscard]] std::vector<AssetUsage> usesOf(const Uuid& asset);
+        /** @brief What an asset uses itself. Reads the project's files. */
+        [[nodiscard]] std::vector<Uuid> usedBy(const Uuid& asset);
+        /** @brief Files and assets that may stand for one whose file is gone, the likeliest first. */
+        [[nodiscard]] std::vector<RelinkCandidate> candidatesFor(const Uuid& missing) const { return studioRelinkCandidates(studio_.getAssets(), missing, 5); }
+        /** @brief Takes one of them: the asset gets its file back, which is not undone, or the scene refers to the other asset. */
+        bool relink(const Uuid& missing, const RelinkCandidate& candidate);
+        /** @brief Lets the scene refer to another asset, or with an invalid @p with to none. */
+        bool replaceReferences(const Uuid& asset, const Uuid& with);
+        /** @brief Reads the file's size and format again. */
+        void reimport(const Uuid& asset);
+        /** @brief Shows a file or folder of the project in the desktop's file manager. */
+        bool reveal(const std::string& path);
+
+        /** @brief The assets the user marked, and those used last. Kept beside the project, not in it. */
+        [[nodiscard]] const StudioAssetShortcuts& shortcuts() const { return shortcuts_; }
+        void toggleFavourite(const Uuid& asset);
+
         /** @brief Gives an entity a material. @return False when no component takes one. */
         bool assignMaterial(const Uuid& entity, const Uuid& material);
 
@@ -190,6 +221,9 @@ namespace CNA::Studio::Editor
         bool attempt(std::unique_ptr<Command> command);
         void assetChanged(const Uuid& asset);
         void rescanAssets();
+        void used(const Uuid& asset);
+        void keepShortcuts();
+        [[nodiscard]] AssetDependencyIndex indexUses();
         void applyPreferences();
         void pollAssets(double seconds);
         /** @brief After a command was undone or done again that may have changed files. */
@@ -211,6 +245,7 @@ namespace CNA::Studio::Editor
         StudioImportQueue imports_;
         std::uint64_t seenImports_ = 0;
         std::set<std::string> toldFailures_;
+        StudioAssetShortcuts shortcuts_;
         StudioJobSystem jobs_{StudioJobMode::Threaded, 1};  ///< After what its jobs report to, so that it ends first.
         std::vector<Uuid> changedAssets_;
         std::uint64_t assetRevision_ = 1;

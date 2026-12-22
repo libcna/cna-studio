@@ -692,3 +692,41 @@ CNA_STUDIO_TEST(ASceneMadeInTheEditorIsTheSameAfterReopening)
     CNA_STUDIO_EXPECT(!again.openScene((root / "Missing.cnascene").string()));
     std::filesystem::remove_all(root);
 }
+
+CNA_STUDIO_TEST(ALockedEntityIsLeftAloneUntilItIsUnlocked)
+{
+    Editing edit{SceneCoordinates::YUp};
+    const Uuid box = edit.add("mesh.box", {0, 0, 0});
+    edit.session.select(box);
+    edit.session.setSelectedLocked(true);
+    CNA_STUDIO_EXPECT(edit.session.selectedRoots().empty());
+    edit.session.deleteSelection();
+    CNA_STUDIO_EXPECT(edit.session.scene().findEntity(box) != nullptr);
+    CNA_STUDIO_EXPECT(edit.session.undo());
+    CNA_STUDIO_EXPECT_EQ(edit.session.selectedRoots().size(), std::size_t{1});
+    CNA_STUDIO_EXPECT(edit.session.redo());
+    edit.session.setSelectedLocked(false);
+    edit.session.deleteSelection();
+    CNA_STUDIO_EXPECT(edit.session.scene().findEntity(box) == nullptr);
+}
+
+CNA_STUDIO_TEST(AViewShowsSpriteAnimationsAndLeavesTheSceneAlone)
+{
+    Editing edit{SceneCoordinates::YDown};
+    const Uuid sprite = edit.add("sprite", {0, 0, 0});
+    CNA_STUDIO_EXPECT(edit.session.addComponent(sprite, "CNA.SpriteAnimation"));
+    PropertyValue::ListValue frames;
+    for (const std::int64_t frame : {0, 1, 2}) { frames.items.emplace_back(frame); }
+    edit.session.setProperty(sprite, "CNA.SpriteAnimation", "frames", PropertyValue{frames});
+    edit.session.setProperty(sprite, "CNA.SpriteAnimation", "framesPerSecond", PropertyValue{10.0f});
+    edit.view.refresh();
+    const std::uint64_t before = edit.session.revision();
+    CNA_STUDIO_EXPECT(!edit.view.animate(0.15f));
+    edit.view.setAnimated(true);
+    edit.view.refresh();
+    CNA_STUDIO_EXPECT(edit.view.animate(0.15f));
+    std::size_t frame = 0;
+    edit.view.world().each<CNA::Gameplay::SpriteAnimation>([&](const CNA::Gameplay::SpriteAnimation& animation) { frame = animation.position(); });
+    CNA_STUDIO_EXPECT_EQ(frame, std::size_t{1});
+    CNA_STUDIO_EXPECT_EQ(edit.session.revision(), before);
+}

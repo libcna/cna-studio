@@ -197,3 +197,119 @@ CNA_STUDIO_TEST(WorkThatWasNotSavedIsOfferedAgain)
     CNA_STUDIO_EXPECT(session.openProject(project) && !session.recovery().hasRecoverable());
     fs::remove_all(folder);
 }
+
+CNA_STUDIO_TEST(AnAssetWhoseFileWasMovedAwayGetsItBackAndEveryReferenceWithIt)
+{
+    Project3D it{"relink"};
+    const std::string picture = (kExamples / "Textures/player.png").string();
+    const Uuid asset = it.session.importFiles({picture}, "Assets/Textures").front();
+    const Uuid entity = it.session.placeAsset(asset);
+    CNA_STUDIO_EXPECT(it.session.missingReferences().empty());
+
+    // Another program moves it, without the record beside it.
+    fs::create_directories(it.root / "Assets/Moved");
+    fs::rename(it.root / "Assets/Textures/player.png", it.root / "Assets/Moved/player.png");
+    it.session.studio().getAssets().refreshPresence();
+    const std::vector<MissingReference> missing = it.session.missingReferences();
+    CNA_STUDIO_EXPECT_EQ(missing.size(), std::size_t{1});
+    if (missing.empty()) { return; }
+    CNA_STUDIO_EXPECT(missing.front().entityId == entity && missing.front().assetId == asset);
+
+    const std::vector<RelinkCandidate> candidates = it.session.candidatesFor(asset);
+    CNA_STUDIO_EXPECT(!candidates.empty());
+    if (candidates.empty()) { return; }
+    CNA_STUDIO_EXPECT_EQ(candidates.front().path, std::string{"Assets/Moved/player.png"});
+    CNA_STUDIO_EXPECT(it.session.relink(asset, candidates.front()));
+    CNA_STUDIO_EXPECT_EQ(it.pathOf(asset), std::string{"Assets/Moved/player.png"});
+    CNA_STUDIO_EXPECT(it.session.missingReferences().empty());
+    CNA_STUDIO_EXPECT(!it.session.relink(asset, candidates.front()));
+    CNA_STUDIO_EXPECT(it.session.usesOf(asset).size() == 1);
+}
+
+CNA_STUDIO_TEST(AMovedFileThatBecameANewAssetGoesBackToTheOldOneUnlessTheNewOneIsUsed)
+{
+    for (const bool used : {false, true})
+    {
+        Project3D it{"returned"};
+        AssetDatabase& database = it.session.studio().getAssets();
+        const Uuid asset = it.session.importFiles({(kExamples / "Textures/player.png").string()}, "Assets/Textures").front();
+        (void)it.session.placeAsset(asset);
+        fs::create_directories(it.root / "Assets/Moved");
+        fs::rename(it.root / "Assets/Textures/player.png", it.root / "Assets/Moved/player.png");
+        (void)database.scan();
+        const AssetRecord* newcomer = database.findByPath("Assets/Moved/player.png");
+        CNA_STUDIO_EXPECT(newcomer != nullptr && newcomer->id != asset);
+        if (newcomer == nullptr) { return; }
+        const Uuid other = newcomer->id;
+        if (used) { (void)it.session.placeAsset(other); }
+        const auto candidates = it.session.candidatesFor(asset);
+        CNA_STUDIO_EXPECT(!candidates.empty());
+        if (candidates.empty()) { return; }
+        CNA_STUDIO_EXPECT(it.session.relink(asset, candidates.front()));
+        CNA_STUDIO_EXPECT(it.session.missingReferences().empty());
+        CNA_STUDIO_EXPECT((it.asset(other) != nullptr) == used);
+        CNA_STUDIO_EXPECT_EQ(it.session.usesOf(used ? other : asset).size(), std::size_t{used ? 2U : 1U});
+        // The record beside the file says so too.
+        (void)database.scan();
+        CNA_STUDIO_EXPECT(database.findByPath("Assets/Moved/player.png")->id == (used ? other : asset));
+    }
+}
+
+CNA_STUDIO_TEST(ReferencesAreReplacedOrClearedInOneStep)
+{
+    Project3D it{"replace"};
+    const std::string picture = (kExamples / "Textures/player.png").string();
+    const auto assets = it.session.importFiles({picture, picture}, "Assets/Textures");
+    CNA_STUDIO_EXPECT_EQ(assets.size(), std::size_t{2});
+    (void)it.session.placeAsset(assets[0]);
+    (void)it.session.placeAsset(assets[0]);
+    CNA_STUDIO_EXPECT_EQ(it.session.usesOf(assets[0]).size(), std::size_t{2});
+    CNA_STUDIO_EXPECT(it.session.replaceReferences(assets[0], assets[1]));
+    CNA_STUDIO_EXPECT_EQ(it.session.usesOf(assets[1]).size(), std::size_t{2});
+    CNA_STUDIO_EXPECT(!it.session.replaceReferences(assets[0], assets[1]));
+    CNA_STUDIO_EXPECT(it.session.replaceReferences(assets[1], {}));
+    CNA_STUDIO_EXPECT(it.session.usesOf(assets[1]).empty());
+    (void)it.session.undo();
+    (void)it.session.undo();
+    CNA_STUDIO_EXPECT_EQ(it.session.usesOf(assets[0]).size(), std::size_t{2});
+}
+
+CNA_STUDIO_TEST(FavouriteAndRecentAssetsAreRememberedForTheProject)
+{
+    Project3D it{"favourites"};
+    const std::string picture = (kExamples / "Textures/player.png").string();
+    const auto assets = it.session.importFiles({picture, picture}, "Assets/Textures");
+    it.session.toggleFavourite(assets[0]);
+    (void)it.session.placeAsset(assets[1]);
+    CNA_STUDIO_EXPECT(it.session.shortcuts().isFavourite(assets[0]) && !it.session.shortcuts().isFavourite(assets[1]));
+    CNA_STUDIO_EXPECT(it.session.shortcuts().recent == std::vector<Uuid>{assets[1]});
+
+    EditorSession again;
+    again.recovery().setDirectory((it.folder / "recovery").string());
+    CNA_STUDIO_EXPECT(again.openProject(it.session.studio().getProject().getFilePath()));
+    CNA_STUDIO_EXPECT(again.shortcuts().isFavourite(assets[0]));
+    CNA_STUDIO_EXPECT(again.shortcuts().recent == std::vector<Uuid>{assets[1]});
+    again.toggleFavourite(assets[0]);
+    CNA_STUDIO_EXPECT(again.shortcuts().favourites.empty());
+}
+
+CNA_STUDIO_TEST(WhatAGameIsBuiltForIsChangedWithUndoAndWrittenToTheProject)
+{
+    Project3D it{"targets"};
+    std::vector<StudioTargetProfile> profiles = it.session.studio().getProject().getTargetProfiles();
+    StudioTargetProfile debug = profiles.front();
+    debug.name = "Debug";
+    debug.configuration = StudioBuildConfiguration::Debug;
+    profiles.push_back(debug);
+    CNA_STUDIO_EXPECT(it.session.setTargetProfiles(profiles, 1));
+    CNA_STUDIO_EXPECT(!it.session.setTargetProfiles(profiles, 1));
+    CNA_STUDIO_EXPECT(!it.session.setTargetProfiles({}, 0));
+    {
+        EditorSession again;
+        CNA_STUDIO_EXPECT(again.openProject(it.session.studio().getProject().getFilePath()));
+        CNA_STUDIO_EXPECT_EQ(again.studio().getProject().getActiveTargetProfile().name, std::string{"Debug"});
+    }
+    CNA_STUDIO_EXPECT(it.session.undo());
+    CNA_STUDIO_EXPECT_EQ(it.session.studio().getProject().getTargetProfiles().size(), profiles.size() - 1);
+    CNA_STUDIO_EXPECT(it.session.checkProject().empty());
+}

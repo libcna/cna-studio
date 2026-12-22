@@ -149,4 +149,23 @@ namespace CNA::Studio
         bool valid_ = false;
         bool savedToDisk_ = false;
     };
+
+    /** @brief Changes the scene a finished game begins with, and writes the project file. */
+    class SetStartupSceneCommand final : public StudioCommand
+    {
+    public:
+        /** @param scene The scene's file, as the project names it. */
+        SetStartupSceneCommand(Project& project, std::string scene);
+
+        /** @brief False when the game begins with it already. */
+        [[nodiscard]] bool isValid() const { return !new_.empty() && new_ != old_; }
+        void execute() override;
+        void undo() override;
+        [[nodiscard]] std::string getDescription() const override { return "Begin with '" + new_ + "'"; }
+
+    private:
+        Project* project_;
+        std::string new_;
+        std::string old_;
+    };
 }

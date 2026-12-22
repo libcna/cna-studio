@@ -9,6 +9,7 @@
 #include <iomanip>
 #include <sstream>
 #include <thread>
+#include <unordered_set>
 
 #include <CNAUI/scene/control/CheckBox.hpp>
 #include <CNAUI/scene/control/CheckMenuItem.hpp>
@@ -32,8 +33,10 @@
 #include "CNA/Studio/Core/UserPaths.hpp"
 #include "CNA/Studio/Project/LanguageAdapter.hpp"
 #include "CNA/Studio/Project/ProjectTemplate.hpp"
+#include "CNA/Studio/Project/RendererCatalog.hpp"
 #include "CNA/Studio/Scene/EntityArchetypes.hpp"
 #include "CNA/Studio/Scene/SceneCommands.hpp"
+#include "CNA/Studio/Scene/SceneLock.hpp"
 #include "Style.hpp"
 #include "Widgets.hpp"
 
@@ -84,7 +87,7 @@ namespace CNA::Studio::Editor
         public:
             EntityCell(std::function<bool(const Uuid&, const Uuid&)> move, std::function<bool(const scene::input::DragEvent&, const Uuid&)> dropAsset)
                 : TextFieldTreeCell(util::StringConverter<EntityRow>::of([](const EntityRow& row) { return row.name; },
-                                                                         [](const std::string& text) { return EntityRow{{}, text, true}; }))
+                                                                         [](const std::string& text) { return EntityRow{{}, text}; }))
             {
                 using namespace scene::input;
                 setOnDragDetected([this](MouseEvent& event) {
@@ -114,7 +117,13 @@ namespace CNA::Studio::Editor
             {
                 TextFieldTreeCell::updateItem(row, empty);
                 pseudoClassStateChanged(css::PseudoClass::getPseudoClass("off"), !empty && !row.enabled);
+                if (isEditing()) { return; }
+                setContentDisplay(ContentDisplay::RIGHT);
+                setGraphic(!empty && row.locked ? lock_ : nullptr);
             }
+
+        private:
+            std::shared_ptr<Label> lock_ = styled(std::make_shared<Label>("locked"), "hint");
         };
 
         std::shared_ptr<ListView<std::string>> makeList(const std::string& id, const std::string& empty)
@@ -210,7 +219,9 @@ namespace CNA::Studio::Editor
         convertItem_ = menuItem("Convert Scene to +Y Up", "convert", "", [this] { (void)session_.convertToYUp(); });
         auto edit = std::make_shared<Menu>("_Edit");
         edit->getItems().addAll(undoItem_, redoItem_, line(), menuItem("_Duplicate", "duplicate", "Shortcut+D", [this] { session_.duplicateSelection(); }),
-                                menuItem("De_lete", "delete", "", [this] { session_.deleteSelection(); }), line(),
+                                menuItem("De_lete", "delete", "", [this] { session_.deleteSelection(); }),
+                                menuItem("S_how or Hide", "shown", "Shortcut+H", [this] { if (!coding_) { toggleShown(); } }),
+                                menuItem("Loc_k or Unlock", "locked", "Shortcut+L", [this] { if (!coding_) { toggleLocked(); } }), line(),
                                 menuItem("_Find in Files\u2026", "find-in-files", "Shortcut+Shift+F", [this] { showCode(true); codePane_.findInFiles(); }), menuItem("Open in _External Editor", "external-editor", "Shortcut+Shift+E", [this] { openExternally(); }), line(), convertItem_, line(),
                                 menuItem("_Shortcuts\u2026", "shortcuts", "", [this] { editShortcuts(); }), menuItem("_Preferences\u2026", "preferences", "", [this] { editPreferences(); }));
         auto entity = std::make_shared<Menu>("E_ntity");
@@ -229,6 +240,7 @@ namespace CNA::Studio::Editor
                                 menuItem("Load the Scene Anew in the Game", "reload-scene", "", [this] { (void)session_.game().reloadScene(); }),
                                 menuItem("_Build", "build", "Shortcut+B", [this] { build(); }),
                                 menuItem("_Clean Build", "clean-build", "", [this] { if (saveCode()) { dock_.select("build"); (void)session_.game().build(StudioBuildKind::Clean); } }),
+                                menuItem("Built _For\u2026", "targets", "", [this] { editTargets(); }),
                                 menuItem("Make Finished _Game", "package", "", [this] { makePackage(); }),
                                 menuItem("C_ompare Renderers", "compare-renderers", "", [this] { compareRenderers(); }), line(),
                                 menuItem("New C++ _Behaviour\u2026", "new-behaviour-item", "", [this] { newBehaviour(); }), adoptItem_);
@@ -361,6 +373,143 @@ namespace CNA::Studio::Editor
         dialog->setOnHidden([this, list, raw = dialog.get()](DialogEvent&) {
             if (raw->getResult() == ButtonType::OK) { later([this, names = list->getItems().asVector()] { (void)session_.setLayers(names); }); }
         });
+        dialog_ = dialog;
+        dialog->show();
+    }
+
+    void EditorWindow::editTargets()
+    {
+        if (!session_.studio().hasProject()) { return; }
+        const Project& project = session_.studio().getProject();
+        struct State { std::vector<StudioTargetProfile> profiles; std::size_t at = 0; bool showing = false; };
+        auto state = std::make_shared<State>(State{project.getTargetProfiles(), project.getActiveTargetProfileIndex(), false});
+        const auto choice = [](const char* id, std::vector<std::string> names) {
+            auto box = std::make_shared<ComboBox<std::string>>();
+            box->setId(id);
+            box->getItems().setAll(std::move(names));
+            box->setMaxWidth(1e6);
+            return box;
+        };
+        std::vector<std::string> systems, processors, kinds, drawing, platforms;
+        for (int i = 0; i < static_cast<int>(StudioTargetOs::Count); ++i) { systems.emplace_back(studioTargetOsDisplayName(static_cast<StudioTargetOs>(i))); }
+        for (int i = 0; i < static_cast<int>(StudioArchitecture::Count); ++i) { processors.emplace_back(studioArchitectureName(static_cast<StudioArchitecture>(i))); }
+        for (int i = 0; i < static_cast<int>(StudioBuildConfiguration::Count); ++i) { kinds.emplace_back(studioBuildConfigurationName(static_cast<StudioBuildConfiguration>(i))); }
+        for (const RendererInfo& one : getKnownRenderers()) { drawing.emplace_back(one.commandLineName); }
+        for (const PlatformInfo& one : getKnownPlatforms()) { platforms.emplace_back(one.commandLineName); }
+        auto which = choice("target-which", {});
+        auto name = std::make_shared<TextField>();
+        name->setId("target-name");
+        auto os = choice("target-os", systems), processor = choice("target-processor", processors), kind = choice("target-configuration", kinds);
+        auto draws = choice("target-renderer", drawing), platform = choice("target-platform", platforms);
+        auto parts = std::make_shared<scene::layout::GridPane>();
+        parts->setHgap(12);
+        parts->setVgap(4);
+        std::vector<std::shared_ptr<CheckBox>> features;
+        for (const StudioFeatureOption& feature : getKnownStudioFeatures())
+        {
+            auto box = std::make_shared<CheckBox>(std::string{feature.displayName});
+            box->setId("target-feature/" + std::string{feature.name});
+            if (!feature.note.empty()) { box->setTooltip(std::make_shared<Tooltip>(std::string{feature.note})); }
+            parts->add(box, static_cast<int>(features.size()) % 2, static_cast<int>(features.size()) / 2);
+            features.push_back(box);
+        }
+        auto problems = std::make_shared<Label>();
+        problems->setId("target-problems");
+        problems->getStyleClass().add("problem");
+        problems->setWrapText(true);
+        problems->setMaxWidth(420);
+        problems->setMinHeight(34);
+
+        const auto check = [state, problems = problems.get()] {
+            StudioTargetProfile copy = state->profiles[state->at];
+            std::string text;
+            for (const StudioProfileProblem& problem : validateStudioTargetProfile(copy).problems) { text += (text.empty() ? "" : "\n") + problem.message; }
+            problems->setText(text);
+        };
+        // The nodes live as long as the dialog, which the window keeps.
+        const auto show = [state, check, which = which.get(), name = name.get(), os = os.get(), processor = processor.get(), kind = kind.get(), draws = draws.get(), platform = platform.get(), features] {
+            state->showing = true;
+            const StudioTargetProfile& now = state->profiles[state->at];
+            std::vector<std::string> names;
+            for (std::size_t i = 0; i < state->profiles.size(); ++i) { names.push_back(std::to_string(i + 1) + ". " + state->profiles[i].name); }
+            if (which->getItems().asVector() != names) { which->getItems().setAll(names); }
+            which->setValue(names[state->at]);
+            if (name->getText() != now.name) { name->setText(now.name); }
+            os->setValue(std::string{studioTargetOsDisplayName(now.os)});
+            processor->setValue(std::string{studioArchitectureName(now.architecture)});
+            kind->setValue(std::string{studioBuildConfigurationName(now.configuration)});
+            draws->setValue(now.renderer);
+            platform->setValue(now.platform);
+            for (std::size_t i = 0; i < features.size(); ++i) { features[i]->setSelected(now.featureState(getKnownStudioFeatures()[i].name) != StudioFeatureState::Off); }
+            state->showing = false;
+            check();
+        };
+        const auto edit = [state, check](auto change) {
+            return [state, check, change] { if (!state->showing) { change(state->profiles[state->at]); check(); } };
+        };
+        const auto indexIn = [](const std::vector<std::string>& all, const std::string& one) { return static_cast<int>(std::find(all.begin(), all.end(), one) - all.begin()); };
+        auto held = std::make_shared<std::vector<util::ScopedSubscription>>();
+        held->emplace_back(name->textProperty().subscribe(edit([raw = name.get()](StudioTargetProfile& now) { now.name = raw->getText(); })));
+        held->emplace_back(os->valueProperty().subscribe(edit([raw = os.get(), systems, indexIn](StudioTargetProfile& now) { now.os = static_cast<StudioTargetOs>(indexIn(systems, raw->getValue())); })));
+        held->emplace_back(processor->valueProperty().subscribe(edit([raw = processor.get(), processors, indexIn](StudioTargetProfile& now) { now.architecture = static_cast<StudioArchitecture>(indexIn(processors, raw->getValue())); })));
+        held->emplace_back(kind->valueProperty().subscribe(edit([raw = kind.get(), kinds, indexIn](StudioTargetProfile& now) { now.configuration = static_cast<StudioBuildConfiguration>(indexIn(kinds, raw->getValue())); })));
+        held->emplace_back(draws->valueProperty().subscribe(edit([raw = draws.get()](StudioTargetProfile& now) { now.renderer = raw->getValue(); })));
+        held->emplace_back(platform->valueProperty().subscribe(edit([raw = platform.get()](StudioTargetProfile& now) { now.platform = raw->getValue(); })));
+        for (std::size_t i = 0; i < features.size(); ++i)
+        {
+            features[i]->setOnAction([state, raw = features[i].get(), i](event::ActionEvent&) { state->profiles[state->at].setFeature(getKnownStudioFeatures()[i].name, raw->isSelected()); });
+        }
+        which->setOnAction([this, state, show, raw = which.get()](event::ActionEvent&) {
+            const int row = raw->getSelectionModel()->getSelectedIndex();
+            if (state->showing || row < 0 || row >= static_cast<int>(state->profiles.size()) || static_cast<std::size_t>(row) == state->at) { return; }
+            state->at = static_cast<std::size_t>(row);
+            later(show);
+        });
+        const auto button = [](const char* text, const char* id, std::function<void()> action) {
+            auto made = std::make_shared<Button>(text);
+            made->setId(id);
+            made->setOnAction([action = std::move(action)](event::ActionEvent&) { action(); });
+            return made;
+        };
+        auto copy = button("Copy It", "target-add", [state, show] {
+            StudioTargetProfile another = state->profiles[state->at];
+            another.name += " 2";
+            state->profiles.insert(state->profiles.begin() + static_cast<std::ptrdiff_t>(++state->at), another);
+            show();
+        });
+        auto remove = button("Remove", "target-remove", [state, show] {
+            if (state->profiles.size() < 2) { return; }
+            state->profiles.erase(state->profiles.begin() + static_cast<std::ptrdiff_t>(state->at));
+            state->at = std::min(state->at, state->profiles.size() - 1);
+            show();
+        });
+        auto commands = button("Copy the Build's Commands", "target-commands", [this] {
+            scene::input::Clipboard::getSystemClipboard().setContent(scene::input::ClipboardContent().putString(session_.game().buildCommands()));
+        });
+        commands->setTooltip(std::make_shared<Tooltip>("As the project is now, for a terminal"));
+
+        auto grid = std::make_shared<scene::layout::GridPane>();
+        grid->setHgap(8);
+        grid->setVgap(8);
+        grid->addRow(0, std::make_shared<Label>("Build and Play use"), std::make_shared<HBox>(4, which, copy, remove));
+        grid->addRow(1, std::make_shared<Label>("Name"), name);
+        grid->addRow(2, std::make_shared<Label>("System"), os);
+        grid->addRow(3, std::make_shared<Label>("Processor"), processor);
+        grid->addRow(4, std::make_shared<Label>("Configuration"), kind);
+        grid->addRow(5, std::make_shared<Label>("Renderer"), draws);
+        grid->addRow(6, std::make_shared<Label>("Windows and input"), platform);
+        // A game with behaviours uses the SDK's CNA as it was built; only the others build CNA themselves.
+        if (!session_.game().isAvailable()) { grid->addRow(7, std::make_shared<Label>("Parts of CNA"), parts); }
+        auto dialog = std::make_shared<Dialog<ButtonType>>();
+        dialog->setTitle("Built For");
+        dialog->getDialogPane()->setContent(std::make_shared<scene::layout::VBox>(8, grid, problems, commands));
+        dialog->getDialogPane()->getButtonTypes().setAll(ButtonType::OK, ButtonType::CANCEL);
+        dialog->initOwner(&stage_);
+        dialog->setOnHidden([this, state, held, raw = dialog.get()](DialogEvent&) {
+            held->clear();
+            if (raw->getResult() == ButtonType::OK) { later([this, state] { (void)session_.setTargetProfiles(state->profiles, state->at); }); }
+        });
+        show();
         dialog_ = dialog;
         dialog->show();
     }
@@ -517,6 +666,7 @@ namespace CNA::Studio::Editor
         items.push_back(wires);
         items.push_back(check("Normals", "view-normals", view_.showNormals, [this] { view_.showNormals = !view_.showNormals; }));
         items.push_back(check("Boxes round All Meshes", "view-boxes", view_.showBoxes, [this] { view_.showBoxes = !view_.showBoxes; }));
+        items.push_back(check("Play Sprite Animations", "view-animations", view_.isAnimated(), [this] { view_.setAnimated(!view_.isAnimated()); }));
         items.push_back(check("Grid", "view-grid", view_.showGrid, [this] { view_.showGrid = !view_.showGrid; }));
         items.push_back(check("Gizmo along the Entity's Own Axes", "view-own-axes", view_.ownAxes, [this] { view_.ownAxes = !view_.ownAxes; }));
         items.push_back(check("Gizmo in the Middle of the Selection", "view-middle", view_.gizmoInMiddle, [this] { view_.gizmoInMiddle = !view_.gizmoInMiddle; }));
@@ -610,6 +760,7 @@ namespace CNA::Studio::Editor
         tree_->setOnKeyPressed([this](KeyEvent& event) {
             if (event.getCode() == KeyCode::DELETE) { session_.deleteSelection(); event.consume(); }
             else if (event.getCode() == KeyCode::F2) { renameInTree(); event.consume(); }
+            else if (event.getCode() == KeyCode::ESCAPE && !treeSearch_->getText().empty()) { treeSearch_->setText(""); event.consume(); }
         });
         auto menu = std::make_shared<ContextMenu>(menuItem("Create Child", "create-child", "", [this] {
                                                       const Uuid parent = session_.studio().getPrimarySelection();
@@ -620,7 +771,13 @@ namespace CNA::Studio::Editor
                                                   menuItem("Make Root", "make-root", "", [this] { (void)session_.reparent(session_.studio().getPrimarySelection(), {}); }),
                                                   menuItem("Create Prefab", "create-prefab", "", [this] { (void)session_.createPrefab(session_.studio().getPrimarySelection()); }),
                                                   std::make_shared<SeparatorMenuItem>(), menuItem("Delete", "delete-entity", "", [this] { session_.deleteSelection(); }));
+        menu->getItems().add(menu->getItems().size() - 2, menuItem("Show or Hide", "toggle-shown", "", [this] { toggleShown(); }));
+        menu->getItems().add(menu->getItems().size() - 2, menuItem("Lock or Unlock", "toggle-locked", "", [this] { toggleLocked(); }));
         tree_->setContextMenu(menu);
+        treeSearch_ = std::make_shared<TextField>();
+        treeSearch_->setId("tree-search");
+        treeSearch_->setPromptText("Search entities");
+        subscriptions_.emplace_back(treeSearch_->textProperty().subscribe([this] { seen_ = 0; }));
 
         auto title = std::make_shared<Label>();
         grow(title);
@@ -634,7 +791,9 @@ namespace CNA::Studio::Editor
         head->getStyleClass().add("panel-head");
         auto panel = std::make_shared<BorderPane>();
         panel->getStyleClass().add("panel");
-        panel->setTop(head);
+        auto search = styled(std::make_shared<HBox>(0, treeSearch_), "panel-head");
+        grow(treeSearch_);
+        panel->setTop(std::make_shared<VBox>(0, head, search));
         panel->setCenter(tree_);
         return panel;
     }
@@ -747,7 +906,12 @@ namespace CNA::Studio::Editor
             // Later: the list is filled anew by it.
             if (const int row = history_->getSelectionModel()->getSelectedIndex(); row >= 0) { later([this, row] { session_.goToStep(static_cast<std::size_t>(row)); }); }
         });
-        problems_->setOnMouseClicked([this](MouseEvent&) { openProblem(problems_->getSelectionModel()->getSelectedIndex()); });
+        problems_->setOnMouseClicked([this](MouseEvent& event) { if (event.getButton() == MouseButton::PRIMARY) { openProblem(problems_->getSelectionModel()->getSelectedIndex()); } });
+        problemMenu_ = std::make_shared<ContextMenu>(menuItem("Refer to Nothing", "clear-reference", "", [] {}));
+        problems_->setContextMenu(problemMenu_);
+        subscriptions_.emplace_back(problems_->getSelectionModel()->getSelectedIndices().subscribe([this] { later([this] { fillProblemMenu(); }); }));
+        inspector_.onListen = [this](const Uuid& clip, float volume, float pitch, float pan) { listen(clip, volume, pitch, pan); };
+        inspector_.onStopListening = [this] { if (sounds_ != nullptr) { sounds_->stopPreview(); } };
         assetPane_.onOpenScene = [this](const std::string& path) {
             whenSaved([this, path] { (void)session_.openScene(session_.studio().getAssets().resolvePath(path)); });
         };
@@ -809,8 +973,28 @@ namespace CNA::Studio::Editor
         tree_->edit(found->second);
     }
 
+    void EditorWindow::toggleShown()
+    {
+        const StudioEntity* first = session_.scene().findEntity(session_.studio().getPrimarySelection());
+        if (first != nullptr) { session_.setSelectedEnabled(!first->isEnabled()); }
+    }
+
+    void EditorWindow::toggleLocked()
+    {
+        const StudioEntity* first = session_.scene().findEntity(session_.studio().getPrimarySelection());
+        if (first != nullptr) { session_.setSelectedLocked(!isEntityLockedItself(*first)); }
+    }
+
+    void EditorWindow::listen(const Uuid& clip, float volume, float pitch, float pan)
+    {
+        if (sounds_ == nullptr) { sounds_ = std::make_unique<Gameplay::AudioPlayer>(session_.studio().getAssets()); }
+        sounds_->preview(clip, volume, pitch, pan);
+        for (const std::string& problem : sounds_->takeProblems()) { session_.studio().log(LogSeverity::Warning, problem); }
+    }
+
     void EditorWindow::update(float seconds)
     {
+        listening_ = sounds_ != nullptr && sounds_->listen(seconds);
         // Only while a name is being typed: a press on a row would begin an edit, not a drag.
         if (tree_->isEditable() && tree_->getEditingItem() == nullptr) { tree_->setEditable(false); }
         for (const std::function<void()>& action : std::exchange(later_, {})) { action(); }
@@ -863,6 +1047,8 @@ namespace CNA::Studio::Editor
             checked_ = session_.revision();
             checkedAt_ = now;
             issues_ = session_.checkScene();
+            missing_ = session_.missingReferences();
+            projectIssues_ = session_.checkProject();
             refreshProblems();
         }
         if (const std::string title = session_.title(); title != seenTitle_) { seenTitle_ = title; stage_.setTitle(title); }
@@ -879,12 +1065,26 @@ namespace CNA::Studio::Editor
             tree_->getRoot()->getChildren().clear();
         }
         std::erase_if(items_, [&](const auto& entry) { return scene.findEntity(entry.first) == nullptr; });
+        // While something is searched: what is called so, and what it is in.
+        const std::string wanted = treeSearch_->getText();
+        std::unordered_set<Uuid> found;
+        if (!wanted.empty())
+        {
+            const auto same = [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); };
+            for (const StudioEntity& entity : scene.getEntities())
+            {
+                const std::string& name = entity.getName();
+                if (std::search(name.begin(), name.end(), wanted.begin(), wanted.end(), same) == name.end()) { continue; }
+                for (const StudioEntity* one = &entity; one != nullptr && found.insert(one->getId()).second; one = scene.findEntity(one->getParentId())) {}
+            }
+        }
         const auto fill = [&](const TreeItemPtr& parent, const std::vector<Uuid>& ids, const auto& self) -> void {
             std::vector<TreeItemPtr> children;
             for (const Uuid& id : ids)
             {
+                if (!wanted.empty() && !found.contains(id)) { continue; }
                 const StudioEntity* entity = scene.findEntity(id);
-                const EntityRow row{id, entity->getName(), entity->isEnabled()};
+                const EntityRow row{id, entity->getName(), entity->isEnabled(), isEntityLockedItself(*entity)};
                 TreeItemPtr& item = items_[id];
                 if (item == nullptr) { item = std::make_shared<TreeItem<EntityRow>>(row); item->setExpanded(true); }
                 else if (!(item->getValue() == row)) { item->setValue(row); }
@@ -1049,6 +1249,12 @@ namespace CNA::Studio::Editor
         std::vector<std::string> lines;
         for (const BuildDiagnostic& entry : found.entries) { lines.push_back(entry.toRowText()); }
         for (const SceneIssue& issue : issues_) { lines.push_back((issue.entityName.empty() ? std::string{"Scene"} : issue.entityName) + ": " + issue.message); }
+        for (const MissingReference& one : missing_)
+        {
+            const AssetRecord* asset = session_.studio().getAssets().find(one.assetId);
+            lines.push_back(one.entityName + ": " + one.propertyName + (asset != nullptr ? " refers to '" + asset->sourcePath + "', whose file is gone" : " refers to an asset that the project has not got"));
+        }
+        for (const StudioProjectDiagnostic& one : projectIssues_) { if (one.severity != StudioProjectDiagnosticSeverity::Information) lines.push_back("Project: " + one.message + (one.remedy.empty() ? "" : " " + one.remedy)); }
         const std::string title = lines.empty() ? "Problems" : "Problems (" + std::to_string(lines.size()) + ")";
         dock_.setTitle("problems", title);
         replace(*problems_, std::move(lines));
@@ -1159,10 +1365,31 @@ namespace CNA::Studio::Editor
             if (const Uuid id = issues_[static_cast<std::size_t>(row) - entries.size()].entityId; session_.scene().findEntity(id) != nullptr) { session_.select(id); }
             return;
         }
+        if (const int at = row - static_cast<int>(entries.size() + issues_.size()); at >= 0 && at < static_cast<int>(missing_.size()))
+        {
+            session_.select(missing_[static_cast<std::size_t>(at)].entityId);
+            return;
+        }
         if (row < 0 || static_cast<std::size_t>(row) >= entries.size()) { return; }
         const BuildDiagnostic& entry = entries[static_cast<std::size_t>(row)];
         if (entry.file.empty()) { return; }
         openCode(entry.file, TextPosition{static_cast<std::size_t>(std::max(entry.line, 1) - 1), static_cast<std::size_t>(std::max(entry.column, 1) - 1)});
+    }
+
+    void EditorWindow::fillProblemMenu()
+    {
+        const int at = problems_->getSelectionModel()->getSelectedIndex() - static_cast<int>(session_.game().diagnostics().entries.size() + issues_.size());
+        const bool is = at >= 0 && at < static_cast<int>(missing_.size());
+        const Uuid asset = is ? missing_[static_cast<std::size_t>(at)].assetId : Uuid{};
+        std::vector<MenuItemPtr> items;
+        for (const RelinkCandidate& candidate : is ? session_.candidatesFor(asset) : std::vector<RelinkCandidate>{})
+        {
+            items.push_back(menuItem("Use '" + candidate.path + "' (" + candidate.reason + ")", "relink/" + candidate.path, "", [this, asset, candidate] { later([this, asset, candidate] { (void)session_.relink(asset, candidate); }); }));
+        }
+        auto clear = menuItem("Refer to Nothing", "clear-reference", "", [this, asset] { later([this, asset] { (void)session_.replaceReferences(asset, {}); }); });
+        clear->setDisable(!is);
+        items.push_back(clear);
+        problemMenu_->getItems().setAll(items);
     }
 
     // --- files ------------------------------------------------------------------------------------

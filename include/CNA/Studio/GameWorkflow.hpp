@@ -70,6 +70,8 @@ namespace CNA::Studio
 
         /** @brief Starts a build. False, with the reason in the log, when it cannot start. */
         bool build(StudioBuildKind kind = StudioBuildKind::Incremental);
+        /** @brief What build() would run, a command to a line, for a terminal. */
+        [[nodiscard]] std::string buildCommands() const;
         /** @brief Saves the scene, builds, and starts the game when the build succeeds. */
         bool play();
         /** @brief Saves the scene, builds, and writes a game that runs without Studio to the project's `dist`. */
@@ -103,6 +105,7 @@ namespace CNA::Studio
         void setGameArguments(std::vector<std::string> arguments) { arguments_ = std::move(arguments); }
 
     private:
+        [[nodiscard]] StudioBuildJob plan(StudioBuildKind kind, std::string& problem) const;
         void finishBuild();
         bool launch(const std::string& executable);
         [[nodiscard]] std::string relativeScenePath() const;

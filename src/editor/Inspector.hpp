@@ -37,6 +37,9 @@ namespace CNA::Studio::Editor
         std::function<void(const std::string& path)> onOpenSource;
         /** @brief The tile that is painted with, and what to do when another is chosen from the sheet. */
         std::function<std::int64_t()> brush;
+        /** @brief Plays a sound so that it is heard here. */
+        std::function<void(const Uuid& clip, float volume, float pitch, float pan)> onListen;
+        std::function<void()> onStopListening;
         std::function<void(std::int64_t tile)> onTile;
 
     private:
@@ -63,6 +66,12 @@ namespace CNA::Studio::Editor
         void buildAsset(const AssetRecord& asset);
         void buildMaterial(const AssetRecord& asset);
         void buildImportSettings(const AssetRecord& asset);
+        /** @brief What the file is, what uses it and what it uses. */
+        void buildFacts(const AssetRecord& asset);
+        /** @brief What could stand for an asset whose file is gone. */
+        void buildRelink(const AssetRecord& asset);
+        /** @param how Says what to play when the button is pressed. */
+        void buildListen(cnaui::scene::layout::VBox& body, std::function<void()> how);
         [[nodiscard]] std::shared_ptr<cnaui::scene::layout::VBox> addSection(const std::string& title);
         void addHint(cnaui::scene::layout::VBox& body, const std::string& text, bool problem = false);
         /**

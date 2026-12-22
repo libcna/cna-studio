@@ -12,7 +12,9 @@
 #include <CNAUI/scene/Scene.hpp>
 #include <CNAUI/scene/control/Alert.hpp>
 #include <CNAUI/scene/control/Button.hpp>
+#include <CNAUI/scene/control/ContextMenu.hpp>
 #include <CNAUI/scene/control/Label.hpp>
+#include <CNAUI/scene/control/TextField.hpp>
 #include <CNAUI/scene/control/ListView.hpp>
 #include <CNAUI/scene/control/Menu.hpp>
 #include <CNAUI/scene/control/TabPane.hpp>
@@ -33,6 +35,7 @@
 #include "PluginPane.hpp"
 #include "CNA/Studio/RendererComparison.hpp"
 #include "CNA/Studio/Editor/SceneViewport.hpp"
+#include "CNA/Gameplay/AudioPlayer.hpp"
 #include "CNA/Gameplay/SceneRenderer.hpp"
 
 namespace CNA::Studio::Editor
@@ -43,6 +46,7 @@ namespace CNA::Studio::Editor
         Uuid id;
         std::string name;
         bool enabled = true;
+        bool locked = false;
         [[nodiscard]] std::string toString() const { return name; }
         friend bool operator==(const EntityRow&, const EntityRow&) = default;
     };
@@ -84,6 +88,8 @@ namespace CNA::Studio::Editor
         /** @brief What the scene's meshes are shown as in the 2D and the 3D view. */
         [[nodiscard]] Gameplay::MeshView meshView() const;
         std::function<void()> onQuit;
+        /** @brief Whether a sound of the project is being played, by Listen in the Inspector. */
+        [[nodiscard]] bool isListening() const { return listening_; }
         /** @brief The renderer that draws here, and those a game built with this Studio has. */
         std::string renderer;
         std::vector<std::string> renderers;
@@ -103,6 +109,12 @@ namespace CNA::Studio::Editor
         [[nodiscard]] std::vector<std::shared_ptr<cnaui::scene::control::MenuItem>> createItems();
 
         void renameInTree();
+        void toggleShown();
+        void toggleLocked();
+        /** @brief What the game is built for: system, renderer, configuration. */
+        void editTargets();
+        void fillProblemMenu();
+        void listen(const Uuid& clip, float volume, float pitch, float pan);
         void refreshTree();
         void refreshSelection();
         void refreshToolbar();
@@ -203,6 +215,12 @@ namespace CNA::Studio::Editor
         std::vector<std::pair<std::string, std::unique_ptr<PluginPane>>> pluginPanes_;  ///< With the ids of their panels.
         std::optional<bool> light_;
         std::vector<SceneIssue> issues_;
+        std::vector<MissingReference> missing_;
+        std::vector<StudioProjectDiagnostic> projectIssues_;
+        std::shared_ptr<cnaui::scene::control::ContextMenu> problemMenu_;
+        std::shared_ptr<cnaui::scene::control::TextField> treeSearch_;
+        bool listening_ = false;
+        std::unique_ptr<Gameplay::AudioPlayer> sounds_;  ///< Made when something is listened to, for it opens the sound card.
         RendererComparison comparison_;
         bool compareAfterBuild_ = false;
         std::uint64_t checked_ = 0;  ///< The revision the scene was checked at.

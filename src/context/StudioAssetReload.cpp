@@ -81,8 +81,8 @@ namespace CNA::Studio
 
             context.log(LogSeverity::Warning,
                         "'" + nameOf(context, assetId)
-                            + "' has gone missing. Anything referencing it is listed in Missing "
-                              "References.");
+                            + "' has gone missing. Anything referencing it is listed in "
+                              "Problems.");
         }
 
         // The pixel size of a texture that just changed is no longer the one on record -- so the

@@ -23,6 +23,12 @@ namespace CNA::Gameplay
         void setPaused(bool paused);
         [[nodiscard]] std::vector<std::string> takeProblems();
 
+        /** @brief Plays one sound by itself, for an editor. Call listen() once a frame while it plays. */
+        void preview(const Uuid& clip, float volume = 1.0f, float pitch = 0.0f, float pan = 0.0f);
+        void stopPreview();
+        /** @return Whether the sound still plays. */
+        bool listen(float seconds);
+
     private:
         struct Impl;
         std::unique_ptr<Impl> impl_;

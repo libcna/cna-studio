@@ -134,6 +134,11 @@ namespace CNA::Studio::Editor
             // The view counts in the interface's units, which the pointer has too; the picture in pixels.
             view_->setSize({std::floor(width), std::floor(height)});
             view_->refresh();
+            if (view_->animate(static_cast<float>(time.getElapsedGameTimeProperty().getTotalSecondsProperty())))
+            {
+                painter_->forget();
+                awakeUntil_ = std::max(awakeUntil_, std::chrono::steady_clock::now() + std::chrono::milliseconds{200});
+            }
             painter_->setMeshView(window_->meshView());
             painter_->render(*view_, scale, session_.revision());
             const Gameplay::SceneRenderStats& drawn = painter_->stats();

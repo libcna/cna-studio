@@ -65,6 +65,8 @@ namespace CNA::Studio::Editor
         if (opened)
         {
             (void)imports_.request(studioAssetsNeedingReimport(studio_.getAssets()));
+            shortcuts_ = StudioAssetShortcutStore{StudioAssetShortcutStore::defaultPathFor(studio_.getProject().getFilePath())}.load();
+            if (shortcuts_.prune(studio_.getAssets()) > 0) { keepShortcuts(); }
             (void)recovery_.scan();
             (void)recent_.remember(studio_.getProject().getFilePath(), studio_.getProject().getName(), std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()));
         }
@@ -526,6 +528,40 @@ namespace CNA::Studio::Editor
             if (one->isValid()) { all->add(std::move(one)); }
         }
         if (!all->isEmpty()) { execute(std::move(all)); }
+    }
+
+    void EditorSession::setSelectedLocked(bool locked)
+    {
+        auto all = std::make_unique<CompositeCommand>(locked ? "Lock" : "Unlock");
+        for (const Uuid& id : studio_.getSelection())
+        {
+            auto one = std::make_unique<SetEntityLockedCommand>(studio_.getScene(), id, locked);
+            if (one->isValid()) { all->add(std::move(one)); }
+        }
+        if (!all->isEmpty()) { execute(std::move(all)); }
+    }
+
+    std::vector<StudioProjectDiagnostic> EditorSession::checkProject() const
+    {
+        return studio_.hasProject() ? validateStudioProject(studio_.getProject(), studio_.getLanguages()) : std::vector<StudioProjectDiagnostic>{};
+    }
+
+    bool EditorSession::setTargetProfiles(std::vector<StudioTargetProfile> profiles, std::size_t active)
+    {
+        if (!studio_.hasProject()) { return false; }
+        auto command = std::make_unique<SetTargetProfilesCommand>(studio_.getProject(), std::move(profiles), active, "Change what the game is built for");
+        if (!command->isValid()) { return false; }
+        execute(std::move(command));
+        return true;
+    }
+
+    bool EditorSession::setStartScene(const std::string& scene)
+    {
+        if (!studio_.hasProject()) { return false; }
+        auto command = std::make_unique<SetStartupSceneCommand>(studio_.getProject(), scene);
+        if (!command->isValid()) { return false; }
+        execute(std::move(command));
+        return true;
     }
 
     std::vector<Uuid> EditorSession::entitiesOnLayer(const std::string& layer) const

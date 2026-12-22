@@ -85,6 +85,11 @@ namespace CNA::Studio::Editor
 
         /** @brief Takes over changes of the scene. Before anything of a frame is asked for. */
         void refresh();
+        /** @brief Shows sprite animations as they play, from their first frame after every change. The scene is not changed by it. */
+        void setAnimated(bool animated) { animated_ = animated; seenRevision_ = 0; }
+        [[nodiscard]] bool isAnimated() const { return animated_; }
+        /** @brief Lets the animations go on. Once per frame. @return Whether anything did. */
+        bool animate(float seconds);
         [[nodiscard]] const Gameplay::World& world() const { return *world_; }
         [[nodiscard]] Gameplay::ViewCamera camera() const;
         /** @brief Grid, selection, icons of what has no picture, and the gizmo. Nothing in Game mode. */
@@ -164,6 +169,7 @@ namespace CNA::Studio::Editor
         EditorSession& session_;
         std::shared_ptr<const Gameplay::ComponentTypes> types_;
         std::unique_ptr<Gameplay::World> world_;
+        bool animated_ = false;
         std::uint64_t seenRevision_ = 0;
         std::uint64_t seenScene_ = 0;
         MeshProvider meshes_;

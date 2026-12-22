@@ -132,4 +132,21 @@ namespace CNA::Studio
     {
         return newStep_ > 0.0f ? "Set grid snap" : "Use the visible grid for snapping";
     }
+
+    SetStartupSceneCommand::SetStartupSceneCommand(Project& project, std::string scene)
+        : project_(&project), new_(std::move(scene)), old_(project.getStartupScene())
+    {
+    }
+
+    void SetStartupSceneCommand::execute()
+    {
+        project_->setStartupScene(new_);
+        (void)project_->saveToFile();
+    }
+
+    void SetStartupSceneCommand::undo()
+    {
+        project_->setStartupScene(old_);
+        (void)project_->saveToFile();
+    }
 }

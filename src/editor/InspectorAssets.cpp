@@ -16,6 +16,8 @@
 #include <CNAUI/scene/shape/Rectangle.hpp>
 
 #include "CNA/Studio/Assets/AssetDatabase.hpp"
+#include "CNA/Studio/Assets/AssetImporters.hpp"
+#include "CNA/Studio/Assets/AudioImport.hpp"
 #include "CNA/Studio/Assets/ImageDecode.hpp"
 #include "CNA/Studio/Assets/MaterialDocument.hpp"
 #include "CNA/Studio/Scene/BuiltinComponents.hpp"
@@ -52,6 +54,17 @@ namespace CNA::Studio::Editor
             property.minimum = low;
             property.maximum = high;
             return property;
+        }
+
+        std::string studioDescribeByteSize(std::uint64_t bytes)
+        {
+            constexpr const char* kUnits[] = {"B", "KB", "MB", "GB"};
+            double value = static_cast<double>(bytes);
+            std::size_t unit = 0;
+            for (; value >= 1024.0 && unit + 1 < std::size(kUnits); ++unit) { value /= 1024.0; }
+            char text[32];
+            std::snprintf(text, sizeof(text), unit > 0 && value < 10.0 ? "%.1f %s" : "%.0f %s", value, kUnits[unit]);
+            return text;
         }
 
         std::string nameOf(const PrefabOverride& one)
@@ -138,7 +151,7 @@ namespace CNA::Studio::Editor
         const StudioContext& studio = session_.studio();
         const AssetRecord* asset = studio.getAssets().find(studio.getSelectedAsset());
         if (asset == nullptr) { return "scene"; }
-        std::string text = asset->id.toString() + asset->sourcePath + (asset->sourcePresent ? "+" : "-") + std::to_string(studio.getAssets().getAll().size());
+        std::string text = asset->id.toString() + asset->sourcePath + (asset->sourcePresent ? "+" : "-") + std::to_string(asset->sourceSize) + "/" + std::to_string(studio.getAssets().getAll().size());
         MaterialDocument material;
         if (asset->type == AssetType::Material)
         {
@@ -303,9 +316,93 @@ namespace CNA::Studio::Editor
         name->setId("asset-name");
         content_->getChildren().add(name);
         addHint(*content_, std::string{toString(asset.type)} + " in " + path.parent_path().generic_string());
-        if (!asset.sourcePresent) { addHint(*content_, "The file is missing. Put it back, or delete the asset.", true); return; }
+        if (!asset.sourcePresent) { addHint(*content_, "The file is missing. Put it back, or delete the asset.", true); buildRelink(asset); return; }
         if (asset.type == AssetType::Material) { buildMaterial(asset); }
         else { buildImportSettings(asset); }
+        if (asset.type == AssetType::SoundEffect || asset.type == AssetType::Song)
+        {
+            buildListen(*content_, [this, id = asset.id] { if (onListen) { onListen(id, 1.0f, 0.0f, 0.0f); } });
+        }
+        buildFacts(asset);
+    }
+
+    void Inspector::buildListen(VBox& body, std::function<void()> how)
+    {
+        auto play = std::make_shared<Button>("Listen");
+        play->setId("listen");
+        play->setOnAction([how = std::move(how)](event::ActionEvent&) { how(); });
+        auto stop = std::make_shared<Button>("Stop");
+        stop->setId("listen-stop");
+        stop->setOnAction([this](event::ActionEvent&) { if (onStopListening) { onStopListening(); } });
+        body.getChildren().add(std::make_shared<HBox>(4, play, stop));
+    }
+
+    void Inspector::buildRelink(const AssetRecord& asset)
+    {
+        const std::vector<RelinkCandidate> candidates = session_.candidatesFor(asset.id);
+        if (candidates.empty()) { return; }
+        const auto body = addSection("Use instead");
+        for (const RelinkCandidate& candidate : candidates)
+        {
+            auto button = styled(std::make_shared<Button>(candidate.path), "flat");
+            button->setId("relink/" + candidate.path);
+            button->setTooltip(std::make_shared<Tooltip>(candidate.reason + (candidate.kind == RelinkCandidate::Kind::UntrackedFile ? ". The asset gets this file." : ". The open scene refers to this asset instead.")));
+            button->setOnAction([this, id = asset.id, candidate](event::ActionEvent&) { (void)session_.relink(id, candidate); });
+            body->getChildren().add(button);
+        }
+    }
+
+    void Inspector::buildFacts(const AssetRecord& asset)
+    {
+        const auto body = addSection("File");
+        std::string facts = studioDescribeByteSize(asset.sourceSize);
+        const std::string path = session_.studio().getAssets().resolvePath(asset.sourcePath);
+        if (asset.type == AssetType::Texture2D)
+        {
+            if (const std::optional<ImageSize> size = readImageSize(path)) { facts += ", " + std::to_string(size->width) + " x " + std::to_string(size->height) + " pixels"; }
+        }
+        else if (asset.type == AssetType::SoundEffect || asset.type == AssetType::Song)
+        {
+            if (const std::optional<StudioAudioDescription> sound = readAudioDescription(path); sound && sound->isMeasured())
+            {
+                facts += ", " + studioDescribeDuration(sound->durationSeconds) + ", " + std::to_string(sound->sampleRate) + " Hz, " + (sound->channels == 1 ? "mono" : sound->channels == 2 ? "stereo" : std::to_string(sound->channels) + " channels");
+            }
+        }
+        auto shown = styled(std::make_shared<Label>(facts), "hint");
+        shown->setId("asset-facts");
+        body->getChildren().add(shown);
+
+        const auto list = [this](const std::string& title, const std::string& id, const std::vector<std::pair<std::string, Uuid>>& rows) {
+            constexpr std::size_t kShown = 20;
+            const auto section = addSection(title + " (" + std::to_string(rows.size()) + ")");
+            if (rows.empty()) { addHint(*section, "Nothing."); }
+            for (std::size_t i = 0; i < rows.size() && i < kShown; ++i)
+            {
+                auto row = styled(std::make_shared<Button>(rows[i].first), "flat");
+                row->setId(id + "/" + std::to_string(i));
+                row->setDisable(!rows[i].second.isValid());
+                row->setOnAction([this, target = rows[i].second](event::ActionEvent&) {
+                    if (session_.scene().findEntity(target) != nullptr) { session_.select(target); }
+                    else { session_.selectAsset(target); }
+                });
+                section->getChildren().add(row);
+            }
+            if (rows.size() > kShown) { addHint(*section, "and " + std::to_string(rows.size() - kShown) + " more"); }
+        };
+        std::vector<std::pair<std::string, Uuid>> by, uses;
+        for (const AssetUsage& usage : session_.usesOf(asset.id))
+        {
+            // An entity of the open scene is shown itself, others by the file they are in.
+            const bool here = session_.scene().findEntity(usage.entityId) != nullptr;
+            by.emplace_back(usage.describe(), here ? usage.entityId : session_.studio().getAssets().find(usage.holderId) != nullptr ? usage.holderId : Uuid{});
+        }
+        for (const Uuid& id : session_.usedBy(asset.id))
+        {
+            const AssetRecord* target = session_.studio().getAssets().find(id);
+            uses.emplace_back(target != nullptr ? target->sourcePath : "An asset the project has not got", target != nullptr ? id : Uuid{});
+        }
+        list("Used by", "used-by", by);
+        list("Uses", "uses", uses);
     }
 
     void Inspector::buildMaterial(const AssetRecord& asset)

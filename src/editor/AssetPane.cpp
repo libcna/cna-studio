@@ -8,6 +8,7 @@
 #include <CNAUI/scene/control/Button.hpp>
 #include <CNAUI/scene/control/Label.hpp>
 #include <CNAUI/scene/control/SplitPane.hpp>
+#include <CNAUI/scene/control/ToggleButton.hpp>
 #include <CNAUI/scene/control/Tooltip.hpp>
 #include <CNAUI/scene/image/ImageView.hpp>
 #include <CNAUI/scene/layout/BorderPane.hpp>
@@ -30,7 +31,11 @@ namespace CNA::Studio::Editor
 
     namespace
     {
-        constexpr double kIcon = 26;
+        constexpr double kIcon = 26, kLargeIcon = 88;
+        constexpr const char* kAll = "This folder";
+        constexpr const char* kFavourites = "Favourites";
+        constexpr const char* kRecent = "Used last";
+        constexpr AssetType kKinds[] = {AssetType::Texture2D, AssetType::Model, AssetType::Material, AssetType::Prefab, AssetType::Scene, AssetType::SoundEffect, AssetType::Song, AssetType::SpriteFont, AssetType::Font};
 
         void showDrop(scene::Node& node, bool over) { node.pseudoClassStateChanged(css::PseudoClass::getPseudoClass("drop"), over); }
 
@@ -94,12 +99,10 @@ namespace CNA::Studio::Editor
             : pane_(&pane), letters_(styled(std::make_shared<Label>(), "asset-letters")), picture_(std::make_shared<scene::image::ImageView>()),
               name_(std::make_shared<Label>()), kind_(styled(std::make_shared<Label>(), "hint"))
         {
-            picture_->setFitWidth(kIcon);
-            picture_->setFitHeight(kIcon);
             picture_->setPreserveRatio(true);
             auto icon = std::make_shared<StackPane>(letters_, picture_);
-            icon->setMinSize(kIcon, kIcon);
-            icon->setMaxSize(kIcon, kIcon);
+            icon_ = icon;
+            setLarge(pane.large_);
             grow(name_);
             kind_->setMinWidth(scene::layout::Region::USE_PREF_SIZE);
             line_ = std::make_shared<HBox>(8, icon, name_, kind_);
@@ -114,6 +117,14 @@ namespace CNA::Studio::Editor
         }
         ~AssetCell() override { if (pane_ != nullptr) { pane_->cells_.erase(this); } }
         void leave() { pane_ = nullptr; }
+        void setLarge(bool large)
+        {
+            const double size = large ? kLargeIcon : kIcon;
+            picture_->setFitWidth(size);
+            picture_->setFitHeight(size);
+            icon_->setMinSize(size, size);
+            icon_->setMaxSize(size, size);
+        }
 
         void showPicture(const std::shared_ptr<scene::image::Image>& image)
         {
@@ -131,7 +142,7 @@ namespace CNA::Studio::Editor
             pseudoClassStateChanged(css::PseudoClass::getPseudoClass("missing"), !empty && row.missing);
             if (empty) { return; }
             letters_->setText(letters(row));
-            name_->setText(row.name);
+            name_->setText(row.favourite ? row.name + "  *" : row.name);
             kind_->setText(row.missing ? "missing" : row.isFolder() ? "" : toString(row.type));
             showPicture(nullptr);
         }
@@ -142,6 +153,7 @@ namespace CNA::Studio::Editor
         std::shared_ptr<scene::image::ImageView> picture_;
         std::shared_ptr<Label> name_, kind_;
         std::shared_ptr<HBox> line_;
+        std::shared_ptr<StackPane> icon_;
     };
 
     AssetPane::AssetPane(EditorSession& session)
@@ -188,7 +200,22 @@ namespace CNA::Studio::Editor
             event.consume();
         });
         list_->setOnDragDropped([this](DragEvent& event) { event.setDropCompleted(dropInto(event, folder_)); event.consume(); });
-        list_->setContextMenu(makeMenu());
+        menu_ = makeMenu();
+        list_->setContextMenu(menu_);
+        which_ = std::make_shared<ComboBox<std::string>>();
+        which_->setId("asset-which");
+        which_->getItems().addAll(kAll, kFavourites, kRecent);
+        for (const AssetType kind : kKinds) { which_->getItems().add(toString(kind)); }
+        which_->setValue(kAll);
+        order_ = std::make_shared<ComboBox<std::string>>();
+        order_->setId("asset-order");
+        order_->getItems().addAll("By name", "By kind", "Newest first", "Largest first");
+        order_->setValue("By name");
+        for (const auto& choice : {which_, order_}) { subscriptions_.emplace_back(choice->valueProperty().subscribe([this] { listChanged_ = true; })); }
+        auto large = std::make_shared<ToggleButton>("Large");
+        large->setId("asset-large");
+        large->setTooltip(std::make_shared<Tooltip>("Large pictures"));
+        large->setOnAction([this, raw = large.get()](event::ActionEvent&) { setLarge(raw->isSelected()); });
 
         search_->setId("asset-search");
         search_->setPromptText("Search assets");
@@ -201,7 +228,7 @@ namespace CNA::Studio::Editor
             made->setOnAction([action = std::move(action)](event::ActionEvent&) { action(); });
             return made;
         };
-        auto head = styled(std::make_shared<HBox>(4, search_, button("Import\u2026", "asset-import", "Copy files into this folder", [this] { if (onImport) { onImport(); } }),
+        auto head = styled(std::make_shared<HBox>(4, search_, which_, order_, large, button("Import\u2026", "asset-import", "Copy files into this folder", [this] { if (onImport) { onImport(); } }),
                                                   button("New Material", "asset-new-material", "Create a material in this folder", [this] { (void)session_.createMaterial(folder_); })),
                            "panel-head");
         head->setAlignment(geometry::Pos::CENTER_LEFT);
@@ -220,13 +247,24 @@ namespace CNA::Studio::Editor
         jobs_.cancelAll();
     }
 
+    void AssetPane::setLarge(bool large)
+    {
+        large_ = large;
+        for (AssetCell* cell : cells_) { cell->setLarge(large); }
+        list_->setFixedCellSize(large ? kLargeIcon + 6 : 30);
+    }
+
     std::shared_ptr<ContextMenu> AssetPane::makeMenu()
     {
+        favouriteItem_ = menuItem("Favourite", "asset-favourite", "", [this] { session_.toggleFavourite(selected().id); });
+        startItem_ = menuItem("Begin the Game with This Scene", "asset-start", "", [this] { if (selected().type == AssetType::Scene) { (void)session_.setStartScene(selected().path); } });
         const auto line = [] { return std::make_shared<SeparatorMenuItem>(); };
         return std::make_shared<ContextMenu>(menuItem("Open or Place", "asset-open", "", [this] { open(selected()); }),
                                              menuItem("Rename\u2026", "asset-rename", "", [this] { rename(); }),
                                              menuItem("Duplicate", "asset-duplicate", "", [this] { if (selected().id.isValid()) { (void)session_.duplicateAsset(selected().id); } }),
-                                             menuItem("Delete", "asset-delete", "", [this] { remove(); }), line(),
+                                             menuItem("Delete", "asset-delete", "", [this] { remove(); }), line(), favouriteItem_, startItem_,
+                                             menuItem("Show in File Manager", "asset-reveal", "", [this] { (void)session_.reveal(selected().path.empty() ? folder_ : selected().path); }),
+                                             menuItem("Read the File Again", "asset-reimport", "", [this] { session_.reimport(selected().id); }), line(),
                                              menuItem("New Material", "asset-menu-material", "", [this] { (void)session_.createMaterial(folder_); }),
                                              menuItem("New Folder\u2026", "asset-new-folder", "", [this] { newFolder(); }),
                                              menuItem("Import\u2026", "asset-menu-import", "", [this] { if (onImport) { onImport(); } }));
@@ -326,7 +364,7 @@ namespace CNA::Studio::Editor
             seenAsset_ = studio.getSelectedAsset();
             // An asset that something else selected, such as a new material, is brought into view.
             const AssetRecord* record = studio.getAssets().find(seenAsset_);
-            if (record != nullptr && selected().id != seenAsset_) { search_->setText(""); showFolder(record->sourcePath.substr(0, record->sourcePath.rfind('/'))); }
+            if (record != nullptr && selected().id != seenAsset_) { search_->setText(""); which_->setValue(kAll); showFolder(record->sourcePath.substr(0, record->sourcePath.rfind('/'))); }
             refreshList();
             refreshSelection();
         }
@@ -377,9 +415,12 @@ namespace CNA::Studio::Editor
     void AssetPane::refreshList()
     {
         listChanged_ = false;
-        const std::string wanted = search_->getText();
+        const std::string wanted = search_->getText(), which = which_->getValue();
+        const StudioAssetShortcuts& shortcuts = session_.shortcuts();
         std::vector<AssetRow> rows;
-        if (wanted.empty())
+        // Whatever is not one folder's is looked for in all of them.
+        const bool everywhere = !wanted.empty() || which != kAll;
+        if (!everywhere)
         {
             for (const auto& [path, item] : items_)
             {
@@ -394,10 +435,23 @@ namespace CNA::Studio::Editor
             const std::size_t slash = path.rfind('/');
             const std::string name = path.substr(slash + 1);
             if (name.starts_with(".")) { continue; }
-            const bool here = wanted.empty() ? slash != std::string::npos && path.compare(0, slash, folder_) == 0 : contains(name, wanted);
+            const bool here = everywhere ? contains(name, wanted) : slash != std::string::npos && path.compare(0, slash, folder_) == 0;
             const AssetRecord* record = here ? session_.studio().getAssets().find(id) : nullptr;
-            if (record != nullptr) { rows.push_back({id, path, name, record->type, !record->sourcePresent}); }
+            if (record == nullptr) { continue; }
+            if (which == kFavourites ? !shortcuts.isFavourite(id) : which == kRecent ? std::ranges::find(shortcuts.recent, id) == shortcuts.recent.end() : which != kAll && which != toString(record->type)) { continue; }
+            rows.push_back({id, path, name, record->type, !record->sourcePresent, shortcuts.isFavourite(id)});
         }
+        const auto record = [this](const AssetRow& row) { return session_.studio().getAssets().find(row.id); };
+        const std::string order = order_->getValue();
+        const auto sort = [&](const auto& before) { std::ranges::stable_sort(rows, [&](const AssetRow& a, const AssetRow& b) { return a.isFolder() || b.isFolder() ? a.isFolder() && !b.isFolder() : before(a, b); }); };
+        if (which == kRecent)
+        {
+            // The one used last comes first, whatever the order chosen for the rest.
+            sort([&](const AssetRow& a, const AssetRow& b) { return std::ranges::find(shortcuts.recent, a.id) < std::ranges::find(shortcuts.recent, b.id); });
+        }
+        else if (order == "By kind") { sort([](const AssetRow& a, const AssetRow& b) { return std::string{toString(a.type)} < toString(b.type); }); }
+        else if (order == "Newest first") { sort([&](const AssetRow& a, const AssetRow& b) { return record(a)->sourceModifiedTime > record(b)->sourceModifiedTime; }); }
+        else if (order == "Largest first") { sort([&](const AssetRow& a, const AssetRow& b) { return record(a)->sourceSize > record(b)->sourceSize; }); }
         syncing_ = true;
         if (list_->getItems().asVector() != rows) { list_->getItems().setAll(rows); }
         if (const auto item = items_.find(folder_); item != items_.end())

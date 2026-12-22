@@ -8,6 +8,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include <CNAUI/scene/control/ComboBox.hpp>
 #include <CNAUI/scene/control/ContextMenu.hpp>
 #include <CNAUI/scene/control/ListView.hpp>
 #include <CNAUI/scene/control/TextField.hpp>
@@ -28,6 +29,7 @@ namespace CNA::Studio::Editor
         std::string name;
         AssetType type = AssetType::Unknown;
         bool missing = false;
+        bool favourite = false;
         [[nodiscard]] std::string toString() const { return name; }
         [[nodiscard]] bool isFolder() const { return !path.empty() && !id.isValid(); }
         friend bool operator==(const AssetRow&, const AssetRow&) = default;
@@ -76,6 +78,7 @@ namespace CNA::Studio::Editor
 
         void refreshFolders();
         void refreshList();
+        void setLarge(bool large);
         void refreshSelection();
         void refreshPictures();
         void takeSelection();
@@ -94,6 +97,10 @@ namespace CNA::Studio::Editor
         std::map<std::string, std::shared_ptr<FolderItem>> items_;
         std::shared_ptr<cnaui::scene::control::ListView<AssetRow>> list_;
         std::shared_ptr<cnaui::scene::control::TextField> search_;
+        std::shared_ptr<cnaui::scene::control::ComboBox<std::string>> which_, order_;
+        std::shared_ptr<cnaui::scene::control::MenuItem> favouriteItem_, startItem_;
+        std::shared_ptr<cnaui::scene::control::ContextMenu> menu_;
+        bool large_ = false;
         std::vector<cnaui::util::ScopedSubscription> subscriptions_;
 
         std::set<AssetCell*> cells_;  ///< Those there are; what they show has its picture made.

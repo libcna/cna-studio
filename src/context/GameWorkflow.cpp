@@ -124,6 +124,29 @@ namespace CNA::Studio
         return result;
     }
 
+    StudioBuildJob GameWorkflow::plan(StudioBuildKind kind, std::string& problem) const
+    {
+        const StudioLanguageAdapter& language = *context_.getLanguage();
+        const StudioToolchainReport toolchain = language.probeToolchain({});
+        problem = toolchain.available ? language.describeBuildProblem(context_.getProject(), toolchain) : toolchain.problem;
+        if (!problem.empty()) { return {}; }
+        StudioBuildJob job = language.planBuild(context_.getProject(), toolchain, kind);
+        for (BuildStep& step : job.steps)
+        {
+            const auto parallel = std::find(step.arguments.begin(), step.arguments.end(), "--parallel");
+            if (buildJobs_ > 0 && parallel != step.arguments.end() && parallel + 1 != step.arguments.end()) { *(parallel + 1) = std::to_string(buildJobs_); }
+        }
+        return job;
+    }
+
+    std::string GameWorkflow::buildCommands() const
+    {
+        if (!context_.hasProject() || context_.getLanguage() == nullptr) { return {}; }
+        std::string problem, text;
+        for (const BuildStep& step : plan(StudioBuildKind::Incremental, problem).steps) { text += step.toCommandLine() + "\n"; }
+        return problem.empty() ? text : "# " + problem + "\n";
+    }
+
     bool GameWorkflow::build(StudioBuildKind kind)
     {
         if (state_ == State::Building) { return false; }
@@ -135,20 +158,13 @@ namespace CNA::Studio
         // The running game holds its own executable; on some systems the linker could not replace it.
         if (state_ != State::Idle) { stop(); }
 
-        const StudioLanguageAdapter& language = *context_.getLanguage();
-        const StudioToolchainReport toolchain = language.probeToolchain({});
-        std::string problem = toolchain.available ? language.describeBuildProblem(context_.getProject(), toolchain) : toolchain.problem;
+        std::string problem;
+        const StudioBuildJob job = plan(kind, problem);
         diagnostics_ = {};
         lastBuild_.reset();
         if (problem.empty())
         {
-            StudioBuildJob job = language.planBuild(context_.getProject(), toolchain, kind);
             buildDirectory_ = job.buildDirectory;
-            for (BuildStep& step : job.steps)
-            {
-                const auto parallel = std::find(step.arguments.begin(), step.arguments.end(), "--parallel");
-                if (buildJobs_ > 0 && parallel != step.arguments.end() && parallel + 1 != step.arguments.end()) { *(parallel + 1) = std::to_string(buildJobs_); }
-            }
             if (!build_.start(job, &problem) && problem.empty()) { problem = "the build did not start"; }
         }
         if (!problem.empty())

@@ -11,14 +11,17 @@
 #include <CNAUI/scene/control/CheckBox.hpp>
 #include <CNAUI/scene/control/ColorPicker.hpp>
 #include <CNAUI/scene/control/ComboBox.hpp>
+#include <CNAUI/scene/control/ContextMenu.hpp>
 #include <CNAUI/scene/control/Label.hpp>
 #include <CNAUI/scene/control/Menu.hpp>
 #include <CNAUI/scene/control/MenuButton.hpp>
 #include <CNAUI/scene/control/TextField.hpp>
 #include <CNAUI/scene/control/Tooltip.hpp>
+#include <CNAUI/scene/input/Clipboard.hpp>
 #include <CNAUI/scene/layout/HBox.hpp>
 
 #include "CNA/Studio/Assets/AssetDatabase.hpp"
+#include "CNA/Studio/Core/Json.hpp"
 #include "CNA/Studio/Core/NumberText.hpp"
 #include "CNA/Studio/Scene/BuiltinComponents.hpp"
 #include "CNA/Studio/Scene/SceneCommands.hpp"
@@ -338,6 +341,17 @@ namespace CNA::Studio::Editor
                         }, several ? "Back to the default, all of them" : "Back to the default", reset, differs, mixed);
         }
         if (typeId == BuiltinComponentIds::kTilemap) { buildPalette(id, *body); }
+        if (typeId == BuiltinComponentIds::kAudioSource)
+        {
+            buildListen(*body, [this, id, typeId] {
+                const StudioEntity* now = session_.scene().findEntity(id);
+                const StudioComponent* source = now != nullptr ? now->findComponent(typeId) : nullptr;
+                if (source == nullptr || !onListen) { return; }
+                const ComponentDescriptor* known = session_.studio().getComponentRegistry().find(typeId);
+                const auto number = [&](const char* name) { return source->getPropertyOrDefault(name, known).get<float>(); };
+                onListen(source->getPropertyOrDefault("clip", known).get<PropertyValue::AssetReference>().id, number("volume"), number("pitch"), number("pan"));
+            });
+        }
         if (type->properties.empty() && !sourceOf(typeId).empty())
         {
             body->getChildren().add(styled(std::make_shared<Label>("It has no fields. Fields the class declares appear after the next build."), "hint"));
@@ -364,6 +378,28 @@ namespace CNA::Studio::Editor
         label->setPrefWidth(110);
         label->setMinWidth(50);  // Gives way in a narrow panel, before the values do.
         label->setTooltip(std::make_shared<Tooltip>(property.tooltip.empty() ? label->getText() : property.tooltip));
+        const bool ofParts = property.type == PropertyType::Structure || property.elementType == PropertyType::Structure;
+        if (!property.readOnly && !ofParts)
+        {
+            // A value travels as text that says its type, so that one of another type is not taken.
+            // What is chosen from a list, and a list itself, fits only a property of the same name.
+            const bool named = property.type == PropertyType::Enum || property.type == PropertyType::List;
+            const std::string kind = "cna-value:" + std::string{toString(property.type)} + ":" + (named ? property.name : property.assetType) + ":";
+            auto copy = std::make_shared<MenuItem>("Copy Value");
+            copy->setId("copy-value");
+            copy->setOnAction([read, kind](event::ActionEvent&) {
+                if (const auto value = read()) { scene::input::Clipboard::getSystemClipboard().setContent(scene::input::ClipboardContent().putString(kind + Json::write(value->toJson(), false))); }
+            });
+            auto paste = std::make_shared<MenuItem>("Paste Value");
+            paste->setId("paste-value");
+            paste->setOnAction([commit, kind, property](event::ActionEvent&) {
+                const std::string text = scene::input::Clipboard::getSystemClipboard().getString();
+                if (!text.starts_with(kind)) { return; }
+                if (const JsonParseResult parsed = Json::parse(text.substr(kind.size())); parsed.succeeded) { commit(PropertyValue::fromJson(parsed.value, property.type, property.elementType), false); }
+            });
+            label->setId(nodeId + "/name");
+            label->setContextMenu(std::make_shared<ContextMenu>(copy, paste));
+        }
         auto back = styled(std::make_shared<Button>("\u21ba"), "flat");
         back->setId(nodeId + "/reset");
         back->setTooltip(std::make_shared<Tooltip>(resetTip));

@@ -39,6 +39,7 @@
 #include "CNA/Studio/Plugins/Plugin.hpp"
 #include "CNA/Studio/Plugins/PluginStartup.hpp"
 #include "CNA/Studio/Scene/BuiltinComponents.hpp"
+#include "CNA/Studio/Scene/SceneLock.hpp"
 #include "CNA/Studio/Scene/Tilemap.hpp"
 #include "EditorGame.hpp"
 
@@ -604,6 +605,142 @@ namespace
 
         hand.press("ctrl+s");
         hand.until("the scene is saved", [&] { return !editor.session().isModified(); });
+    }
+
+    /** @brief What keeps a grown project in order: searching, locking, favourites, lost files, and what is built. */
+    void upkeep(Hand& hand, const fs::path& work)
+    {
+        EditorGame& editor = hand.editor();
+        const fs::path folder = work / "MovingCube" / "Assets";
+        const auto database = [&]() -> const AssetDatabase& { return editor.session().studio().getAssets(); };
+        const auto rowOf = [&](const std::string& name) { return hand.find(name, [name](const cnaui::scene::Node& node) {
+            const auto* cell = dynamic_cast<const cnaui::scene::control::ListCell<AssetRow>*>(&node);
+            return cell != nullptr && !cell->isEmpty() && cell->getItem().name == name;
+        }); };
+        const auto entities = [] {
+            std::vector<std::string> shown;
+            (void)Hand::search([&shown](const cnaui::scene::Node& node) {
+                const auto* cell = dynamic_cast<const cnaui::scene::control::TreeCell<EntityRow>*>(&node);
+                if (cell != nullptr && !cell->isEmpty()) { shown.push_back(cell->getItem().name); }
+                return false;
+            });
+            return shown;
+        };
+
+        // The scene's tree.
+        hand.click("tree-search");
+        hand.type("cub");
+        hand.until("the search leaves what is called so", [&] { return entities() == std::vector<std::string>{"Cube"}; });
+        hand.shoot("tree-search");
+        hand.press("ctrl+a");
+        hand.press("BackSpace");
+        hand.until("and all of it without one", [&] { return entities().size() == editor.session().scene().getEntities().size(); });
+        hand.click(hand.find("Cube", Hand::text("Cube")));
+        hand.until("the cube is selected", [&] { return selected(editor) == "Cube"; });
+        hand.press("ctrl+l");
+        hand.until("Ctrl+L locks it", [&] { return isEntityLockedItself(*named(editor, "Cube")) && Hand::search(Hand::text("locked")) != nullptr; });
+        const Hand::Point cube = hand.ask([&] { return onScreen(editor, vectorOf(editor, "Cube", "position")); });
+        hand.click(hand.find("Main Camera", Hand::text("Main Camera")));
+        hand.until("another entity is selected", [&] { return selected(editor) == "Main Camera"; });
+        hand.click(cube);
+        hand.frames(3);
+        hand.until("a locked entity is not picked in the picture", [&] { return selected(editor) != "Cube"; });
+        hand.click(hand.find("Cube", Hand::text("Cube")));
+        hand.press("ctrl+l");
+        hand.press("ctrl+h");
+        hand.until("Ctrl+H hides the unlocked cube", [&] { return !isEntityLockedItself(*named(editor, "Cube")) && !named(editor, "Cube")->isEnabled(); });
+        hand.press("ctrl+h");
+        hand.until("and shows it", [&] { return named(editor, "Cube")->isEnabled(); });
+
+        // A value goes from one entity to another.
+        hand.fill("CNA.Transform/position/X", "1.25");
+        hand.click(hand.find("the name of a property", Hand::id("CNA.Transform/position/name")), 3);
+        hand.click("copy-value");
+        const StudioVector3 taken = hand.ask([&] { return vectorOf(editor, "Cube", "position"); });
+        hand.click(hand.find("Main Camera", Hand::text("Main Camera")));
+        hand.until("the camera is selected", [&] { return selected(editor) == "Main Camera"; });
+        hand.click(hand.find("the name of a property", Hand::id("CNA.Transform/position/name")), 3);
+        hand.click("paste-value");
+        hand.until("a copied value is pasted", [&] { return near(taken.x, 1.25f) && vectorOf(editor, "Main Camera", "position") == taken; });
+        hand.press("ctrl+z");
+        hand.until("as one step of undo", [&] { return !(vectorOf(editor, "Main Camera", "position") == taken); });
+
+        // Assets: a sound that can be heard, a picture that gets lost.
+        fs::copy_file(work / "HelloSprites/Assets/Textures/player.png", folder / "face.png");
+        {
+            constexpr std::uint32_t kRate = 8000;
+            std::ofstream sound{folder / "beep.wav", std::ios::binary};
+            const auto put = [&sound](std::uint32_t value, int bytes) { for (int i = 0; i < bytes; ++i) { sound.put(static_cast<char>(value >> (8 * i))); } };
+            sound << "RIFF"; put(36 + 2 * kRate, 4); sound << "WAVEfmt "; put(16, 4); put(1, 2); put(1, 2); put(kRate, 4); put(2 * kRate, 4); put(2, 2); put(16, 2);
+            sound << "data"; put(2 * kRate, 4);
+            for (std::uint32_t i = 0; i < kRate; ++i) { put(static_cast<std::uint32_t>(8000.0 * std::sin(i * 0.35)) & 0xFFFFU, 2); }
+        }
+        hand.click(rowOf("beep.wav"));
+        const auto facts = [] {
+            const auto* label = dynamic_cast<const cnaui::scene::control::Labeled*>(Hand::search(Hand::id("asset-facts")));
+            return label != nullptr ? label->getText() : std::string{};
+        };
+        hand.until("the Inspector says what the file holds", [&] { return facts().find("8000 Hz, mono") != std::string::npos; });
+        hand.click("listen");
+        hand.until("a sound can be listened to", [&] { return editor.window().isListening(); });
+        hand.click("listen-stop");
+        hand.until("and stopped", [&] { return !editor.window().isListening(); });
+
+        hand.click(rowOf("face.png"), 3);
+        hand.click("asset-favourite");
+        hand.until("an asset is made a favourite", [&] { return editor.session().shortcuts().favourites.size() == 1; });
+        hand.click("asset-which");
+        hand.clickText("Favourites");
+        const auto listed = [&] {
+            const auto* list = dynamic_cast<const cnaui::scene::control::ListView<AssetRow>*>(Hand::search(Hand::id("assets")));
+            std::vector<std::string> names;
+            for (int i = 0; list != nullptr && i < list->getItems().size(); ++i) { names.push_back(list->getItems().get(i).name); }
+            return names;
+        };
+        hand.until("and is found among them", [&] { return listed() == std::vector<std::string>{"face.png"}; });
+        hand.click("asset-large");
+        hand.until("large pictures", [&] { return editor.window().assetPane().pictureCount() == 1; });
+        hand.shoot("favourites");
+        hand.click("asset-large");
+        hand.drag(rowOf("face.png"), hand.ask([&] { return onScreen(editor, {-2.0f, 0.0f, 1.0f}); }));
+        hand.until("the picture is placed", [&] { return selected(editor) == "face"; });
+        std::this_thread::sleep_for(std::chrono::milliseconds{700});  // Else the next click there is the second of a double click.
+        const Uuid picture = hand.ask([&] { return database().findByPath("Assets/face.png")->id; });
+        hand.click(rowOf("face.png"));
+        hand.until("the Inspector says what uses it", [&] { return Hand::search(Hand::id("used-by/0")) != nullptr; });
+        hand.shoot("asset-facts");
+        fs::create_directories(folder / "Moved");
+        fs::rename(folder / "face.png", folder / "Moved/face.png");
+        hand.click("panel/problems");
+        const auto problems = [] { return dynamic_cast<const cnaui::scene::control::ListView<std::string>*>(Hand::search(Hand::id("problems"))); };
+        const auto lost = [&]() -> std::string {
+            const auto* list = problems();
+            for (int i = 0; list != nullptr && i < list->getItems().size(); ++i) { if (list->getItems().get(i).find("face.png") != std::string::npos) { return list->getItems().get(i); } }
+            return {};
+        };
+        hand.until("a file that went away is a problem", [&] { return lost().find("whose file is gone") != std::string::npos; });
+        const std::string line = hand.ask(lost);
+        hand.click(hand.find("the problem", Hand::text(line)));
+        hand.until("a click selects what needs it", [&] { return selected(editor) == "face"; });
+        hand.click(hand.find("the problem", Hand::text(line)), 3);
+        hand.shoot("relink");
+        hand.click("relink/Assets/Moved/face.png");
+        hand.until("and takes the file that was found", [&] { return lost().empty() && database().find(picture)->sourcePath == "Assets/Moved/face.png"; });
+
+        // What the game is built for.
+        hand.clickText("_Game");
+        hand.click("targets");
+        hand.click("target-add");
+        hand.click("target-configuration");
+        hand.clickText("Debug");
+        hand.shoot("targets");
+        hand.clickText("OK");
+        hand.until("Build has another configuration", [&] {
+            const Project& project = editor.session().studio().getProject();
+            return project.getTargetProfiles().size() == 2 && project.getActiveTargetProfileIndex() == 1 && project.getActiveTargetProfile().configuration == StudioBuildConfiguration::Debug;
+        });
+        hand.press("ctrl+z");
+        hand.until("which can be undone", [&] { return editor.session().studio().getProject().getTargetProfiles().size() == 1; });
     }
 
     /** @brief The panels go where they are dragged, and are there again the next time. */
@@ -1387,7 +1524,7 @@ int main(int argc, char** argv)
         else if (argument.starts_with("--graphics=")) { graphics = argument.substr(11); }
         else { scenario = argument; }
     }
-    const std::map<std::string, void (*)(Hand&, const fs::path&)> scenarios{{"editing", editing}, {"assets", assets}, {"recovery", recovery}, {"layout", layout}, {"code", writing}, {"behaviour", behaviour}, {"sprites", sprites}, {"tiles", tiles}, {"plugins", plugins}, {"old", oldProject}};
+    const std::map<std::string, void (*)(Hand&, const fs::path&)> scenarios{{"editing", editing}, {"assets", assets}, {"upkeep", upkeep}, {"recovery", recovery}, {"layout", layout}, {"code", writing}, {"behaviour", behaviour}, {"sprites", sprites}, {"tiles", tiles}, {"plugins", plugins}, {"old", oldProject}};
     if (work.empty() || (!scenarios.contains(scenario))) { std::cerr << "usage: SCENARIO --work-dir=DIRECTORY\n"; return 2; }
     fs::remove_all(work);
     fs::create_directories(work);

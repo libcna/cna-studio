@@ -166,6 +166,14 @@ namespace CNA::Studio::Editor
         pitch_ = mode_ == ViewMode::ThreeD ? -0.45f : 0.0f;
     }
 
+    bool SceneViewport::animate(float seconds)
+    {
+        if (!animated_ || world_ == nullptr) { return false; }
+        bool any = false;
+        world_->each<SpriteAnimation>([&](SpriteAnimation& animation) { animation.advance(seconds); any = true; });
+        return any;
+    }
+
     Vector3 SceneViewport::forward() const
     {
         return {-std::sin(yaw_) * std::cos(pitch_), std::sin(pitch_), -std::cos(yaw_) * std::cos(pitch_)};

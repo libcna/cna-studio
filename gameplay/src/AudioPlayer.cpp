@@ -33,6 +33,7 @@ namespace CNA::Gameplay
         std::unordered_map<const AudioSource*, Playing> sources;
         std::vector<std::string> problems;
         std::unordered_set<std::string> reported;
+        CnaEngine::Audio::VoiceId heard = 0;
 
         explicit Impl(const Studio::AssetDatabase& database) : assets(database) {}
 
@@ -123,5 +124,33 @@ namespace CNA::Gameplay
 
     void AudioPlayer::stopAll() { impl_->sounds.StopAll(); impl_->sources.clear(); }
     void AudioPlayer::setPaused(bool paused) { impl_->sounds.SetMuted(paused); }
+
+    void AudioPlayer::preview(const Uuid& clip, float volume, float pitch, float pan)
+    {
+        stopPreview();
+        impl_->clips.erase(clip);  // The file may be another one by now.
+        const xna::Audio::SoundEffect* sound = impl_->clip(clip);
+        if (sound == nullptr) { impl_->reported.clear(); return; }
+        CnaEngine::Audio::VoiceOptions options;
+        options.volume = std::clamp(volume, 0.0f, 1.0f);
+        options.pitch = std::clamp(pitch, -1.0f, 1.0f);
+        options.pan = std::clamp(pan, -1.0f, 1.0f);
+        impl_->heard = impl_->sounds.Play(*sound, options);
+        if (impl_->heard == 0) { impl_->problems.push_back("no sound: " + impl_->sounds.SilentReason()); }
+    }
+
+    void AudioPlayer::stopPreview()
+    {
+        if (impl_->heard != 0) { impl_->sounds.Stop(std::exchange(impl_->heard, 0)); }
+    }
+
+    bool AudioPlayer::listen(float seconds)
+    {
+        if (impl_->heard == 0) { return false; }
+        impl_->sounds.Update(seconds);
+        if (!impl_->sounds.IsPlaying(impl_->heard)) { impl_->heard = 0; }
+        return impl_->heard != 0;
+    }
+
     std::vector<std::string> AudioPlayer::takeProblems() { return std::exchange(impl_->problems, {}); }
 }

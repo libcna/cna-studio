@@ -11,6 +11,7 @@
 #include "CNA/Studio/Assets/AssetDatabase.hpp"
 #include "CNA/Studio/Assets/AssetReimport.hpp"
 #include "CNA/Studio/PrefabWorkflow.hpp"
+#include "CNA/Studio/Project/StudioReveal.hpp"
 #include "CNA/Studio/Scene/AssetDrop.hpp"
 #include "CNA/Studio/Scene/BuiltinComponents.hpp"
 #include "CNA/Studio/Scene/EntityArchetypes.hpp"
@@ -276,10 +277,11 @@ namespace CNA::Studio::Editor
             execute(std::make_unique<CreateEntityCommand>(studio_.getScene(), std::move(entity)));
         }
         select(made);
+        used(asset);
         return made;
     }
 
-    std::vector<AssetUsage> EditorSession::usesOf(const Uuid& asset)
+    AssetDependencyIndex EditorSession::indexUses()
     {
         AssetDependencyIndex index;
         (void)index.build(studio_.getAssets(), studio_.getComponentRegistry());
@@ -288,7 +290,79 @@ namespace CNA::Studio::Editor
         const std::string path = studio_.getScenePath().empty() ? std::string{} : fs::path{studio_.getScenePath()}.lexically_relative(root).generic_string();
         const AssetRecord* own = studio_.getAssets().findByPath(path);
         index.observeScene(scene(), own != nullptr ? own->id : scene().getSceneId(), path.empty() ? scene().getName() : path);
-        return index.referencedBy(asset);
+        return index;
+    }
+
+    std::vector<AssetUsage> EditorSession::usesOf(const Uuid& asset) { return indexUses().referencedBy(asset); }
+    std::vector<Uuid> EditorSession::usedBy(const Uuid& asset) { return indexUses().referencesTo(asset); }
+
+    std::vector<MissingReference> EditorSession::missingReferences() const { return findMissingReferences(scene(), studio_.getAssets()); }
+
+    bool EditorSession::relink(const Uuid& missing, const RelinkCandidate& candidate)
+    {
+        // A file moved by another program is a new asset by the time anybody looks. As long as nothing
+        // uses that one, the file goes back to the asset it was: that mends every scene, not only the open one.
+        if (const AssetRecord* now = studio_.getAssets().findByPath(candidate.path); now != nullptr && now->id != missing)
+        {
+            const Uuid other = now->id;
+            const AssetRecord* lost = studio_.getAssets().find(missing);
+            if (lost == nullptr || lost->sourcePresent || lost->type != now->type || !usesOf(other).empty()) { return replaceReferences(missing, other); }
+            if (shortcuts_.isFavourite(other)) { toggleFavourite(other); }
+            if (studio_.getSelectedAsset() == other) { selectAsset(missing); }
+            studio_.getAssets().removeRecord(other);
+        }
+        // No step of undo, as an import is none: the next look at the folder would find the file again.
+        RelinkAssetFileCommand command{studio_.getAssets(), missing, candidate.path};
+        command.execute();
+        if (!command.isValid()) { studio_.log(LogSeverity::Error, command.getError()); return false; }
+        studio_.log(LogSeverity::Info, "Found '" + candidate.path + "' again.");
+        assetChanged(missing);
+        return true;
+    }
+
+    bool EditorSession::replaceReferences(const Uuid& asset, const Uuid& with)
+    {
+        auto command = std::make_unique<RelinkAssetCommand>(studio_.getScene(), asset, with);
+        if (!command->isValid()) { studio_.log(LogSeverity::Warning, "The scene does not refer to it."); return false; }
+        execute(std::move(command));
+        return true;
+    }
+
+    void EditorSession::reimport(const Uuid& asset)
+    {
+        if (studio_.getAssets().find(asset) == nullptr) { return; }
+        (void)imports_.request({asset});
+        assetChanged(asset);
+    }
+
+    bool EditorSession::reveal(const std::string& path)
+    {
+        std::string problem;
+        if (studioRevealInFileManager(studio_.getAssets().resolvePath(path), &problem)) { return true; }
+        studio_.log(LogSeverity::Error, "'" + path + "' cannot be shown: " + problem);
+        return false;
+    }
+
+    void EditorSession::keepShortcuts()
+    {
+        std::string problem;
+        if (!StudioAssetShortcutStore{StudioAssetShortcutStore::defaultPathFor(studio_.getProject().getFilePath())}.save(shortcuts_, &problem))
+        {
+            studio_.log(LogSeverity::Warning, "The favourite assets were not kept: " + problem);
+        }
+    }
+
+    void EditorSession::used(const Uuid& asset)
+    {
+        if (studio_.hasProject() && shortcuts_.remember(asset, StudioAssetShortcutStore::kMaximumRecent)) { keepShortcuts(); ++assetRevision_; }
+    }
+
+    void EditorSession::toggleFavourite(const Uuid& asset)
+    {
+        if (studio_.getAssets().find(asset) == nullptr) { return; }
+        (void)shortcuts_.toggleFavourite(asset);
+        keepShortcuts();
+        ++assetRevision_;
     }
 
     bool EditorSession::assignMaterial(const Uuid& entity, const Uuid& material)
@@ -304,6 +378,7 @@ namespace CNA::Studio::Editor
             {
                 if (property.type != PropertyType::AssetReference || property.assetType != toString(AssetType::Material)) { continue; }
                 setProperty(entity, component.getTypeId(), property.name, PropertyValue{PropertyValue::AssetReference{material}});
+                used(material);
                 select(entity);
                 return true;
             }
