@@ -329,6 +329,19 @@ namespace CNA::Studio
             return descriptor;
         }
 
+        ComponentDescriptor makeTilemapCollider()
+        {
+            ComponentDescriptor descriptor;
+            descriptor.typeId = BuiltinComponentIds::kTilemapCollider;
+            descriptor.displayName = "Tilemap Collider";
+            descriptor.category = "Physics";
+            PropertyDescriptor solid = makeProperty("solid", "Solid Tiles", PropertyType::List, PropertyValue{PropertyValue::ListValue{}},
+                                                    "The numbers of the tiles that stop things, counted along the sheet from 0. All when there are none here.");
+            solid.elementType = PropertyType::Integer;
+            descriptor.properties = colliderProperties({std::move(solid)});
+            return descriptor;
+        }
+
         ComponentDescriptor makeRigidBody()
         {
             ComponentDescriptor descriptor;
@@ -603,6 +616,7 @@ namespace CNA::Studio
         registry.registerComponent(makeBoxCollider());
         registry.registerComponent(makeSphereCollider());
         registry.registerComponent(makeCapsuleCollider());
+        registry.registerComponent(makeTilemapCollider());
         registry.registerComponent(makeRigidBody());
         registry.registerComponent(makeLight());
         registry.registerComponent(makeTags());

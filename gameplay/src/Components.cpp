@@ -220,6 +220,47 @@ namespace CNA::Gameplay
         describeCollider(type);
     }
 
+    void TilemapCollider::describe(ComponentType<TilemapCollider>& type)
+    {
+        type.label("Tilemap Collider").category("Physics");
+        type.field("solid", &TilemapCollider::solid).label("Solid Tiles").tooltip("The numbers of the tiles that stop things, counted along the sheet from 0. All when there are none here.");
+        describeCollider(type);
+    }
+
+    std::vector<Rectangle> TilemapCollider::solidAreas() const
+    {
+        const Tilemap* map = entity().get<Tilemap>();
+        if (map == nullptr || map->columns <= 0 || map->rows <= 0 || map->tileWidth <= 0 || map->tileHeight <= 0) { return {}; }
+        const auto isSolid = [&](int column, int row) {
+            const std::size_t at = static_cast<std::size_t>(row) * static_cast<std::size_t>(map->columns) + static_cast<std::size_t>(column);
+            if (at >= map->tiles.size() || map->tiles[at] < 0) { return false; }
+            return solid.empty() || std::ranges::find(solid, map->tiles[at]) != solid.end();
+        };
+        std::vector<Rectangle> done;
+        std::vector<Rectangle> open;  // Those that reach down to the row before.
+        for (int row = 0; row <= map->rows; ++row)
+        {
+            std::vector<Rectangle> next;
+            for (int column = 0; row < map->rows && column < map->columns; ++column)
+            {
+                if (!isSolid(column, row)) { continue; }
+                const int first = column;
+                while (column < map->columns && isSolid(column, row)) { ++column; }
+                const auto above = std::ranges::find_if(open, [&](const Rectangle& area) { return area.x == first && area.width == column - first; });
+                if (above == open.end()) { next.push_back({first, row, column - first, 1}); continue; }
+                next.push_back({above->x, above->y, above->width, above->height + 1});
+                open.erase(above);
+            }
+            done.insert(done.end(), open.begin(), open.end());
+            open = std::move(next);
+        }
+        for (Rectangle& area : done)
+        {
+            area = {area.x * map->tileWidth, area.y * map->tileHeight, area.width * map->tileWidth, area.height * map->tileHeight};
+        }
+        return done;
+    }
+
     void RigidBody::describe(ComponentType<RigidBody>& type)
     {
         type.label("Rigid Body").category("Physics");
@@ -250,6 +291,7 @@ namespace CNA::Gameplay
         types.add<BoxCollider>(Ids::kBoxCollider);
         types.add<SphereCollider>(Ids::kSphereCollider);
         types.add<CapsuleCollider>(Ids::kCapsuleCollider);
+        types.add<TilemapCollider>(Ids::kTilemapCollider);
         types.add<RigidBody>(Ids::kRigidBody);
 
         // Which layers exist is the project's business, so no option list can be written here.

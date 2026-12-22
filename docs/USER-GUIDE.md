@@ -74,6 +74,8 @@ a sphere of the size of what is seen. A collider without a Rigid Body is a wall 
 older floor add a **Box Collider**. The shape of what is selected is drawn green, that of a trigger blue; **View > All
 Colliders** shows every one.
 
+A tilemap gets a **Tilemap Collider**: every tile stops things, or those whose numbers are in its list.
+
 **Trigger** makes a collider only report what touches it: a coin, a goal. Friction and bounciness belong to the
 collider, mass and drag to the body. **Freeze Rotation** keeps a walking figure upright. How strong gravity is belongs
 to the scene: click where nothing is. In a 2D scene everything stays in the plane of the picture, and a hundred pixels
@@ -127,5 +129,5 @@ The keys of the menu's commands can be changed in Edit > Shortcuts.
 ## What it does not do
 
 No profiler, no visual scripting, no shader graph, no terrain, no particles, no skeletal animation.
-Physics has boxes, spheres and capsules: no collider of a model's or tilemap's own shape, no joints, and everything
+Physics has boxes, spheres and capsules: no collider of a model's own shape, no joints, and everything
 collides with everything. A sky is a picture of 8 bits a colour: no HDR files.

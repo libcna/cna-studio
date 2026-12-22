@@ -379,7 +379,7 @@ namespace CNA::Studio::Editor
         {
             const StudioEntity* found = scene.findEntity(entity);
             if (found == nullptr) { return false; }
-            for (const char* type : {BuiltinComponentIds::kBoxCollider, BuiltinComponentIds::kSphereCollider, BuiltinComponentIds::kCapsuleCollider})
+            for (const char* type : {BuiltinComponentIds::kBoxCollider, BuiltinComponentIds::kSphereCollider, BuiltinComponentIds::kCapsuleCollider, BuiltinComponentIds::kTilemapCollider})
             {
                 if (found->findComponent(type) != nullptr) { return true; }
             }

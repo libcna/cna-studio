@@ -236,6 +236,17 @@ namespace CNA::Gameplay
         float height = 2.0f;  ///< Along Y, with both round ends.
     };
 
+    /** @brief The tiles of the entity's `Tilemap`, as a wall or a floor. */
+    class TilemapCollider final : public Collider
+    {
+    public:
+        static void describe(ComponentType<TilemapCollider>& type);
+        std::vector<int> solid;  ///< The numbers of the tiles that stop things. Empty: all of them.
+
+        /** @brief What is solid, in the map's own units from its corner, in as few rectangles as rows allow. */
+        [[nodiscard]] std::vector<Rectangle> solidAreas() const;
+    };
+
     /**
      * @brief Makes the entity fall, and be stopped and pushed by the colliders of others.
      *

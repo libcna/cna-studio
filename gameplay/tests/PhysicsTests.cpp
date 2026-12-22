@@ -319,3 +319,45 @@ CNA_STUDIO_TEST(TheSameStepsGiveTheSameHeap)
     CNA_STUDIO_EXPECT(equal);
     CNA_STUDIO_EXPECT(std::ranges::all_of(one, [](const Vector3& at) { return at.y > 0.4f; }));
 }
+
+CNA_STUDIO_TEST(TilesAreAFloorThatNothingStumblesOn)
+{
+    World world{types(), CNA::Studio::SceneCoordinates::YDown};
+    Entity& level = world.createEntity("Level");
+    level.transform().position = {100, 200, 0};
+    Tilemap& map = level.add<Tilemap>();
+    map.columns = 20;
+    map.rows = 4;
+    map.tiles.assign(80, -1);
+    for (int column = 0; column < 20; ++column) { map.tiles[static_cast<std::size_t>(40 + column)] = 3; map.tiles[static_cast<std::size_t>(60 + column)] = 5; }
+    map.tiles[19] = map.tiles[39] = 3;  // A wall at the right end,
+    map.tiles[25] = 9;                  // and a flower to walk through.
+    TilemapCollider& stone = level.add<TilemapCollider>();
+    CNA_STUDIO_EXPECT_EQ(stone.solidAreas().size(), std::size_t{3});
+    stone.solid = {3, 5};
+    CNA_STUDIO_EXPECT_EQ(stone.solidAreas().size(), std::size_t{2});
+    map.tiles[45] = 5;  // Other tiles of the same floor.
+
+    Entity& walker = world.createEntity("Walker");
+    walker.transform().position = {140, 230, 0};
+    walker.add<BoxCollider>().size = {24, 40, 1};
+    walker.get<BoxCollider>()->friction = 0.0f;
+    RigidBody& body = walker.add<RigidBody>();
+    body.freezeRotation = true;
+    walker.add<Listener>().each = [&](Listener&) { body.velocity.x = 200.0f; };
+    run(world, 0.3f);
+    float highest = 1000.0f, lowest = 0.0f;
+    for (int i = 0; i < 90; ++i)
+    {
+        world.advance(kStep);
+        highest = std::min(highest, walker.transform().position.y);
+        lowest = std::max(lowest, walker.transform().position.y);
+    }
+    CNA_STUDIO_EXPECT(near(highest, 244.0f, 0.5f) && near(lowest, 244.0f, 0.5f));  // The floor begins at 264.
+    CNA_STUDIO_EXPECT(walker.transform().position.x > 470.0f);
+    run(world, 2.0f);
+    CNA_STUDIO_EXPECT(near(walker.transform().position.x, 100 + 19 * 32 - 12, 0.6f));
+    map.tiles.assign(80, -1);
+    run(world, 0.5f);
+    CNA_STUDIO_EXPECT(walker.transform().position.y > 300.0f);
+}

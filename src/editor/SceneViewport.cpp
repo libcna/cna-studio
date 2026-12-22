@@ -776,6 +776,18 @@ namespace CNA::Studio::Editor
             const Color color = collider->trigger ? kTrigger : kCollider;
             const Vector3 centre{collider->center.x * at.scale.x, collider->center.y * at.scale.y, collider->center.z * at.scale.z};
             const auto place = [&](Vector3 p) { return toRender(*world_, at.position + rotate(at.rotation, centre + p)); };
+            if (const auto* tiles = dynamic_cast<const TilemapCollider*>(collider))
+            {
+                for (const Rectangle& area : tiles->solidAreas())
+                {
+                    const auto corner = [&](int x, int y) {
+                        return place({static_cast<float>(x) * at.scale.x, static_cast<float>(flat ? y : -y) * at.scale.y, 0.0f});
+                    };
+                    const std::array<Vector3, 4> around{corner(area.x, area.y), corner(area.x + area.width, area.y), corner(area.x + area.width, area.y + area.height), corner(area.x, area.y + area.height)};
+                    for (std::size_t i = 0; i < 4; ++i) { lines.push_back({around[i], around[(i + 1) % 4], color, true}); }
+                }
+                continue;
+            }
             if (const auto* box = dynamic_cast<const BoxCollider*>(collider))
             {
                 const Vector3 half{box->size.x * scale.x * 0.5f, box->size.y * scale.y * 0.5f, box->size.z * scale.z * 0.5f};

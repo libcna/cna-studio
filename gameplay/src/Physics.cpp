@@ -88,12 +88,33 @@ namespace CNA::Gameplay
             }
         };
 
-        ShapeSize sizeOf(const Collider& collider, const Vector3& scale, float metres, bool flat)
+        /** @brief One of the shapes a collider consists of, and where in its entity, before the scale. */
+        struct Piece
+        {
+            ShapeSize size;
+            Vector3 center;
+        };
+
+        std::vector<Piece> piecesOf(const Collider& collider, const Vector3& scale, float metres, bool flat, bool yUp)
         {
             const Vector3 s{std::fabs(scale.x), std::fabs(scale.y), std::fabs(scale.z)};
             const auto length = [&](float value, float by) { return std::max(kSmallest, std::fabs(value) * by * metres); };
             // What is round stays round, whatever the scale.
             const float across = flat ? std::max(s.x, s.y) : std::max({s.x, s.y, s.z});
+            if (const auto* tiles = dynamic_cast<const TilemapCollider*>(&collider))
+            {
+                std::vector<Piece> pieces;
+                for (const Rectangle& area : tiles->solidAreas())
+                {
+                    const auto width = static_cast<float>(area.width), height = static_cast<float>(area.height);
+                    ShapeSize size;
+                    size.half = {length(width, s.x * 0.5f), length(height, s.y * 0.5f), flat ? kFlatHalfDepth : length(std::min(width, height), s.z * 0.5f)};
+                    // A map hangs down from its entity, whichever way Y points.
+                    const float down = static_cast<float>(area.y) + height * 0.5f;
+                    pieces.push_back({size, collider.center + Vector3{static_cast<float>(area.x) + width * 0.5f, yUp ? -down : down, 0.0f}});
+                }
+                return pieces;
+            }
             ShapeSize size;
             if (const auto* sphere = dynamic_cast<const SphereCollider*>(&collider))
             {
@@ -110,7 +131,7 @@ namespace CNA::Gameplay
             {
                 size.half = {length(box->size.x, s.x * 0.5f), length(box->size.y, s.y * 0.5f), flat ? kFlatHalfDepth : length(box->size.z, s.z * 0.5f)};
             }
-            return size;
+            return {{size, collider.center}};
         }
 
         struct Place
@@ -125,10 +146,10 @@ namespace CNA::Gameplay
             return {JPH::Vec3{at.position.x * metres, at.position.y * metres, 0}, toJolt(Studio::quaternionFromZRotation(Studio::zRotationOf(at.rotation)))};
         }
 
-        /** @brief Where the middle of a collider is, for the place and scale of its entity. */
-        Place middleOf(const Collider& collider, const Place& entity, const Vector3& scale, float metres, bool flat)
+        /** @brief Where the middle of a piece is, for the place and scale of its entity. */
+        Place middleOf(const Piece& piece, const Place& entity, const Vector3& scale, float metres, bool flat)
         {
-            JPH::Vec3 offset = toJolt(collider.center) * toJolt(scale) * metres;
+            JPH::Vec3 offset = toJolt(piece.center) * toJolt(scale) * metres;
             if (flat) { offset.SetZ(0); }
             return {entity.position + entity.rotation * offset, entity.rotation};
         }
@@ -189,7 +210,6 @@ namespace CNA::Gameplay
             Vector3 velocity, angularVelocity;
             std::uint64_t seen = 0;
         };
-        struct Part { Collider* collider; };
 
         explicit Impl(World& of) : world(of), flat(!of.isYUp()), metres(flat ? 1.0f / kPixelsPerMetre : 1.0f), jobs(JPH::cMaxPhysicsJobs)
         {
@@ -228,16 +248,22 @@ namespace CNA::Gameplay
             remove(record);
             record.made = std::move(made);
             JPH::StaticCompoundShapeSettings parts;
+            bool tiles = false;
             for (std::size_t i = 0; i < colliders.size(); ++i)
             {
                 const Studio::WorldTransform transform = colliders[i]->transform().world();
-                const JPH::Ref<JPH::Shape> shape = sizeOf(*colliders[i], transform.scale, metres, flat).make();
-                shape->SetUserData(i + 1);
-                const Place middle = relative(*colliders[i], record.entity, transform, at);
-                parts.AddShape(middle.position, middle.rotation, shape);
+                tiles = tiles || dynamic_cast<const TilemapCollider*>(colliders[i]) != nullptr;
+                for (const Piece& piece : piecesOf(*colliders[i], transform.scale, metres, flat, !flat))
+                {
+                    const JPH::Ref<JPH::Shape> shape = piece.size.make();
+                    shape->SetUserData(i + 1);
+                    const Place middle = relative(piece, colliders[i]->entity().id() == record.entity, transform, at);
+                    parts.AddShape(middle.position, middle.rotation, shape);
+                }
             }
+            if (parts.mSubShapes.empty() && rigid == nullptr) { return; }  // A map without tiles.
             // Something without a shape falls too, through everything.
-            if (colliders.empty()) { parts.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), new JPH::SphereShape{0.05f}); }
+            if (parts.mSubShapes.empty()) { parts.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), new JPH::SphereShape{0.05f}); }
 
             JPH::ShapeRefC whole;
             if (parts.mSubShapes.size() == 1)
@@ -257,6 +283,7 @@ namespace CNA::Gameplay
             JPH::BodyCreationSettings settings{whole, at.position, at.rotation, rigid != nullptr ? JPH::EMotionType::Dynamic : JPH::EMotionType::Static,
                                                rigid != nullptr ? kMoving : kFixed};
             settings.mAllowDynamicOrKinematic = true;
+            settings.mEnhancedInternalEdgeRemoval = tiles;  // Nothing may stumble where two areas meet.
             settings.mUserData = reinterpret_cast<JPH::uint64>(&record);
             if (rigid != nullptr)
             {
@@ -282,11 +309,11 @@ namespace CNA::Gameplay
             }
         }
 
-        /** @brief A collider's middle as its body sees it. Exact for those on the body's own entity, which are most. */
-        Place relative(const Collider& collider, const Uuid& owner, const Studio::WorldTransform& transform, const Place& body) const
+        /** @brief A piece's middle as its body sees it. Exact for those on the body's own entity, which are most. */
+        Place relative(const Piece& piece, bool own, const Studio::WorldTransform& transform, const Place& body) const
         {
-            if (collider.entity().id() == owner) { return middleOf(collider, {}, transform.scale, metres, flat); }
-            const Place middle = middleOf(collider, placeOf(transform, metres, flat), transform.scale, metres, flat);
+            if (own) { return middleOf(piece, {}, transform.scale, metres, flat); }
+            const Place middle = middleOf(piece, placeOf(transform, metres, flat), transform.scale, metres, flat);
             const JPH::Quat back = body.rotation.Conjugated();
             return {back * (middle.position - body.position), (back * middle.rotation).Normalized()};
         }
@@ -298,13 +325,15 @@ namespace CNA::Gameplay
             for (const Collider* collider : colliders)
             {
                 const Studio::WorldTransform transform = collider->transform().world();
-                const ShapeSize size = sizeOf(*collider, transform.scale, metres, flat);
-                const Place middle = relative(*collider, owner, transform, at);
-                made.push_back(static_cast<float>(size.kind));
-                put(size.half);
-                put(middle.position);
-                const JPH::Quat q = middle.rotation.EnsureWPositive();
-                made.insert(made.end(), {q.GetX(), q.GetY(), q.GetZ(), q.GetW()});
+                for (const Piece& piece : piecesOf(*collider, transform.scale, metres, flat, !flat))
+                {
+                    const Place middle = relative(piece, collider->entity().id() == owner, transform, at);
+                    made.push_back(static_cast<float>(piece.size.kind));
+                    put(piece.size.half);
+                    put(middle.position);
+                    const JPH::Quat q = middle.rotation.EnsureWPositive();
+                    made.insert(made.end(), {q.GetX(), q.GetY(), q.GetZ(), q.GetW()});
+                }
             }
             if (rigid != nullptr)
             {
@@ -574,21 +603,24 @@ namespace CNA::Gameplay
         world.each<Collider>([&](Collider& collider) {
             if (bodyAbove(collider.entity()) != nullptr) { return; }
             const Studio::WorldTransform transform = collider.transform().world();
-            Solid solid;
-            solid.collider = &collider;
-            solid.size = sizeOf(collider, transform.scale, metres, false);
-            solid.middle = middleOf(collider, placeOf(transform, metres, false), transform.scale, metres, false);
-            const JPH::Mat44 turn = JPH::Mat44::sRotation(solid.middle.rotation);
-            JPH::Vec3 extent;
-            if (solid.size.kind == ShapeSize::Box)
+            const Place at = placeOf(transform, metres, false);
+            for (const Piece& piece : piecesOf(collider, transform.scale, metres, false, world.isYUp()))
             {
-                extent = turn.GetAxisX().Abs() * solid.size.half.GetX() + turn.GetAxisY().Abs() * solid.size.half.GetY() + turn.GetAxisZ().Abs() * solid.size.half.GetZ();
+                Solid solid;
+                solid.collider = &collider;
+                solid.size = piece.size;
+                solid.middle = middleOf(piece, at, transform.scale, metres, false);
+                const JPH::Mat44 turn = JPH::Mat44::sRotation(solid.middle.rotation);
+                JPH::Vec3 extent;
+                if (solid.size.kind == ShapeSize::Box)
+                {
+                    extent = turn.GetAxisX().Abs() * solid.size.half.GetX() + turn.GetAxisY().Abs() * solid.size.half.GetY() + turn.GetAxisZ().Abs() * solid.size.half.GetZ();
+                }
+                else { extent = JPH::Vec3::sReplicate(solid.size.half.GetX()) + turn.GetAxisY().Abs() * solid.size.half.GetY(); }
+                solid.upright = solid.size.kind == ShapeSize::Box && std::fabs(solid.middle.rotation.GetW()) > 0.9999999f;
+                solid.bounds = {solid.middle.position - extent, solid.middle.position + extent};
+                solids.push_back(solid);
             }
-            else { extent = JPH::Vec3::sReplicate(solid.size.half.GetX()) + turn.GetAxisY().Abs() * solid.size.half.GetY(); }
-            const JPH::Quat q = solid.middle.rotation;
-            solid.upright = solid.size.kind == ShapeSize::Box && std::fabs(q.GetW()) > 0.9999999f;
-            solid.bounds = {solid.middle.position - extent, solid.middle.position + extent};
-            solids.push_back(solid);
         });
 
         std::ranges::sort(solids, {}, [](const Solid& solid) { return solid.bounds.mMin.GetX(); });

@@ -25,7 +25,7 @@ menu entry.
 | Unknown components, properties and fields survive | Tested | same, `GameplayProjectTests` |
 | +Y up scenes; a 1.0 scene converts only on request, with undo | Tested | `SceneViewTests`, `SceneCoordinatesTests` |
 | Entities, transforms, behaviours, lifecycle, fixed steps | Tested | `CnaGameplayTests` |
-| Bodies that fall, push, roll, bounce and rest, in 2D and 3D; triggers, rays, moving platforms; the same steps give the same result. 300 crates in a heap take 0.7 ms a step | Tested; from a scene made with Studio to the finished game too | `CnaGameplayTests`, `CnaStudioGameWorkflow` |
+| Bodies that fall, push, roll, bounce and rest, in 2D and 3D; triggers, rays, moving platforms, floors of tiles; the same steps give the same result. 300 crates in a heap take 0.7 ms a step | Tested; from a scene made with Studio to the finished game too | `CnaGameplayTests`, `CnaStudioGameWorkflow` |
 | Colliders get the size of what is seen, and are drawn | Tested | `EditorSessionTests` |
 | The licences of the libraries go with a finished game, in `Licenses` | Looked at | |
 | Named input actions; keyboard, mouse, gamepad | Tested: a real mouse pointer under Xvfb, and a gamepad that SDL makes up, unplugged too. No real gamepad was held | `CnaGameplayTests`, `CnaGameplayDevices` |
@@ -180,6 +180,6 @@ Completion and checking need clangd and the first build, which writes the compil
 1. Trying the package on another distribution. It needs CMake,
    Ninja and a C++23 compiler there, as for any game project, and the C++ library it was built with or a newer one.
 2. CI is written for the editor and has run nowhere: there is no remote.
-3. Physics: colliders of models and tilemaps, joints, and choosing by layer what collides with what. A picture between
+3. Physics: colliders of models, joints, and choosing by layer what collides with what. A picture between
    two fixed steps, for screens faster than 60 Hz.
 4. Skeletal animation, particles, a profiler in the editor.
