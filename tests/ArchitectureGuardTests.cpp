@@ -314,11 +314,13 @@ CNA_STUDIO_TEST(OnlyCommandsChangeTheEditedScene)
     static constexpr Allowed kAllowed[] = {
         {"src/scene/SceneDocument.cpp", "the document's own implementation"},
         {"src/scene/SceneCommands.cpp", "the commands themselves"},
+        {"src/scene/SceneCoordinates.cpp", "ConvertSceneCoordinatesCommand and its undo"},
         {"src/scene/PrefabCommands.cpp", "the prefab commands"},
         {"src/scene/Tilemap.cpp", "PaintTilesCommand's read-modify-write of one stroke"},
         {"src/context/PrefabWorkflow.cpp", "CreatePrefabCommand and its undo"},
         {"src/context/StudioContext.cpp",
-         "the default camera of a brand-new scene, before there is a document to undo into"},
+         "the default camera of a brand-new scene, before there is a document to undo into; and types "
+         "the game's build gave to values, which change how they are read and not what they are"},
         {"src/app/Main.cpp",
          "benchmark scenario setup; routing it through the history would be measuring the history"},
         {"src/player/PlayerHost.cpp",
@@ -761,66 +763,33 @@ CNA_STUDIO_TEST(TheModelPassReadsEveryFieldTheLightingReductionFillsIn)
 }
 
 /**
- * @brief The shadow plan the batch carries is what the device half actually renders.
+ * @brief Shadows are drawn by the runtime's renderer, and the 1.0 viewport says that it draws none.
  *
- * `plan.md` STUDIO-20006. The plan itself is arithmetic over a document and is tested against one
- * in `SceneTests.cpp`; what cannot be tested there is whether anything *calls* the device with it,
- * because the call is `ShadowMap::begin` and CI has no device. So this reads the source, exactly
- * as the lighting guard above does, and for the same reason: `castShadows` and `receiveShadows`
- * were editable, serialised, defaulted to true and read by nothing for nineteen phases.
+ * CNA 0.3.0 retired the engine layer the 1.0 viewport made its shadows and sky with. A pass that
+ * reported a number for something it no longer draws would hide that, so both halves are held here:
+ * the new renderer generates a map *and* samples it, and the old one answers zero.
  */
-CNA_STUDIO_TEST(TheShadowPlanTheBatchCarriesIsWhatTheDeviceHalfRenders)
+CNA_STUDIO_TEST(ShadowsAreDrawnByTheRuntimeAndTheOldViewportClaimsNone)
 {
+    std::ifstream runtimeFile{sourceRoot() / "gameplay" / "src" / "SceneRenderer.cpp", std::ios::binary};
+    const std::string runtime{std::istreambuf_iterator<char>{runtimeFile},
+                              std::istreambuf_iterator<char>{}};
+    for (const char* mention : {"ShadowMap", "->Render(", "castShadows", "SuggestedBias", "setShadowDepthBiasEXT"})
+    {
+        if (runtime.find(mention) == std::string::npos)
+        {
+            CnaStudioTest::reportFailure(__FILE__, __LINE__,
+                std::string{"SceneRenderer.cpp never mentions '"} + mention + "', so shadows are half a feature.");
+        }
+    }
+
     std::ifstream passFile{sourceRoot() / "src" / "viewport" / "CnaModelPass.cpp", std::ios::binary};
     const std::string pass{std::istreambuf_iterator<char>{passFile},
                            std::istreambuf_iterator<char>{}};
     CNA_STUDIO_EXPECT(!pass.empty());
-
-    // Generating the map, and attaching it. Both halves, because either alone is a pass that
-    // costs a render target per frame and changes no pixel.
-    static const char* const kGenerates[] = {
-        "ShadowMap", "SupportsShadowSamplingEXT", "begin(", "applyCaster", "castsShadow",
-    };
-    static const char* const kAttaches[] = {
-        "setShadowMapEXT", "setLightViewProjectionEXT", "setShadowsEnabledEXT", "receivesShadow",
-    };
-
-    for (const char* mention : kGenerates)
+    for (const char* retired : {"EnvironmentProcessor", "Skybox ", "setShadowMapEXT"})
     {
-        if (pass.find(mention) == std::string::npos)
-        {
-            CnaStudioTest::reportFailure(__FILE__, __LINE__,
-                std::string{"CnaModelPass.cpp never mentions '"} + mention
-                + "', so the batch carries a shadow plan that nothing renders into a map.");
-        }
-    }
-    for (const char* mention : kAttaches)
-    {
-        if (pass.find(mention) == std::string::npos)
-        {
-            CnaStudioTest::reportFailure(__FILE__, __LINE__,
-                std::string{"CnaModelPass.cpp never mentions '"} + mention
-                + "', so a shadow map is generated and no draw ever samples it.");
-        }
-    }
-
-    // And the sky's device half (`plan.md` STUDIO-20005), which cannot be asserted headlessly for
-    // the same reason: the calls are `Skybox::draw` and `setImageBasedLightEXT`, and CI has no
-    // device. Both halves again, because either alone is a panorama processed for nothing -- a
-    // cube generated and never drawn, or a sky on screen that lights nothing while the scene says
-    // it should.
-    static const char* const kSky[] = {
-        "Skybox", "EnvironmentProcessor", "convertEquirectangular", "setImageBasedLightEXT",
-        "generateIrradiance", "batch.sky",
-    };
-    for (const char* mention : kSky)
-    {
-        if (pass.find(mention) == std::string::npos)
-        {
-            CnaStudioTest::reportFailure(__FILE__, __LINE__,
-                std::string{"CnaModelPass.cpp never mentions '"} + mention
-                + "', so the batch carries a sky that nothing draws or lights with.");
-        }
+        CNA_STUDIO_EXPECT(stripCommentsAndStrings(pass).find(retired) == std::string::npos);
     }
 
     // **The CNA extensions go through `IShadowReceiverEXT`, never through `PbrEffect`.** Both
@@ -2604,8 +2573,12 @@ CNA_STUDIO_TEST(EveryCoreSubsystemIsBuiltAndTestedWithoutCna)
     if (cmake.empty()) { return; }
 
     // Where the CNA-only modules begin. Everything declared after it needs a checkout; everything
-    // before it does not.
-    const std::size_t gate = cmake.find("if(CNA_STUDIO_WITH_CNA)");
+    // before it does not. The first gate only brings in CNA, which the runtime below needs first.
+    const std::size_t dependencies = cmake.find("if(CNA_STUDIO_WITH_CNA)");
+    const std::size_t dependenciesEnd = cmake.find("\nendif()", dependencies);
+    CNA_STUDIO_EXPECT(dependencies != std::string::npos && dependenciesEnd != std::string::npos);
+    CNA_STUDIO_EXPECT(cmake.substr(dependencies, dependenciesEnd - dependencies).find("add_library(") == std::string::npos);
+    const std::size_t gate = cmake.find("\nif(CNA_STUDIO_WITH_CNA)", dependenciesEnd);
     CNA_STUDIO_EXPECT(gate != std::string::npos);
     if (gate == std::string::npos) { return; }
 

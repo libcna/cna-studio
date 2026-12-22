@@ -3,10 +3,13 @@
 #include "CNA/Studio/StudioContext.hpp"
 
 #include <fstream>
+#include <utility>
 #include <iterator>
 
 #include <algorithm>
 
+#include "CNA/Gameplay/ComponentMetadata.hpp"
+#include "CNA/Studio/Scene/EntityJson.hpp"
 #include "CNA/Studio/Scene/BuiltinComponents.hpp"
 #include "CNA/Studio/Scene/SceneCommands.hpp"
 
@@ -41,6 +44,11 @@ namespace CNA::Studio
         // rather than silently rewritten to something the user did not choose.
         applyProjectLayers(components_, project_.getLayers());
 
+        // Another project's components mean nothing here.
+        for (const std::string& typeId : gameComponents_) { components_.unregisterComponent(typeId); }
+        gameComponents_.clear();
+        refreshGameComponents();
+
         assets_.clear();
         assets_.setProjectRoot(project_.getRootPath());
         const AssetScanResult scan = assets_.scan(project_.getAssetDirectory());
@@ -63,7 +71,7 @@ namespace CNA::Studio
 
         // An XnaCompatible project has no scene model at all, so opening a startup scene for one
         // would be the editor imposing its own concepts on a project that opted out of them.
-        if (project_.getKind() == ProjectKind::CnaNative && !project_.getStartupScene().empty())
+        if (project_.getKind() != ProjectKind::XnaCompatible && !project_.getStartupScene().empty())
         {
             openScene(project_.resolvePath(project_.getStartupScene()));
         }
@@ -88,6 +96,57 @@ namespace CNA::Studio
         log(LogSeverity::Info, "Opened scene '" + scene_.getName() + "' with "
                                    + std::to_string(scene_.getEntityCount()) + " entities");
         return true;
+    }
+
+    void StudioContext::refreshGameComponents()
+    {
+        const StudioLanguageAdapter* language = getLanguage();
+        const std::string path = language != nullptr ? language->builtGame(project_).componentMetadata : std::string{};
+        if (path.empty()) { return; }
+        CNA::Gameplay::ComponentMetadata metadata = CNA::Gameplay::loadComponentMetadata(path);
+        if (!metadata.error.empty())
+        {
+            log(LogSeverity::Error, "The game's components: " + metadata.error);
+            return;
+        }
+
+        std::vector<std::string> affected = std::exchange(gameComponents_, {});
+        for (const std::string& typeId : affected) { components_.unregisterComponent(typeId); }
+        for (ComponentDescriptor& descriptor : metadata.components)
+        {
+            const std::string typeId = descriptor.typeId;
+            if (components_.contains(typeId) || !components_.registerComponent(std::move(descriptor)))
+            {
+                log(LogSeverity::Error, "The game has a component '" + typeId + "', and so does Studio. Give the game's another id.");
+                continue;
+            }
+            gameComponents_.push_back(typeId);
+            affected.push_back(typeId);
+        }
+
+        for (std::size_t index = 0; index < scene_.getEntities().size(); ++index)
+        {
+            const StudioEntity& entity = scene_.getEntities()[index];
+            const bool uses = std::any_of(affected.begin(), affected.end(), [&](const std::string& typeId) {
+                return entity.findComponent(typeId) != nullptr;
+            });
+            if (!uses) { continue; }
+            // Through the file's form, because that is where a value's type is decided. One way to
+            // read a scene, whether it is opened or its types change under it.
+            std::vector<std::string> warnings;
+            StudioEntity typed = entityFromJson(entityToJson(entity), components_, warnings);
+            for (const std::string& warning : warnings) { log(LogSeverity::Warning, warning); }
+            if (StudioEntity* edited = scene_.findEntityForEdit(entity.getId())) { edited->getComponents() = std::move(typed.getComponents()); }
+        }
+    }
+
+    void StudioContext::announceGameComponent(const std::string& typeId, const std::string& displayName)
+    {
+        ComponentDescriptor descriptor;
+        descriptor.typeId = typeId;
+        descriptor.displayName = displayName;
+        descriptor.category = "Game";
+        if (!components_.contains(typeId) && components_.registerComponent(std::move(descriptor))) { gameComponents_.push_back(typeId); }
     }
 
     bool StudioContext::saveScene(const std::string& path)

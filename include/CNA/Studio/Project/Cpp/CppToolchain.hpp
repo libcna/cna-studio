@@ -66,6 +66,16 @@ namespace CNA::Studio
 
         /** @brief The `cmake` executable to run. Empty means look on the PATH. */
         std::string cmakePath;
+
+        /**
+         * @brief The project uses the gameplay runtime: it finds an SDK instead of a CNA checkout.
+         *
+         * Such a game picks its renderer when it starts, so none of CNA's options are passed.
+         */
+        bool gameplay = false;
+
+        /** @brief Where that SDK is. */
+        std::string gameplaySdk;
     };
 
     /**
@@ -77,6 +87,9 @@ namespace CNA::Studio
      * panel says where it went.
      */
     [[nodiscard]] std::string getDefaultBuildDirectory(const BuildRequest& request);
+
+    /** @brief How many jobs a build Studio starts may run, unless CMAKE_BUILD_PARALLEL_LEVEL says otherwise. */
+    inline constexpr int kStudioDefaultBuildJobs = 3;
 
     /**
      * @brief Returns the configure and build commands, in the order they must run.
@@ -106,6 +119,9 @@ namespace CNA::Studio
      * somewhere different and a user may well have several.
      */
     [[nodiscard]] std::string findCMake();
+
+    /** @brief Returns the full path of @p name on the PATH, or empty. */
+    [[nodiscard]] std::string findProgram(const std::string& name);
 
     /** @brief Fills in a request from @p project, leaving the caller's explicit choices alone. */
     [[nodiscard]] BuildRequest makeBuildRequest(const Project& project,

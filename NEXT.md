@@ -1,5 +1,7 @@
 # NEXT — continuity notes (historical)
 
+> This describes Studio 1.0. The work since 2026-12-22 is in [`docs/STATUS.md`](docs/STATUS.md).
+
 > **SUPERSEDED. Do not work from this file.**
 >
 > These were the continuity notes of an early session, written against the retired `ED-*` task ids

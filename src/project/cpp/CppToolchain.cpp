@@ -30,7 +30,9 @@ namespace CNA::Studio
 #endif
     }
 
-    std::string findCMake()
+    std::string findCMake() { return findProgram(kCMakeName); }
+
+    std::string findProgram(const std::string& name)
     {
         const char* path = std::getenv("PATH");
         if (path == nullptr) { return {}; }
@@ -47,7 +49,7 @@ namespace CNA::Studio
             if (!directory.empty())
             {
                 std::error_code errorCode;
-                const std::filesystem::path candidate = std::filesystem::path{directory} / kCMakeName;
+                const std::filesystem::path candidate = std::filesystem::path{directory} / name;
                 if (std::filesystem::is_regular_file(candidate, errorCode))
                 {
                     return candidate.generic_string();
@@ -145,6 +147,11 @@ namespace CNA::Studio
         {
             return "'" + cmake + "' is not an executable file";
         }
+        if (request.gameplay && request.gameplaySdk.empty())
+        {
+            return "the CnaGameplay SDK was not found. It belongs beside Studio, in 'sdk'; or name it in "
+                   "CNA_GAMEPLAY_SDK";
+        }
 
         return {};
     }
@@ -171,11 +178,24 @@ namespace CNA::Studio
         // separates renderer from platform and does not define the old name at all, so every game
         // Studio configured silently took CNA's default renderer rather than the one the user
         // chose -- and the build *succeeded*, which is exactly what made it survive this long.
-        if (!request.graphicsBackend.empty())
+        if (request.gameplay)
+        {
+            configure.arguments.push_back("-DCMAKE_PREFIX_PATH=" + request.gameplaySdk);
+            configure.arguments.push_back("-DCMAKE_EXPORT_COMPILE_COMMANDS=ON");
+            // A generator cannot be changed once a directory has one.
+            std::error_code code;
+            if (!std::filesystem::exists(std::filesystem::path{buildDirectory} / "CMakeCache.txt", code)
+                && !findProgram("ninja").empty())
+            {
+                configure.arguments.push_back("-GNinja");
+            }
+            if (!findProgram("ccache").empty()) { configure.arguments.push_back("-DCMAKE_CXX_COMPILER_LAUNCHER=ccache"); }
+        }
+        if (!request.gameplay && !request.graphicsBackend.empty())
         {
             configure.arguments.push_back("-DCNA_GRAPHICS_RENDERER=" + request.graphicsBackend);
         }
-        if (!request.platform.empty())
+        if (!request.gameplay && !request.platform.empty())
         {
             configure.arguments.push_back("-DCNA_PLATFORM=" + request.platform);
         }
@@ -183,7 +203,7 @@ namespace CNA::Studio
         // Whatever else the target profile decides. Studio still passes nothing it was not told to:
         // a game's build is the game's business, and guessing at somebody's CMakeLists is how a
         // tool becomes something people work around.
-        for (const std::string& definition : request.extraDefinitions)
+        for (const std::string& definition : request.gameplay ? std::vector<std::string>{} : request.extraDefinitions)
         {
             configure.arguments.push_back(definition);
         }
@@ -195,7 +215,14 @@ namespace CNA::Studio
         // --config as well as CMAKE_BUILD_TYPE: single-config generators read the first and
         // multi-config ones (Visual Studio, Xcode) read the second, and a build that worked on one
         // developer's machine and produced a Debug binary on another's is the bug this avoids.
-        build.arguments = {"--build", buildDirectory, "--config", configuration, "--parallel"};
+        build.arguments = {"--build", buildDirectory, "--config", configuration};
+        // A bare --parallel takes every core, and Studio has to stay usable while it builds. CMake
+        // reads CMAKE_BUILD_PARALLEL_LEVEL itself, for whoever wants another number.
+        if (std::getenv("CMAKE_BUILD_PARALLEL_LEVEL") == nullptr)
+        {
+            build.arguments.push_back("--parallel");
+            build.arguments.push_back(std::to_string(kStudioDefaultBuildJobs));
+        }
 
         if (kind == StudioBuildKind::Incremental)
         {

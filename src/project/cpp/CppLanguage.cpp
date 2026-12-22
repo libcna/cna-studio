@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "CNA/Studio/Project/Cpp/CppGameplayProject.hpp"
 #include "CNA/Studio/Project/Cpp/CppProjectExport.hpp"
 #include "CNA/Studio/Project/Cpp/CppToolchain.hpp"
 #include "CNA/Studio/Project/Project.hpp"
@@ -80,6 +81,7 @@ namespace CNA::Studio
                 }
 
                 report.available = true;
+                report.gameplaySdk = findGameplaySdk();
                 return report;
             }
 
@@ -109,13 +111,15 @@ namespace CNA::Studio
             [[nodiscard]] std::vector<StudioProjectFile> projectFiles(
                 const StudioProjectScaffold& scaffold) const override
             {
-                return studioCppProjectFiles(scaffold);
+                return scaffold.kind == ProjectKind::CnaGameplay ? studioGameplayProjectFiles(scaffold)
+                                                                 : studioCppProjectFiles(scaffold);
             }
 
             [[nodiscard]] StudioExportResult exportStandalone(
                 const Project& project, const StudioExportRequest& request) const override
             {
-                return exportStandaloneProject(project, request);
+                return project.getKind() == ProjectKind::CnaGameplay ? exportGameplayProject(project, request)
+                                                                     : exportStandaloneProject(project, request);
             }
 
             [[nodiscard]] std::vector<std::string> standaloneBuildInstructions(
@@ -126,6 +130,23 @@ namespace CNA::Studio
                         "cmake --build " + path + "/build"};
             }
 
+
+            [[nodiscard]] StudioNewBehaviourResult createBehaviour(const Project& project,
+                                                                   const StudioNewBehaviour& request) const override
+            {
+                if (project.getKind() != ProjectKind::CnaGameplay)
+                {
+                    return {{}, {}, "Only a project on the gameplay runtime has behaviours."};
+                }
+                return createCppBehaviour(project, request);
+            }
+
+            [[nodiscard]] StudioBuiltGame builtGame(const Project& project) const override
+            {
+                if (project.getKind() != ProjectKind::CnaGameplay) { return {}; }
+                return readBuiltGame(getDefaultBuildDirectory(makeBuildRequestFromActiveProfile(project)));
+            }
+
         private:
             /** @brief The C++ request behind a project, with the toolchain that was found. */
             [[nodiscard]] static BuildRequest requestFor(const Project& project,
@@ -133,6 +154,11 @@ namespace CNA::Studio
             {
                 BuildRequest request = makeBuildRequestFromActiveProfile(project);
                 request.cmakePath = toolchain.toolchainPath;
+                if (project.getKind() == ProjectKind::CnaGameplay)
+                {
+                    request.gameplay = true;
+                    request.gameplaySdk = toolchain.gameplaySdk;
+                }
                 return request;
             }
 

@@ -373,6 +373,7 @@ namespace CNA::Studio
         if (!scenePath.empty()) { arguments.push_back("--scene=" + scenePath); }
         if (build.backend != "default") { arguments.push_back("--graphics=" + build.backend); }
 
+        arguments.insert(arguments.end(), build.arguments.begin(), build.arguments.end());
         if (!impl_->spawn(build.executablePath, arguments, error_))
         {
             channel_.close();

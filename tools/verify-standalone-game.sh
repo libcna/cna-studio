@@ -33,7 +33,7 @@ rm -rf out; mkdir out
 
 game() { # <speed> <name> <renderer or headless>
     local speed="$1" name="$2" mode=(--headless)
-    [[ "$3" == headless ]] || mode=("--graphics=$3" "--screenshot=/out/$name.png" --size=960x540)
+    [[ "$3" == headless ]] || mode=("--graphics=$3" "--screenshot=/out/$name.png" "--size=$([[ "$3" == SOFTWARE ]] && echo 240x135 || echo 960x540)")
     rm -rf "run-$name"; cp -al dist "run-$name"  # sed replaces the one file it changes
     sed -i "s/\"speed\": 3\b/\"speed\": $speed/" "run-$name/Scenes/Main.cnascene"
     # A new root: what is not listed is not there.
@@ -71,7 +71,8 @@ for name in sys.argv[1:]:
     except ImportError:
         print("no Pillow: the pictures were not checked"); continue
     image = Image.open(f"out/{name}.png").convert("RGB")
-    sky, floor, box = image.getpixel((20, 20)), image.getpixel((480, 400)), image.getpixel((650, 270))
+    at = lambda x, y: image.getpixel((x * image.width // 960, y * image.height // 540))
+    sky, floor, box = at(20, 20), at(480, 400), at(670, 265)
     assert sky == (92, 120, 150), f"{name}: the clear colour is {sky}"
     assert max(floor) - min(floor) < 40 and max(floor) > 60, f"{name}: the floor is {floor}"
     assert box[0] > 1.5 * box[2] and box[0] > 100, f"{name}: no orange cube where it should be: {box}"

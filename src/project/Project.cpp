@@ -13,12 +13,19 @@ namespace CNA::Studio
 {
     const char* toString(ProjectKind kind)
     {
-        return kind == ProjectKind::XnaCompatible ? "XnaCompatible" : "CnaNative";
+        switch (kind)
+        {
+            case ProjectKind::XnaCompatible: return "XnaCompatible";
+            case ProjectKind::CnaGameplay: return "CnaGameplay";
+            case ProjectKind::CnaNative: break;
+        }
+        return "CnaNative";
     }
 
     ProjectKind parseProjectKind(std::string_view text)
     {
-        return text == "XnaCompatible" ? ProjectKind::XnaCompatible : ProjectKind::CnaNative;
+        if (text == "XnaCompatible") { return ProjectKind::XnaCompatible; }
+        return text == "CnaGameplay" ? ProjectKind::CnaGameplay : ProjectKind::CnaNative;
     }
 
 

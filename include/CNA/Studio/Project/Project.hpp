@@ -38,7 +38,15 @@ namespace CNA::Studio
          * configuration and Play; it offers no scene editing, because there is no scene to edit.
          * A pure XNA port must never be forced through the entity model to use the tooling.
          */
-        XnaCompatible
+        XnaCompatible,
+
+        /**
+         * @brief A game on the gameplay runtime: behaviours in C++, scenes the runtime loads.
+         *
+         * Written as "CnaGameplay". A Studio that does not know the word reads the project as
+         * CnaNative, which has scenes too.
+         */
+        CnaGameplay
     };
 
     /** @brief Returns the stable textual name of @p kind as written into `.cnaproject`. */

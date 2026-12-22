@@ -188,6 +188,19 @@ namespace CNA::Studio
         /** @brief Replaces the open scene with an empty one holding a single camera entity. */
         void newScene(std::string name = "Untitled");
 
+        /**
+         * @brief Reads the component types the game's last build described and makes them editable.
+         *
+         * Components of the open scene are read anew against them, so values keep their place in the
+         * file and gain their types. Types that are gone are unknown again; their data stays. When
+         * there is no description, or it cannot be read, what was known stays known.
+         */
+        void refreshGameComponents();
+        /** @brief Makes a component that is written but not built known by name, without fields. */
+        void announceGameComponent(const std::string& typeId, const std::string& displayName);
+        /** @brief The types that come from the game, not from Studio or a plugin. */
+        [[nodiscard]] const std::vector<std::string>& getGameComponents() const { return gameComponents_; }
+
         /** @brief Notified of each command as it is executed. */
         using CommandObserver = std::function<void(const StudioCommand&)>;
 
@@ -290,6 +303,7 @@ namespace CNA::Studio
         std::vector<Uuid> selection_;
         Uuid selectedAsset_;
         std::string scenePath_;
+        std::vector<std::string> gameComponents_;
         LogSink logSink_;
         CommandObserver commandObserver_;
     };

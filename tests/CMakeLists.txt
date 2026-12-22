@@ -7,6 +7,8 @@
 add_executable(cna-studio-tests
     TestMain.cpp
     CoreTests.cpp
+    GameplayProjectTests.cpp
+    CodeEditingTests.cpp
     NumberTextTests.cpp
     SceneTests.cpp
     CommandTests.cpp
@@ -147,6 +149,7 @@ target_compile_definitions(cna-studio-tests PRIVATE
 
 target_include_directories(cna-studio-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(cna-studio-tests PRIVATE
+    cna-studio-code
     cna-studio-ui-core
     cna-studio-shell-panels
     cna-studio-context
@@ -595,6 +598,7 @@ add_test(NAME CnaStudioHostCapabilityContract COMMAND cna-studio --host-capabili
 # this one rather than adding to it -- which is how a check quietly stops checking what it says.
 set_tests_properties(CnaStudioHostCapabilityContract PROPERTIES
     PASS_REGULAR_EXPRESSION "ThreeDimensionalPipeline.*ShaderEffectSourceExecution"
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen"
     TIMEOUT 60)
 
 add_test(NAME CnaStudioRejectsUnknownUiRenderer
@@ -1107,6 +1111,32 @@ if(CNA_STUDIO_WITH_CNA)
             --screenshot=${CMAKE_CURRENT_BINARY_DIR}/never-written.png
             --headless)
     set_tests_properties(CnaStudioScreenshotNeedsFrameLimit PROPERTIES TIMEOUT 60)
+endif()
+
+# The runtime's side of the product, from outside Studio. The SDK is installed first, from what is
+# already built, and both tests compile a small game with it.
+if(CNA_STUDIO_WITH_CNA AND UNIX)
+    add_test(NAME CnaGameSdkInstalls
+        COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target cna-game-sdk --parallel 3)
+    set_tests_properties(CnaGameSdkInstalls PROPERTIES
+        FIXTURES_SETUP cna-game-sdk RESOURCE_LOCK cna-studio-heavy-build TIMEOUT 1800)
+
+    add_executable(cna-studio-game-e2e GameWorkflowE2E.cpp)
+    target_link_libraries(cna-studio-game-e2e PRIVATE cna-studio-context cna-studio-settings)
+    add_test(NAME CnaStudioGameWorkflow
+        COMMAND cna-studio-game-e2e "--work-dir=${CMAKE_SOURCE_DIR}/build-consumer/studio-game-workflow")
+    set_tests_properties(CnaStudioGameWorkflow PROPERTIES
+        FIXTURES_REQUIRED cna-game-sdk RESOURCE_LOCK cna-studio-heavy-build TIMEOUT 900
+        ENVIRONMENT "CNA_GAMEPLAY_SDK=${CNA_STUDIO_SDK_DIR}")
+
+    find_program(CNA_STUDIO_BWRAP bwrap)
+    find_program(CNA_STUDIO_XVFB_RUN xvfb-run)
+    if(CNA_STUDIO_BWRAP AND CNA_STUDIO_XVFB_RUN)
+        add_test(NAME CnaGameRunsWithoutStudio
+            COMMAND "${CMAKE_SOURCE_DIR}/tools/verify-standalone-game.sh" "${CNA_STUDIO_SDK_DIR}")
+        set_tests_properties(CnaGameRunsWithoutStudio PROPERTIES
+            FIXTURES_REQUIRED cna-game-sdk RESOURCE_LOCK cna-studio-heavy-build TIMEOUT 600)
+    endif()
 endif()
 
 # Comparing backends means decoding the captures, and decoding needs a graphics device. A run that

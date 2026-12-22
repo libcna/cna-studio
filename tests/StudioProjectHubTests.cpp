@@ -78,12 +78,12 @@ CNA_STUDIO_TEST(TheShippedTemplatesAreDataAndEveryOneOfThemReads)
 {
     const StudioTemplateCatalogue catalogue = shippedTemplates();
 
-    // The four `STUDIO-08006`–`STUDIO-08009` name. A count rather than "at least one", because the
+    // The two on the gameplay runtime and the four `STUDIO-08006`–`STUDIO-08009` name. A count rather than "at least one", because the
     // failure this catches is a template directory that stopped being found, and a catalogue with
     // three in it passes every other check in this file.
-    CNA_STUDIO_EXPECT_EQ(catalogue.all().size(), std::size_t{4});
+    CNA_STUDIO_EXPECT_EQ(catalogue.all().size(), std::size_t{6});
 
-    for (const char* id : {"empty-3d", "empty-2d", "basic-sample", "xna-compatible"})
+    for (const char* id : {"game-3d", "game-2d", "empty-3d", "empty-2d", "basic-sample", "xna-compatible"})
     {
         const StudioProjectTemplate* value = catalogue.find(id);
         if (value == nullptr)
@@ -887,12 +887,12 @@ CNA_STUDIO_TEST(TheTemplateSearchPathsCoverAnInstalledStudioAndADevelopmentBuild
     CNA_STUDIO_EXPECT(std::filesystem::path{paths.back()}.lexically_normal()
                       == (sourceRoot() / "templates").lexically_normal());
 
-    // And this build's own paths find the four templates that ship with it, which is the property
+    // And this build's own paths find the six templates that ship with it, which is the property
     // `--list-templates` and STUDIO-08011 both rest on.
     StudioTemplateCatalogue catalogue;
     for (const std::string& path : studioTemplateSearchPaths(std::string_view{}))
     {
         (void)catalogue.addSearchPath(path);
     }
-    CNA_STUDIO_EXPECT_EQ(catalogue.all().size(), std::size_t{4});
+    CNA_STUDIO_EXPECT_EQ(catalogue.all().size(), std::size_t{6});
 }

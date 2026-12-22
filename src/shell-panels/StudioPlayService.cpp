@@ -77,6 +77,16 @@ namespace CNA::Studio
 
     const PlayerBuild* StudioPlayService::chooseBuild() const
     {
+        // A project with code of its own is played by its own executable: no other one has its
+        // behaviours. Without a build there is nothing to play.
+        if (context_.getProject().getKind() == ProjectKind::CnaGameplay)
+        {
+            const StudioLanguageAdapter* language = context_.getLanguage();
+            game_ = {context_.getProject().getDefaultGraphicsBackend(),
+                     language != nullptr ? language->builtGame(context_.getProject()).executable : std::string{}};
+            return game_.executablePath.empty() ? nullptr : &game_;
+        }
+
         if (builds_.empty()) { return nullptr; }
 
         // What the user said, if they said anything. An override outranks the project because it
@@ -104,6 +114,11 @@ namespace CNA::Studio
     void StudioPlayService::start()
     {
         const PlayerBuild* build = chooseBuild();
+        if (build == nullptr && context_.getProject().getKind() == ProjectKind::CnaGameplay)
+        {
+            log_.append(LogSeverity::Error, "The game has not been built yet. Build it, then play.");
+            return;
+        }
         if (build == nullptr)
         {
             log_.append(LogSeverity::Error,

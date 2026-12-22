@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: MS-PL
+//
+// The first playable milestone, through the services both editors use: create a project, build its
+// world, write a behaviour, get it wrong, put it right, tune it, play it, lose it to a crash, and run
+// the same game without Studio. Needs the CnaGameplay SDK; every wait has an end.
+//
+//   cna-studio-game-e2e --work-dir=<directory>
+
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <sstream>
+#include <thread>
+
+#include "CNA/Studio/Core/Json.hpp"
+#include "CNA/Studio/GameWorkflow.hpp"
+#include "CNA/Studio/Project/Cpp/CppGameplayProject.hpp"
+#include "CNA/Studio/Project/ProjectCreation.hpp"
+#include "CNA/Studio/Project/ProjectTemplate.hpp"
+#include "CNA/Studio/Scene/BuiltinComponents.hpp"
+#include "CNA/Studio/Scene/EntityArchetypes.hpp"
+#include "CNA/Studio/Scene/SceneCommands.hpp"
+#include "CNA/Studio/StudioContext.hpp"
+
+using namespace CNA::Studio;
+namespace fs = std::filesystem;
+
+namespace
+{
+    std::string g_log;
+
+    [[noreturn]] void fail(const std::string& what)
+    {
+        std::cerr << "FAILED: " << what << "\n--- log ---\n" << g_log;
+        std::exit(1);
+    }
+    void expect(bool condition, const std::string& what)
+    {
+        if (!condition) { fail(what); }
+        std::cout << "ok: " << what << std::endl;
+    }
+
+    std::string read(const fs::path& path)
+    {
+        std::ifstream stream{path, std::ios::binary};
+        std::ostringstream text;
+        text << stream.rdbuf();
+        return text.str();
+    }
+    void write(const fs::path& path, const std::string& text) { std::ofstream{path, std::ios::binary} << text; }
+    std::string replaced(std::string text, const std::string& from, const std::string& to)
+    {
+        const std::size_t at = text.find(from);
+        if (at == std::string::npos) { fail("the generated behaviour no longer contains '" + from + "'"); }
+        return text.replace(at, from.size(), to);
+    }
+
+    template <typename Condition>
+    bool waitFor(GameWorkflow& game, int seconds, Condition condition)
+    {
+        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds{seconds};
+        while (std::chrono::steady_clock::now() < end)
+        {
+            game.poll();
+            if (condition()) { return true; }
+            std::this_thread::sleep_for(std::chrono::milliseconds{10});
+        }
+        return false;
+    }
+
+    Uuid create(StudioContext& studio, const char* archetype, const char* name, StudioVector3 position, StudioVector3 scale)
+    {
+        const StudioEntityArchetype* kind = studioFindEntityArchetype(archetype);
+        if (kind == nullptr) { fail(std::string{"no archetype "} + archetype); }
+        StudioEntity entity = studioMakeArchetypeEntity(*kind, studio.getComponentRegistry());
+        const Uuid id = entity.getId();
+        studio.execute(std::make_unique<CreateEntityCommand>(studio.getScene(), std::move(entity)));
+        studio.execute(std::make_unique<RenameEntityCommand>(studio.getScene(), id, name));
+        const char* transform = BuiltinComponentIds::kTransform;
+        studio.execute(std::make_unique<SetPropertyCommand>(studio.getScene(), id, transform, "position", PropertyValue{position}));
+        studio.execute(std::make_unique<SetPropertyCommand>(studio.getScene(), id, transform, "scale", PropertyValue{scale}));
+        return id;
+    }
+
+    /** @brief Runs the built game the way a player would, without Studio, and returns the cube's x. */
+    double playAlone(const std::string& executable, const fs::path& work, const std::string& name)
+    {
+        write(work / "keys.txt", "10 +D\n70 -D\n");
+        const fs::path world = work / (name + ".json");
+        fs::remove(world);
+        const std::string command = "\"" + executable + "\" --headless --lockstep --frames=90 \"--input-script="
+                                  + (work / "keys.txt").string() + "\" \"--dump-world=" + world.string() + "\" > \""
+                                  + (work / (name + ".log")).string() + "\" 2>&1";
+        if (std::system(command.c_str()) != 0) { fail("the game failed on its own:\n" + read(work / (name + ".log"))); }
+        const JsonParseResult parsed = Json::parse(read(world));
+        for (const JsonValue& entity : parsed.value["entities"].getElements())
+        {
+            if (entity["name"].asString() == "Cube") { return entity["position"].getElements().at(0).asNumber(); }
+        }
+        fail("the game has no cube");
+    }
+}
+
+int main(int argc, char** argv)
+{
+    fs::path work;
+    for (int i = 1; i < argc; ++i)
+    {
+        const std::string argument = argv[i];
+        if (argument.rfind("--work-dir=", 0) == 0) { work = argument.substr(11); }
+    }
+    if (work.empty()) { std::cerr << "--work-dir=<directory> is required\n"; return 2; }
+    if (findGameplaySdk().empty()) { fail("no CnaGameplay SDK; build the cna-game-sdk target first"); }
+    work = fs::absolute(work);
+    fs::remove_all(work);
+    fs::create_directories(work);
+
+    // --- A project ---------------------------------------------------------------------------------
+    StudioTemplateCatalogue templates;
+    for (const std::string& path : studioTemplateSearchPaths(argv[0])) { (void)templates.addSearchPath(path); }
+    const std::string root = (work / "Walking Cube").string();  // A space, because users have them.
+    const StudioNewProjectResult made =
+        createStudioProject({"Walking Cube", root, "game-3d", ""}, templates, studioBuiltInLanguages());
+    for (const auto& problem : made.problems) { g_log += problem.message + "\n"; }
+    expect(made.succeeded(), "a project is created from the 3D Game template");
+
+    StudioContext studio;
+    studio.setLogSink([](LogSeverity, const std::string& line) { g_log += line + "\n"; });
+    expect(studio.openProject(made.projectFilePath) && studio.getScene().getCoordinates() == SceneCoordinates::YUp,
+           "it opens with a +Y up scene");
+
+    // --- Its world ---------------------------------------------------------------------------------
+    create(studio, "mesh.plane", "Floor", {0, 0, 0}, {12, 1, 12});
+    const Uuid cube = create(studio, "mesh.box", "Cube", {0, 0.5f, 0}, {1, 1, 1});
+
+    // --- Its code, first wrong, then right ---------------------------------------------------------
+    GameWorkflow game{studio};
+    const StudioNewBehaviourResult behaviour = game.createBehaviour("Mover", cube);
+    expect(behaviour.succeeded() && studio.getScene().findEntity(cube)->findComponent(behaviour.componentId) != nullptr,
+           "a new behaviour is written and sits on the cube");
+    expect(!game.createBehaviour("Mover").succeeded(), "a second one of that name is refused, so no code is overwritten");
+
+    const fs::path source = fs::path{root} / "Source/Mover.cpp";
+    const std::string good = read(source);
+    write(source, replaced(good, "transform().translate", "transform().tranzlate"));
+    expect(game.play(), "Play saves and starts a build");
+    expect(waitFor(game, 180, [&] { return game.state() != GameWorkflow::State::Building; }), "the build ends");
+    expect(game.lastBuildSucceeded() == false && game.state() == GameWorkflow::State::Idle, "code that does not compile does not play");
+    bool located = false;
+    for (const BuildDiagnostic& entry : game.diagnostics().entries)
+    {
+        located = located || (entry.severity == BuildDiagnosticSeverity::Error && entry.line > 0
+                              && fs::path{entry.file}.filename() == "Mover.cpp");
+    }
+    expect(located, "the error names the file and the line");
+    expect(studio.saveScene() && studio.getScene().getEntityCount() == 4, "the editor goes on: the scene saves");
+
+    write(source, good);
+    expect(game.build() && waitFor(game, 180, [&] { return game.state() != GameWorkflow::State::Building; })
+               && game.lastBuildSucceeded() == true, "the corrected code builds");
+
+    // --- Its fields --------------------------------------------------------------------------------
+    const ComponentDescriptor* descriptor = studio.getComponentRegistry().find(behaviour.componentId);
+    const PropertyDescriptor* speed = descriptor != nullptr ? descriptor->findProperty("speed") : nullptr;
+    expect(speed != nullptr && speed->type == PropertyType::Float && speed->maximum == 20.0 && speed->defaultValue.get<float>() == 3.0f,
+           "the Inspector knows the speed field, its range and its default");
+
+    const auto speedNow = [&] {
+        return studio.getScene().findEntity(cube)->findComponent(behaviour.componentId)->getPropertyOrDefault(
+            "speed", studio.getComponentRegistry().find(behaviour.componentId)).get<float>();
+    };
+    studio.execute(std::make_unique<SetPropertyCommand>(studio.getScene(), cube, behaviour.componentId, "speed", PropertyValue{6.0f}));
+    studio.getHistory().undo();
+    expect(speedNow() == 3.0f, "undo brings the default speed back");
+    studio.getHistory().redo();
+    expect(speedNow() == 6.0f && studio.saveScene(), "redo sets it again, and it saves");
+    {
+        StudioContext again;
+        expect(again.openProject(made.projectFilePath), "a new Studio opens the project");
+        const StudioComponent* component = again.getScene().findEntity(cube)->findComponent(behaviour.componentId);
+        expect(again.getComponentRegistry().contains(behaviour.componentId) && component->getProperty("speed").get<float>() == 6.0f,
+               "it knows the component without building, and the saved speed");
+    }
+
+    // --- The game, alone ---------------------------------------------------------------------------
+    const std::string executable = studio.getLanguage()->builtGame(studio.getProject()).executable;
+    const auto builtAt = fs::last_write_time(executable);
+    expect(std::fabs(playAlone(executable, work, "speed-6") - 6.0) < 0.01, "60 steps at speed 6 move the cube by 6");
+    studio.execute(std::make_unique<SetPropertyCommand>(studio.getScene(), cube, behaviour.componentId, "speed", PropertyValue{2.0f}));
+    expect(studio.saveScene() && std::fabs(playAlone(executable, work, "speed-2") - 2.0) < 0.01 && fs::last_write_time(executable) == builtAt,
+           "another speed needs no build");
+
+    // --- The game, played from Studio --------------------------------------------------------------
+    const std::string sceneBefore = read(studio.getScenePath());
+    game.setGameArguments({"--headless"});
+    expect(game.play() && waitFor(game, 120, [&] { return game.state() == GameWorkflow::State::Playing; }), "Play builds and starts the game");
+    expect(waitFor(game, 20, [&] { return !game.player().getReportedBackend().empty(); }), "the game reports for duty");
+    expect(game.setPaused(true) && game.stepFrame() && game.setPaused(false), "it pauses, steps and resumes");
+    expect(game.mirrorEdit(cube, behaviour.componentId, "speed", PropertyValue{9.0f}), "a property edit reaches the running game");
+    expect(waitFor(game, 20, [&] { return !game.frameStats().getMembers().empty(); }), "it sends frame statistics");
+    game.stop();
+    expect(game.state() == GameWorkflow::State::Idle && !game.player().isRunning(), "Stop ends it");
+    expect(read(studio.getScenePath()) == sceneBefore && speedNow() == 2.0f, "and discards what happened in the game");
+
+    // --- A game that crashes -----------------------------------------------------------------------
+    write(source, replaced(good, "    const Vector3 direction", "    std::abort();\n    const Vector3 direction"));
+    write(source, "#include <cstdlib>\n" + read(source));
+    expect(game.play() && waitFor(game, 180, [&] { return game.state() == GameWorkflow::State::Playing; }), "a game with a fatal bug starts");
+    const bool ended = waitFor(game, 20, [&] { return game.state() == GameWorkflow::State::Idle; });
+    expect(ended && game.lastFailure().find("SIGABRT") != std::string::npos, "its end is noticed and named: " + game.lastFailure());
+    expect(studio.saveScene(), "Studio is still there");
+
+    // --- A behaviour that is gone ------------------------------------------------------------------
+    fs::remove(source);
+    fs::remove(fs::path{root} / "Source/Mover.hpp");
+    expect(game.build() && waitFor(game, 180, [&] { return game.state() != GameWorkflow::State::Building; })
+               && game.lastBuildSucceeded() == true, "the game builds without its behaviour");
+    expect(!studio.getComponentRegistry().contains(behaviour.componentId) && studio.saveScene()
+               && read(studio.getScenePath()) == sceneBefore, "the component is unknown now, and its data stays in the scene");
+
+    std::cout << "the whole workflow works\n";
+    return 0;
+}

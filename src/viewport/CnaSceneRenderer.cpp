@@ -68,6 +68,7 @@ namespace CNA::Studio
                 case StudioIconKind::Light: return kIconLight;
                 case StudioIconKind::AudioSource: return kIconAudio;
                 case StudioIconKind::Model: return kIconModel;
+                case StudioIconKind::Empty:
                 case StudioIconKind::None: break;
             }
             return kIconFrame;
@@ -347,6 +348,7 @@ namespace CNA::Studio
                     drawOutline(Xna::Rectangle{cx - 3, cy - 7, 10, 10}, color, 1);
                     break;
 
+                case StudioIconKind::Empty:
                 case StudioIconKind::None:
                     break;
             }

@@ -170,6 +170,37 @@ namespace CNA::Studio
 
         /** @brief One line naming what is missing and what to do. Empty when @ref available. */
         std::string problem;
+
+        /** @brief Where the gameplay runtime's SDK is. Empty when none was found; only its projects need it. */
+        std::string gameplaySdk;
+    };
+
+    /** @brief A behaviour to write. */
+    struct StudioNewBehaviour
+    {
+        /** @brief Its class name. */
+        std::string name;
+    };
+
+    /** @brief What was written, or why nothing was. */
+    struct StudioNewBehaviourResult
+    {
+        /** @brief Project-relative. */
+        std::vector<std::string> writtenFiles;
+        /** @brief The type id scenes store. */
+        std::string componentId;
+        std::string problem;
+        [[nodiscard]] bool succeeded() const { return problem.empty(); }
+    };
+
+    /** @brief What a gameplay project's last build left behind. A member is empty when it is not there. */
+    struct StudioBuiltGame
+    {
+        std::string executable;
+        /** @brief The file that describes the game's component types. */
+        std::string componentMetadata;
+        /** @brief Where a language server finds out how the files are compiled. */
+        std::string compileCommandsDirectory;
     };
 
     /**
@@ -273,6 +304,17 @@ namespace CNA::Studio
          */
         [[nodiscard]] virtual std::vector<std::string> standaloneBuildInstructions(
             std::string_view directory) const = 0;
+
+        /**
+         * @brief Writes a new behaviour into a gameplay project. Never overwrites a file.
+         *
+         * A language without one refuses, which is the default.
+         */
+        [[nodiscard]] virtual StudioNewBehaviourResult createBehaviour(const Project& project,
+                                                                       const StudioNewBehaviour& request) const;
+
+        /** @brief What the project's last build left behind. */
+        [[nodiscard]] virtual StudioBuiltGame builtGame(const Project& project) const;
     };
 
     /**

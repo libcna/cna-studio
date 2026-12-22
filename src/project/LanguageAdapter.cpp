@@ -12,6 +12,13 @@
 
 namespace CNA::Studio
 {
+    StudioNewBehaviourResult StudioLanguageAdapter::createBehaviour(const Project&, const StudioNewBehaviour&) const
+    {
+        return {{}, {}, descriptor().displayName + " has no behaviours."};
+    }
+
+    StudioBuiltGame StudioLanguageAdapter::builtGame(const Project&) const { return {}; }
+
     void StudioLanguageRegistry::add(std::shared_ptr<const StudioLanguageAdapter> adapter)
     {
         if (!adapter) { return; }

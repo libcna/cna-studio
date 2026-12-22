@@ -1,16 +1,8 @@
 {
   "formatVersion": 2,
-  "coordinates": "yUp",
-  "name": "Main",
   "sceneId": "6d0f0c1e-52d0-4c0a-9a58-8f3b7a1c2e40",
-  "environment": {
-    "ambientColor": [
-      96,
-      106,
-      120,
-      255
-    ]
-  },
+  "name": "Main",
+  "coordinates": "yUp",
   "entities": [
     {
       "id": "00000000-0000-4000-8000-000000000001",
@@ -24,8 +16,8 @@
           ],
           "rotation": [
             -0.241922,
-            -0.0,
-            -0.0,
+            0,
+            0,
             0.970296
           ],
           "scale": [
@@ -35,17 +27,18 @@
           ]
         },
         "CNA.Camera": {
-          "projection": "Perspective",
-          "fieldOfView": 45,
-          "nearPlane": 0.1,
-          "farPlane": 200,
           "clearColor": [
             92,
             120,
             150,
             255
           ],
-          "isPrimary": true
+          "farPlane": 200,
+          "fieldOfView": 45,
+          "isPrimary": true,
+          "nearPlane": 0.1,
+          "orthographicSize": 600,
+          "projection": "Perspective"
         }
       }
     },
@@ -72,14 +65,17 @@
           ]
         },
         "CNA.Light": {
-          "kind": "Directional",
           "color": [
             255,
             244,
             229,
             255
           ],
-          "intensity": 2.5
+          "innerAngle": 25,
+          "intensity": 2.5,
+          "kind": "Directional",
+          "outerAngle": 35,
+          "range": 10
         }
       }
     },
@@ -106,14 +102,18 @@
           ]
         },
         "CNA.MeshRenderer": {
-          "shape": "Plane",
+          "castShadows": false,
           "color": [
             128,
             138,
             120,
             255
           ],
-          "castShadows": false
+          "material": null,
+          "shape": "Plane",
+          "$refs": {
+            "material": "asset"
+          }
         }
       }
     },
@@ -140,18 +140,44 @@
           ]
         },
         "CNA.MeshRenderer": {
-          "shape": "Box",
+          "castShadows": true,
           "color": [
             232,
             122,
             52,
             255
-          ]
+          ],
+          "material": null,
+          "shape": "Box",
+          "$refs": {
+            "material": "asset"
+          }
         },
         "MovingCube.Mover": {
           "speed": 3
         }
       }
     }
-  ]
+  ],
+  "environment": {
+    "ambientColor": [
+      96,
+      106,
+      120,
+      255
+    ],
+    "fogEnabled": false,
+    "fogColor": [
+      120,
+      130,
+      145,
+      255
+    ],
+    "fogStart": 400,
+    "fogEnd": 1600,
+    "environmentIntensity": 1,
+    "environmentYaw": 0,
+    "showSky": true,
+    "lightFromEnvironment": true
+  }
 }

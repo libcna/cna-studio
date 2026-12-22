@@ -36,6 +36,15 @@ namespace CNA::Studio
              {{BuiltinComponentIds::kLight, "kind",
                PropertyValue{PropertyValue::EnumValue{"Spot"}}}}},
             {"sprite", "Sprite", {BuiltinComponentIds::kSpriteRenderer}, {}},
+            {"mesh.box", "Cube", {BuiltinComponentIds::kMeshRenderer}, {}},
+            {"mesh.sphere", "Sphere", {BuiltinComponentIds::kMeshRenderer},
+             {{BuiltinComponentIds::kMeshRenderer, "shape", PropertyValue{PropertyValue::EnumValue{"Sphere"}}}}},
+            {"mesh.cylinder", "Cylinder", {BuiltinComponentIds::kMeshRenderer},
+             {{BuiltinComponentIds::kMeshRenderer, "shape", PropertyValue{PropertyValue::EnumValue{"Cylinder"}}}}},
+            // A floor lies under everything and has nothing to cast a shadow on.
+            {"mesh.plane", "Floor", {BuiltinComponentIds::kMeshRenderer},
+             {{BuiltinComponentIds::kMeshRenderer, "shape", PropertyValue{PropertyValue::EnumValue{"Plane"}}},
+              {BuiltinComponentIds::kMeshRenderer, "castShadows", PropertyValue{false}}}},
             {"model", "Model", {BuiltinComponentIds::kModelRenderer}, {}},
             {"audio", "Audio Source", {BuiltinComponentIds::kAudioSource}, {}},
         };

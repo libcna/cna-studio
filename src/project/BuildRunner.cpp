@@ -135,7 +135,8 @@ namespace CNA::Studio
 #if defined(_WIN32)
             if (spawned) { TerminateProcess(process.hProcess, 1); }
 #else
-            if (pid > 0) { ::kill(pid, SIGTERM); }
+            // The group: what was started has started compilers, and they are what takes the time.
+            if (pid > 0 && ::kill(-pid, SIGTERM) != 0) { ::kill(pid, SIGTERM); }
 #endif
         }
 
@@ -189,8 +190,10 @@ namespace CNA::Studio
                 error = "fork failed";
                 return false;
             }
+            if (child > 0) { ::setpgid(child, child); }  // Both sides, so that neither has to wait.
             if (child == 0)
             {
+                ::setpgid(0, 0);
                 // Both streams to the log, appended: a build's errors and its progress interleave
                 // in the order they happened, which is the order anyone reading them wants.
                 //

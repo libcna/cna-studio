@@ -52,7 +52,7 @@ namespace CNA::Gameplay
 
         constexpr const char* kUsage =
             "options:\n"
-            "  --project=PATH              the .cnaproject to run; by default the one beside the executable\n"
+            "  --project=PATH              the .cnaproject to run; by default the one the executable belongs to\n"
             "  --scene=PATH                a scene of the project instead of its startup scene\n"
             "  --graphics=NAME             the renderer to use, for example OPENGLES3 or SOFTWARE\n"
             "  --size=WxH                  the window's size\n"
@@ -124,13 +124,22 @@ namespace CNA::Gameplay
             return options;
         }
 
-        /** @brief The project a shipped game finds: beside the executable, or in `Data` there. */
+        /**
+         * @brief The project the game belongs to: beside the executable or in `Data` there, which is
+         * how it ships; else the one whose build directory the executable is in.
+         */
         std::string projectBeside(const char* self)
         {
             std::error_code ignored;
             std::filesystem::path executable = std::filesystem::read_symlink("/proc/self/exe", ignored);
             if (ignored || executable.empty()) { executable = std::filesystem::absolute(self, ignored); }
-            for (const std::filesystem::path& directory : {executable.parent_path(), executable.parent_path() / "Data"})
+            const std::filesystem::path home = executable.parent_path();
+            std::vector<std::filesystem::path> places{home, home / "Data"};
+            for (std::filesystem::path above = home.parent_path(); above.has_relative_path(); above = above.parent_path())
+            {
+                if (std::filesystem::exists(home / "cna-game.json", ignored)) { places.push_back(above); }
+            }
+            for (const std::filesystem::path& directory : places)
             {
                 std::vector<std::string> found;
                 for (const auto& entry : std::filesystem::directory_iterator{directory, ignored})
@@ -231,6 +240,32 @@ namespace CNA::Gameplay
                 if (options.port != 0 && !channel_.connect(static_cast<std::uint16_t>(options.port))) { return channel_.getError(); }
                 return {};
             }
+
+            /** @brief Tells Studio once a second how the game runs. @p drawn is null without a window. */
+            void reportStats(const SceneRenderStats* drawn)
+            {
+                const auto now = std::chrono::steady_clock::now();
+                ++framesSince;
+                const double seconds = std::chrono::duration<double>(now - statsSince).count();
+                if (seconds < 1.0) { return; }
+                StudioMessage message;
+                message.type = StudioMessageType::ReportFrameStats;
+                message.payload = Studio::JsonValue::makeObject();
+                message.payload.set("framesPerSecond", Studio::JsonValue{static_cast<double>(framesSince) / seconds});
+                message.payload.set("frame", Studio::JsonValue{static_cast<std::int64_t>(frames)});
+                message.payload.set("entities", Studio::JsonValue{static_cast<std::int64_t>(session.world()->entityCount())});
+                if (drawn != nullptr)
+                {
+                    message.payload.set("drawCalls", Studio::JsonValue{static_cast<std::int64_t>(drawn->drawCalls)});
+                    message.payload.set("triangles", Studio::JsonValue{static_cast<std::int64_t>(drawn->triangles)});
+                }
+                send(message);
+                framesSince = 0;
+                statsSince = now;
+            }
+
+            int framesSince = 0;
+            std::chrono::steady_clock::time_point statsSince = std::chrono::steady_clock::now();
 
             /** @return False when the game should end: Studio asked, or is gone. */
             bool pump(const std::string& renderer)
@@ -392,7 +427,7 @@ namespace CNA::Gameplay
                 {
                     run_.answerScreenshot(request, capture(request.path));
                 }
-                reportStats(time);
+                run_.reportStats(&stats_);
                 if (run_.isLastFrame())
                 {
                     if (!run_.options.screenshot.empty())
@@ -457,25 +492,6 @@ namespace CNA::Gameplay
                 return result.success ? std::string{} : result.error.empty() ? "the frame could not be read" : result.error;
             }
 
-            void reportStats(const xna::GameTime&)
-            {
-                const auto now = std::chrono::steady_clock::now();
-                ++framesSince_;
-                const double seconds = std::chrono::duration<double>(now - statsSince_).count();
-                if (seconds < 1.0) { return; }
-                StudioMessage message;
-                message.type = StudioMessageType::ReportFrameStats;
-                message.payload = Studio::JsonValue::makeObject();
-                message.payload.set("framesPerSecond", Studio::JsonValue{static_cast<double>(framesSince_) / seconds});
-                message.payload.set("frame", Studio::JsonValue{static_cast<std::int64_t>(run_.frames)});
-                message.payload.set("drawCalls", Studio::JsonValue{static_cast<std::int64_t>(stats_.drawCalls)});
-                message.payload.set("triangles", Studio::JsonValue{static_cast<std::int64_t>(stats_.triangles)});
-                message.payload.set("entities", Studio::JsonValue{static_cast<std::int64_t>(run_.session.world()->entityCount())});
-                run_.send(message);
-                framesSince_ = 0;
-                statsSince_ = now;
-            }
-
             GameRun& run_;
             xna::GraphicsDeviceManager graphics_;
             std::string renderer_name_;
@@ -486,8 +502,6 @@ namespace CNA::Gameplay
             SceneRenderStats stats_;
             int wheel_ = 0;
             bool wheelKnown_ = false;
-            int framesSince_ = 0;
-            std::chrono::steady_clock::time_point statsSince_ = std::chrono::steady_clock::now();
         };
 
         int runHeadless(GameRun& run)
@@ -511,6 +525,7 @@ namespace CNA::Gameplay
                 last = now;
                 run.session.frame(run.options.lockstep ? World::kDefaultFixedStep : measured, std::move(devices));
                 ++run.frames;
+                run.reportStats(nullptr);
                 if (!run.options.lockstep) { std::this_thread::sleep_for(std::chrono::milliseconds{8}); }
             }
             return run.finish();
@@ -537,7 +552,7 @@ namespace CNA::Gameplay
         if (options.project.empty()) { options.project = projectBeside(argv[0]); }
         if (options.project.empty())
         {
-            std::cerr << "no project: there is not exactly one .cnaproject beside the executable, and no --project\n";
+            std::cerr << "no project: no .cnaproject beside the executable or above its build directory, and no --project\n";
             return kExitProject;
         }
 

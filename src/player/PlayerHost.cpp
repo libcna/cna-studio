@@ -39,7 +39,7 @@ namespace CNA::Studio
 
         // The startup scene is loaded eagerly so that a player launched without an explicit
         // LoadScene still shows the game rather than an empty window.
-        if (project_.getKind() == ProjectKind::CnaNative && !project_.getStartupScene().empty())
+        if (project_.getKind() != ProjectKind::XnaCompatible && !project_.getStartupScene().empty())
         {
             const std::string path = project_.resolvePath(project_.getStartupScene());
             if (scene_.loadFromFile(path, components_).succeeded) { scenePath_ = path; }

@@ -3,6 +3,11 @@
 A lightweight visual development companion for [CNA](https://github.com/libcna/cna) — the C++
 reimplementation of the XNA 4.0 framework.
 
+> **Now becoming a game environment.** Since 2026-12-22 this repository goes beyond the 1.0 described
+> below: visual scenes with C++ behaviours, on a gameplay runtime of its own. What works today is in
+> [`docs/STATUS.md`](docs/STATUS.md), why in [`docs/ADR-003-GAME-ENVIRONMENT.md`](docs/ADR-003-GAME-ENVIRONMENT.md),
+> and how to write a game in [`docs/WRITING-GAMES.md`](docs/WRITING-GAMES.md).
+
 > **What this is.** Studio gives a CNA developer a visual way to create a project, manage assets,
 > edit and save scenes, manipulate objects with gizmos, edit material and light properties, play
 > the game, drive the project's own CMake build, read its failures, and recover from a crash — then

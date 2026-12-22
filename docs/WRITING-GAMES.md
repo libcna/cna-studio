@@ -1,0 +1,82 @@
+# Writing a game
+
+A project from the **3D Game** or **2D Game** template uses the gameplay runtime, CnaGameplay. You
+write behaviours; the runtime opens the window, runs the loop, loads scenes, and feeds input.
+
+## A behaviour
+
+Studio writes this pair of files for you. They are yours: Studio never writes to them again.
+
+```cpp
+// Source/Mover.hpp
+#pragma once
+#include "CNA/Gameplay/Component.hpp"
+#include "CNA/Gameplay/ComponentType.hpp"
+
+class Mover final : public CNA::Gameplay::Behaviour
+{
+public:
+    static void describe(CNA::Gameplay::ComponentType<Mover>& type);
+    float speed = 3.0f;
+protected:
+    void onUpdate(float elapsed) override;
+};
+```
+
+```cpp
+// Source/Mover.cpp
+#include "Mover.hpp"
+#include "CNA/Gameplay/Input.hpp"
+using namespace CNA::Gameplay;
+
+CNA_GAMEPLAY_COMPONENT(Mover, "MyGame.Mover")   // The id scenes store. Keep it when you rename the class.
+
+void Mover::describe(ComponentType<Mover>& type)
+{
+    type.field("speed", &Mover::speed).range(0.0f, 20.0f).tooltip("Units per second");
+}
+
+void Mover::onUpdate(float elapsed)
+{
+    const Vector3 direction{input().axis("MoveX"), 0.0f, -input().axis("MoveY")};
+    transform().translate(direction * (speed * elapsed));
+}
+```
+
+`describe` is the only declaration of a field. The Inspector, the scene loader and property edits in a
+running game all come from it. The default is the member's initial value.
+
+- **Changing a value** needs no build: it is in the scene.
+- **Changing code** needs a build, and Play makes one. The build ends by writing `components.json`,
+  from which Studio learns the fields. Studio never loads your code into its own process.
+- **A component whose code is gone** keeps its data in the scene and is shown as unknown. That is not
+  the same as a component with default values.
+
+`Component.hpp` specifies the order of the callbacks, and what happens when an entity is created or
+destroyed inside one. In short: a creation takes effect at once and is updated from the next phase; a
+destroyed entity stops at once and is freed at the end of the phase. An exception is reported and
+switches off that behaviour only.
+
+## Input
+
+`input().axis("MoveX")`, `MoveY`, and the actions `Jump` and `Fire` exist without any setup (WASD,
+arrows, gamepad). `Settings/Input.json` replaces them; see `Input.hpp` for the names.
+
+## CNA itself
+
+Include `CNA/Gameplay/CnaAccess.hpp` to reach the `Game`, the `GraphicsDevice` and a draw pass of
+your own. That header says when you may draw, on which thread, who frees what, and which device
+states are put back for you. An executable with its own `main` can link `CnaGameplay::Gameplay` and
+call `runGame`, or use only CNA; a project of the **XNA-style** template has no scene runtime at all.
+
+## Building without Studio
+
+```
+cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH=<CnaGameplay SDK>
+cmake --build build
+./build/MyGame
+cmake --install build --prefix dist --strip
+```
+
+`dist` runs on its own. `./MyGame --help` lists the options for automated tests: `--headless`,
+`--lockstep`, `--frames`, `--input-script`, `--dump-world`, `--screenshot`.

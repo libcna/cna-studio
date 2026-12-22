@@ -278,6 +278,8 @@ namespace CNA::Studio
         PlayerProcess player_;
         std::vector<PlayerBuild> builds_;
         std::string override_;
+        /** @brief The open project's own executable, when it is one that Studio plays. */
+        mutable PlayerBuild game_;
         StudioPlayState state_ = StudioPlayState::Stopped;
 
         /** @brief Whether the player was running when it was last polled. See poll(). */

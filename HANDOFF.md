@@ -4,6 +4,8 @@ State of the work in progress, for whoever continues it. Updated at the end of e
 
 **Last updated:** 2026-09-23
 
+> This describes Studio 1.0. The work since 2026-12-22 is in [`docs/STATUS.md`](docs/STATUS.md).
+
 ---
 
 ## Read this first: CNA Studio is in maintenance mode as of 2026-09-23

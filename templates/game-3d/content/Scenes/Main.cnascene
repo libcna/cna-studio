@@ -1,0 +1,104 @@
+{
+  "formatVersion": 2,
+  "sceneId": "0b6f3c0a-5d5e-4f43-9a52-2a4c1f6f7b11",
+  "name": "Main",
+  "coordinates": "yUp",
+  "entities": [
+    {
+      "id": "7a1f1f0e-2b1c-4a7e-8a53-0c6e5a9d1101",
+      "name": "Main Camera",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0,
+            5,
+            9
+          ],
+          "rotation": [
+            -0.241922,
+            0,
+            0,
+            0.970296
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.Camera": {
+          "clearColor": [
+            92,
+            120,
+            150,
+            255
+          ],
+          "farPlane": 200,
+          "fieldOfView": 45,
+          "isPrimary": true,
+          "nearPlane": 0.1,
+          "orthographicSize": 600,
+          "projection": "Perspective"
+        }
+      }
+    },
+    {
+      "id": "7a1f1f0e-2b1c-4a7e-8a53-0c6e5a9d1102",
+      "name": "Sun",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            4,
+            8,
+            4
+          ],
+          "rotation": [
+            -0.403058,
+            0.272532,
+            0.127084,
+            0.864361
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.Light": {
+          "color": [
+            255,
+            244,
+            229,
+            255
+          ],
+          "innerAngle": 25,
+          "intensity": 2.5,
+          "kind": "Directional",
+          "outerAngle": 35,
+          "range": 10
+        }
+      }
+    }
+  ],
+  "environment": {
+    "ambientColor": [
+      96,
+      106,
+      120,
+      255
+    ],
+    "fogEnabled": false,
+    "fogColor": [
+      120,
+      130,
+      145,
+      255
+    ],
+    "fogStart": 400,
+    "fogEnd": 1600,
+    "environmentIntensity": 1,
+    "environmentYaw": 0,
+    "showSky": true,
+    "lightFromEnvironment": true
+  }
+}

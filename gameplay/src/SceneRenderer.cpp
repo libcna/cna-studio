@@ -8,6 +8,7 @@
 #include "CNA/Studio/Assets/MaterialDocument.hpp"
 #include "CNA/Studio/Assets/ModelImport.hpp"
 
+#include "CNA/GraphicsRendererSelection.hpp"
 #include "CnaEngine/Enhanced/PbrMaterialBinder.hpp"
 #include "CnaEngine/Enhanced/ShadowReception.hpp"
 #include "CnaEngine/Graphics/ForwardRenderer.hpp"
@@ -422,7 +423,9 @@ namespace CNA::Gameplay
                 if (!shadowMap)
                 {
                     if (!device.SupportsShadowSamplingEXT()) { shadowsUnavailable = true; problem("this renderer draws no shadows"); return 0; }
-                    shadowMap = std::make_unique<eng::ShadowMap>(device, 2048);
+                    // Filled by the CPU, a large map costs more than the rest of the frame.
+                    const bool software = CNA::GraphicsRendererSelection::GetActive() == CNA::GraphicsRendererType::Software;
+                    shadowMap = std::make_unique<eng::ShadowMap>(device, software ? 512 : 2048);
                     (void)CnaEngine::Enhanced::CalibrateShadowMap(device, *shadowMap);
                 }
                 // One map around everything that casts, which suits the size of scene the editor makes.

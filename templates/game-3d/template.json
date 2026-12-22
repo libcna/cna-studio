@@ -1,0 +1,14 @@
+{
+ "description": "A world with a camera and a sun, ready for C++ behaviours. +Y is up.",
+ "id": "game-3d",
+ "kind": "CnaGameplay",
+ "languages": [
+  "cpp"
+ ],
+ "name": "3D Game",
+ "order": 1,
+ "platform": "sdl3",
+ "renderer": "opengles3",
+ "startupScene": "Scenes/Main.cnascene",
+ "view": "3d"
+}

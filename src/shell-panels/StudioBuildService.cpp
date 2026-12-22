@@ -28,6 +28,8 @@ namespace CNA::Studio
 
         // The case notifications exist for. A build takes minutes and the user goes to read
         // something else, so the result has to find them rather than waiting in a panel.
+        if (state == BuildState::Succeeded) { context_.refreshGameComponents(); }
+
         StudioNotification notification;
         notification.id = "studio.build";
         notification.severity = state == BuildState::Succeeded

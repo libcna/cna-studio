@@ -442,7 +442,7 @@ CNA_STUDIO_TEST(AMigratorRefusesAnUnusableStep)
 
 CNA_STUDIO_TEST(TheRealFormatsRunTheirChainsOnEveryLoad)
 {
-    // Empty today, and that is the intended state: the mechanism exists so that the first real
+    // One for scenes, whose version 2 says which way is up. The rest are empty, and that is the intended state: the mechanism exists so that the first real
     // migration is a small tested addition rather than an emergency.
     //
     // **Seven, not three** (`plan.md` STUDIO-31005). `.cnamaterial`, `.cnaenv` and the
@@ -451,7 +451,7 @@ CNA_STUDIO_TEST(TheRealFormatsRunTheirChainsOnEveryLoad)
     // Nothing would have shown it while every chain is empty, which is why this list is now
     // exhaustive and `EveryVersionedFormatRunsAMigrationChain` refuses a format that is missing
     // from it.
-    CNA_STUDIO_EXPECT_EQ(getSceneFormatMigrator().getMigrationCount(), std::size_t{0});
+    CNA_STUDIO_EXPECT_EQ(getSceneFormatMigrator().getMigrationCount(), std::size_t{1});
     CNA_STUDIO_EXPECT_EQ(getProjectFormatMigrator().getMigrationCount(), std::size_t{0});
     CNA_STUDIO_EXPECT_EQ(getAssetFormatMigrator().getMigrationCount(), std::size_t{0});
     CNA_STUDIO_EXPECT_EQ(getPrefabFormatMigrator().getMigrationCount(), std::size_t{0});

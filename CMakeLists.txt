@@ -160,6 +160,7 @@ add_library(cna-studio-scene STATIC
     src/scene/PrefabCommands.cpp
     src/scene/Tilemap.cpp
     src/scene/SpriteAnimation.cpp
+    src/scene/SceneCoordinates.cpp
     src/scene/SceneCommands.cpp
     src/scene/EntityArchetypes.cpp
     src/scene/AssetDrop.cpp
@@ -235,6 +236,7 @@ add_library(cna-studio-project STATIC
     src/project/cpp/CppToolchain.cpp
     src/project/cpp/CppRuntimeSources.cpp
     src/project/cpp/CppProjectExport.cpp
+    src/project/cpp/CppGameplayProject.cpp
     ${CNA_STUDIO_EMBEDDED_RUNTIME_SOURCES})
 target_link_libraries(cna-studio-project PUBLIC cna-studio-core)
 
@@ -362,6 +364,14 @@ add_library(cna-studio-plugins STATIC
     src/plugins/PluginExtensions.cpp)
 target_link_libraries(cna-studio-plugins PUBLIC cna-studio-core)
 
+# cna-studio-code -- editing C++: the text of a file, its colours, and the language server. No user
+# interface and nothing of a scene, so a hundred thousand lines can be measured without a window.
+add_library(cna-studio-code STATIC
+    src/code/TextDocument.cpp
+    src/code/CppHighlighter.cpp
+    src/code/LanguageServer.cpp)
+target_link_libraries(cna-studio-code PUBLIC cna-studio-core)
+
 # cna-studio-context -- the composition layer: one object holding the open project, the open
 # scene, the component registry, the asset database, the undo stack and the selection.
 #
@@ -371,6 +381,7 @@ target_link_libraries(cna-studio-plugins PUBLIC cna-studio-core)
 # stay acyclic and the layering stay checkable by the build system rather than by review.
 add_library(cna-studio-context STATIC
     src/context/StudioContext.cpp
+    src/context/GameWorkflow.cpp
     src/context/StudioStartupDocument.cpp
     src/context/StudioAssetReload.cpp
     src/context/ProjectCommands.cpp
@@ -380,6 +391,8 @@ target_link_libraries(cna-studio-context PUBLIC
     cna-studio-scene
     cna-studio-assets
     cna-studio-project
+    cna-studio-runtime-bridge
+    cna-gameplay-core
     cna-studio-ui)
 
 # ---------------------------------------------------------------------------------------------
@@ -610,3 +623,13 @@ message(STATUS "cna-studio ${PROJECT_VERSION}")
 message(STATUS "  CNA viewport : ${CNA_STUDIO_WITH_CNA}")
 message(STATUS "  tests        : ${CNA_STUDIO_BUILD_TESTS}")
 message(STATUS "  extra players: ${CNA_STUDIO_PLAYER_BACKENDS}")
+
+# CNA hands -fPIC to whatever links it directly. These reach it through a private dependency, and
+# CMake compiles an executable's own objects with -fPIE, which still copies symbols out of a library.
+if(CNA_STUDIO_WITH_CNA AND NOT MSVC)
+    foreach(_executable cna-studio cna-player cna-studio-tests cna-studio-core-e2e)
+        if(TARGET ${_executable})
+            target_compile_options(${_executable} PRIVATE -fPIC)
+        endif()
+    endforeach()
+endif()

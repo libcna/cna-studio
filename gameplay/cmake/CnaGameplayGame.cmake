@@ -10,6 +10,7 @@
 #
 #     cna-generated/<target>/Main.cpp         the entry point
 #     cna-generated/<target>/components.json  the game's component types, which Studio reads
+#     cna-game.json                           where the executable and that file are
 #
 # `cmake --install <build> --prefix <dir> --strip` writes a directory that runs without Studio and without
 # the SDK: the executable, the CNA runtime, the project file, its scenes, assets and settings.
@@ -73,6 +74,9 @@ int main(int argc, char** argv)
         COMMAND "${CMAKE_COMMAND}" -E rename "${_generated}/components.json.new" "${_generated}/components.json"
         COMMENT "Describing the components of ${target}"
         VERBATIM)
+
+    file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/cna-game.json" CONTENT
+"{\"target\": \"${target}\", \"executable\": \"$<TARGET_FILE:${target}>\", \"components\": \"${_generated}/components.json\"}\n")
 
     # --- What is shipped --------------------------------------------------------------------------
     install(TARGETS ${target} RUNTIME DESTINATION .)

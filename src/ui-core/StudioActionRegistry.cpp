@@ -378,6 +378,14 @@ namespace CNA::Studio
                 StudioShortcut{});
         command("studio.entity.create.sprite", "Create Sprite",
                 "Add a 2D sprite renderer with no texture yet.", C::Entity, StudioShortcut{});
+        command("studio.entity.create.mesh.box", "Create Cube",
+                "Add a cube of size 1.", C::Entity, StudioShortcut{});
+        command("studio.entity.create.mesh.sphere", "Create Sphere",
+                "Add a sphere of diameter 1.", C::Entity, StudioShortcut{});
+        command("studio.entity.create.mesh.cylinder", "Create Cylinder",
+                "Add a cylinder of height 1.", C::Entity, StudioShortcut{});
+        command("studio.entity.create.mesh.plane", "Create Floor",
+                "Add a flat square of size 1 to stand on.", C::Entity, StudioShortcut{});
         command("studio.entity.create.model", "Create Model",
                 "Add a 3D model renderer with no mesh yet.", C::Entity, StudioShortcut{});
         command("studio.entity.create.audio", "Create Audio Source",

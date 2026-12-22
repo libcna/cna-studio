@@ -1,0 +1,103 @@
+#pragma once
+
+/**
+ * @file GameWorkflow.hpp
+ * @brief Write a behaviour, build the game, play it: the cycle, without any user interface.
+ *
+ * The user's code only ever runs in the game's own process. Whatever it does -- fail to compile,
+ * crash, hang -- arrives here as a state, a diagnostic or a line in the log.
+ *
+ * Nothing blocks. The owner calls @ref poll once a frame.
+ *
+ * SPDX-License-Identifier: MS-PL
+ */
+
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "CNA/Studio/Project/BuildDiagnostics.hpp"
+#include "CNA/Studio/Project/BuildRunner.hpp"
+#include "CNA/Studio/Project/LanguageAdapter.hpp"
+#include "CNA/Studio/RuntimeBridge/PlayerProcess.hpp"
+
+namespace CNA::Studio
+{
+    class StudioContext;
+
+    class GameWorkflow
+    {
+    public:
+        enum class State
+        {
+            Idle,
+            Building,
+            Playing,
+            Paused
+        };
+
+        explicit GameWorkflow(StudioContext& context) : context_(context) {}
+        GameWorkflow(const GameWorkflow&) = delete;
+        GameWorkflow& operator=(const GameWorkflow&) = delete;
+
+        [[nodiscard]] State state() const { return state_; }
+        /** @brief Whether the open project is one whose game this can build and run. */
+        [[nodiscard]] bool isAvailable() const;
+
+        /**
+         * @brief Writes a new behaviour and, given an entity, adds it there as one undoable step.
+         *
+         * The files are not part of undo: they are the user's from here on. Until the next build the
+         * component has no fields.
+         */
+        StudioNewBehaviourResult createBehaviour(const std::string& name, const Uuid& entity = {});
+
+        /** @brief Starts a build. False, with the reason in the log, when it cannot start. */
+        bool build(StudioBuildKind kind = StudioBuildKind::Incremental);
+        /** @brief Saves the scene, builds, and starts the game when the build succeeds. */
+        bool play();
+        /** @brief Ends whatever runs: the build or the game. The scene in the editor is untouched. */
+        void stop();
+        bool setPaused(bool paused);
+        bool stepFrame();
+        /** @brief Shows an edit in the running game. The document is the caller's business. */
+        bool mirrorEdit(const Uuid& entity, const std::string& component, const std::string& property,
+                        const PropertyValue& value);
+        /** @brief Saves the scene and has the game start it anew. */
+        bool reloadScene();
+        bool send(const StudioMessage& message);
+
+        /** @brief Notices what happened since the last call. */
+        void poll();
+
+        /** @brief Of the last build. */
+        [[nodiscard]] const BuildDiagnostics& diagnostics() const { return diagnostics_; }
+        /** @brief Of the last build; nothing while one runs and before the first. */
+        [[nodiscard]] std::optional<bool> lastBuildSucceeded() const { return lastBuild_; }
+        [[nodiscard]] const BuildProcess& buildProcess() const { return build_; }
+        [[nodiscard]] const PlayerProcess& player() const { return player_; }
+        /** @brief What ended the last game, or empty when it ended as asked. */
+        [[nodiscard]] const std::string& lastFailure() const { return failure_; }
+        /** @brief The newest frame statistics the game sent; an empty object before the first. */
+        [[nodiscard]] const JsonValue& frameStats() const { return stats_; }
+
+        /** @brief Further arguments for the game, for tests and special launches. */
+        void setGameArguments(std::vector<std::string> arguments) { arguments_ = std::move(arguments); }
+
+    private:
+        void finishBuild();
+        bool launch();
+        [[nodiscard]] std::string relativeScenePath() const;
+
+        StudioContext& context_;
+        BuildProcess build_;
+        PlayerProcess player_;
+        State state_ = State::Idle;
+        bool playAfterBuild_ = false;
+        BuildDiagnostics diagnostics_;
+        std::optional<bool> lastBuild_;
+        std::string failure_;
+        JsonValue stats_ = JsonValue::makeObject();
+        std::vector<std::string> arguments_;
+    };
+}

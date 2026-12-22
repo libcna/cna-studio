@@ -30,6 +30,9 @@ namespace CNA::Studio
 
         /** @brief Absolute path to the executable. */
         std::string executablePath;
+
+        /** @brief Passed after Studio's own. */
+        std::vector<std::string> arguments = {};
     };
 
     /**

@@ -1,0 +1,14 @@
+{
+ "description": "A 2D world in pixels, ready for sprites and C++ behaviours. +Y is down.",
+ "id": "game-2d",
+ "kind": "CnaGameplay",
+ "languages": [
+  "cpp"
+ ],
+ "name": "2D Game",
+ "order": 2,
+ "platform": "sdl3",
+ "renderer": "opengles3",
+ "startupScene": "Scenes/Main.cnascene",
+ "view": "2d"
+}
