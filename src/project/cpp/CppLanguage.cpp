@@ -106,6 +106,14 @@ namespace CNA::Studio
                 if (kind == StudioBuildKind::Package) { job.description += ", package"; }
                 job.kind = kind;
                 job.steps = CNA::Studio::planBuild(request, kind);
+                if (project.getKind() == ProjectKind::XnaCompatible && !job.steps.empty())
+                {
+                    // Such a build does not say which program it makes; CMake does, when asked beforehand.
+                    const std::string query = cmakeQueryDirectory(job.buildDirectory);
+                    const std::string cmake = job.steps.front().executable;
+                    job.steps.insert(job.steps.begin(), {BuildStep{"Prepare", cmake, {"-E", "make_directory", query}},
+                                                         BuildStep{"Prepare", cmake, {"-E", "touch", query + "/codemodel-v2"}}});
+                }
                 return job;
             }
 
@@ -144,8 +152,10 @@ namespace CNA::Studio
 
             [[nodiscard]] StudioBuiltGame builtGame(const Project& project) const override
             {
-                if (project.getKind() != ProjectKind::CnaGameplay) { return {}; }
-                return readBuiltGame(getDefaultBuildDirectory(makeBuildRequestFromActiveProfile(project)));
+                const std::string directory = getDefaultBuildDirectory(makeBuildRequestFromActiveProfile(project));
+                return project.getKind() == ProjectKind::CnaGameplay     ? readBuiltGame(directory)
+                       : project.getKind() == ProjectKind::XnaCompatible ? readBuiltProgram(directory, project.getName())
+                                                                         : StudioBuiltGame{};
             }
 
         private:
@@ -155,11 +165,8 @@ namespace CNA::Studio
             {
                 BuildRequest request = makeBuildRequestFromActiveProfile(project);
                 request.cmakePath = toolchain.toolchainPath;
-                if (project.getKind() == ProjectKind::CnaGameplay)
-                {
-                    request.gameplay = true;
-                    request.gameplaySdk = toolchain.gameplaySdk;
-                }
+                request.gameplay = project.getKind() == ProjectKind::CnaGameplay;
+                request.gameplaySdk = toolchain.gameplaySdk;
                 return request;
             }
 

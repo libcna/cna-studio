@@ -309,4 +309,49 @@ void @CLASS@::onUpdate(float elapsed)
         if (fs::is_regular_file(fs::path{buildDirectory} / "compile_commands.json", code)) { game.compileCommandsDirectory = buildDirectory; }
         return game;
     }
+
+    std::string cmakeQueryDirectory(const std::string& buildDirectory) { return (fs::path{buildDirectory} / ".cmake/api/v1/query").generic_string(); }
+
+    StudioBuiltGame readBuiltProgram(const std::string& buildDirectory, const std::string& projectName)
+    {
+        StudioBuiltGame game;
+        const fs::path reply = fs::path{buildDirectory} / ".cmake/api/v1/reply";
+        const auto read = [&reply](const std::string& name) {
+            std::ifstream stream{reply / name, std::ios::binary};
+            std::ostringstream text;
+            text << stream.rdbuf();
+            const JsonParseResult parsed = Json::parse(text.str());
+            return parsed.succeeded ? parsed.value : JsonValue::makeObject();
+        };
+        // The newest index has the greatest name; that is what the API promises.
+        std::string index;
+        std::error_code code;
+        for (const fs::directory_entry& entry : fs::directory_iterator{reply, code})
+        {
+            const std::string name = entry.path().filename().string();
+            if (name.starts_with("index-") && name > index) { index = name; }
+        }
+        if (index.empty()) { return game; }
+        const std::string model = read(index)["reply"]["codemodel-v2"]["jsonFile"].asString();
+        if (model.empty()) { return game; }
+        const JsonValue configurations = read(model)["configurations"];
+        if (configurations.getElements().empty()) { return game; }
+        const JsonValue& configuration = configurations.getElements().front();
+        const std::string wanted = studioExportTargetName(projectName);
+        for (const JsonValue& entry : configuration["targets"].getElements())
+        {
+            const std::size_t at = static_cast<std::size_t>(entry["directoryIndex"].asNumber());
+            const auto& directories = configuration["directories"].getElements();
+            if (at >= directories.size() || directories[at]["source"].asString() != ".") { continue; }
+            const JsonValue target = read(entry["jsonFile"].asString());
+            if (target["type"].asString() != "EXECUTABLE" || target["artifacts"].getElements().empty()) { continue; }
+            const fs::path program = (fs::path{buildDirectory} / target["artifacts"].getElements().front()["path"].asString()).lexically_normal();
+            if (!fs::is_regular_file(program, code)) { continue; }
+            const bool named = entry["name"].asString() == wanted;
+            if (named || game.executable.empty()) { game.executable = program.generic_string(); }
+            if (named) { break; }
+        }
+        if (fs::is_regular_file(fs::path{buildDirectory} / "compile_commands.json", code)) { game.compileCommandsDirectory = buildDirectory; }
+        return game;
+    }
 }

@@ -53,6 +53,7 @@ menu entry.
 | Mouse as in Maya or Blender, speed of flying, direction of the wheel | Tested; the speed only by use | `EditorSessionTests` |
 | Light colours | Tested, looked at | `CnaStudioEditor_layout` |
 | Play of a 1.0 project without building it, by `cna-scene-player`. Unlike 1.0's player it also draws the models of a 2D scene | Tested in the window. Two pictures compared with 1.0's by eye | `CnaStudioEditor_old` |
+| Build and Play of a project with a `CMakeLists.txt` of its own (`XnaCompatible`): the program it makes is run. It cannot be paused or stepped. The template builds with the SDK, without a checkout of CNA | Tested, with builds | `CnaStudioGameWorkflow` |
 | Making a 1.0 project a game with C++ behaviours; files in the way are renamed, not lost | Tested, with a build | `GameplayProjectTests`, `CnaStudioGameWorkflow`, `CnaStudioEditor_old` |
 | A game ends when Studio is killed | The cause, an inherited connection, is tested. The killing itself was tried once by hand: 0.2 s | `PlayerTests` |
 | Named layouts; panels that float over the others inside the window | Tested | `CnaStudioEditor_layout` |
@@ -72,10 +73,8 @@ menu entry.
 
 ## What the 1.0 interface has and the new editor does not
 
-- Build of an `XnaCompatible` project, and of a 1.0 project that keeps its own `CMakeLists.txt`. The new
-  editor builds only games on the gameplay runtime.
-- "Package" of a 1.0 project as C++ sources. `cna-studio --export` still does it.
-- Play of an `XnaCompatible` project. 1.0 opened its player without a scene, not the project's own program.
+- "Package" of a 1.0 project as C++ sources. `cna-studio --export` still does it, and **Make It a C++ Game**
+  leads to a finished game.
 
 Things that look missing and are not, or are missing in both:
 
@@ -126,8 +125,9 @@ tools/verify-studio-package.sh build       # the packaged Studio, in a sandbox
 ```
 
 Last results, 2026-12-22, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, CNA enabled: **116 of
-116** CTest cases in 104 s with `-LE slow`. The AddressSanitizer and `slow` results below are older than
-the floating panels, the scene player and the conversion of 1.0 projects.
+116** CTest cases with `-LE slow`, the last failing one after its expectation was corrected and in a run of its
+own. The AddressSanitizer result below is older than the floating panels, the scene player and the
+conversion of 1.0 projects.
 
 Without CNA, Debug with AddressSanitizer (`build-asan/`, `-DCNA_STUDIO_WITH_CNA=OFF`): **77 of 77**, nothing
 reported, 259 s with three jobs on a busy machine.
@@ -136,7 +136,7 @@ Tests that open windows do so on an Xvfb which CTest starts and stops. `CNA_STUD
 another display; a build directory configured before 2026-12-22 may still name `:0`, your desktop.
 
 The `slow` label: 8 of 8 (every template built and run, the export, and `CnaStudioCoreWorkflow`, which
-compiles all of CNA and took 18 minutes with a cold cache).
+compiles all of CNA and took 18 minutes with a cold cache; all eight took 2 minutes with a warm one).
 
 Editing text, RelWithDebInfo, 50 visible lines coloured after each key near the top of the file:
 
@@ -160,6 +160,6 @@ Completion and checking need clangd and the first build, which writes the compil
 ## Next
 
 1. Audio, gamepad and mouse in a running game are written and not exercised.
-2. Build and Play of projects with a `CMakeLists.txt` of their own, then leaving out the 1.0 interface.
+2. Leaving out the 1.0 interface.
 3. Trying the package on another distribution. It needs CMake,
    Ninja and a C++23 compiler there, as for any game project, and the C++ library it was built with or a newer one.

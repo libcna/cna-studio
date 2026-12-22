@@ -252,6 +252,7 @@ CNA_STUDIO_TEST(TheCppAdapterPlansExactlyTheBuildTheToolchainFunctionsDo)
 
     BuildRequest expected = makeBuildRequestFromActiveProfile(project);
     expected.cmakePath = toolchain.toolchainPath;
+    expected.gameplaySdk = toolchain.gameplaySdk;  // Whose CNA such a project may use.
 
     const StudioBuildJob job = adapter->planBuild(project, toolchain);
     const std::vector<BuildStep> steps = planBuild(expected);

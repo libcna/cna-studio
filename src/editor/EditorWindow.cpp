@@ -1243,6 +1243,7 @@ namespace CNA::Studio::Editor
 
     void EditorWindow::compareRenderers()
     {
+        if (!session_.game().isAvailable() && !session_.game().isScenesOnly()) { tell("The renderers were not compared.", "Only a game on the CNA gameplay runtime can be told which renderer to use."); return; }
         if (!saveCode() || comparison_.isRunning() || session_.game().state() != GameWorkflow::State::Idle) { return; }
         save([this] {
             dock_.select("build");

@@ -191,6 +191,7 @@ namespace CNA::Studio
             }
             if (!findProgram("ccache").empty()) { configure.arguments.push_back("-DCMAKE_CXX_COMPILER_LAUNCHER=ccache"); }
         }
+        if (!request.gameplay && !request.gameplaySdk.empty()) { configure.arguments.push_back("-DCMAKE_PREFIX_PATH=" + request.gameplaySdk); }
         if (!request.gameplay && !request.graphicsBackend.empty())
         {
             configure.arguments.push_back("-DCNA_GRAPHICS_RENDERER=" + request.graphicsBackend);

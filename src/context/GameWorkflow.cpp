@@ -23,6 +23,8 @@ namespace CNA::Studio
             && context_.getLanguage() != nullptr;
     }
 
+    bool GameWorkflow::canPlay() const { return context_.hasProject() && (isScenesOnly() || context_.getLanguage() != nullptr); }
+
     bool GameWorkflow::isScenesOnly() const { return context_.hasProject() && context_.getProject().getKind() == ProjectKind::CnaNative; }
 
     std::string GameWorkflow::scenePlayer()
@@ -125,10 +127,9 @@ namespace CNA::Studio
     bool GameWorkflow::build(StudioBuildKind kind)
     {
         if (state_ == State::Building) { return false; }
-        if (!isAvailable())
+        if (!context_.hasProject() || context_.getLanguage() == nullptr)
         {
-            context_.log(LogSeverity::Error, isScenesOnly() ? "This project has no code to build. Play shows its scenes; Game > Make It a C++ Game lets it have code."
-                                                            : "The open project is not one whose game Studio can build.");
+            context_.log(LogSeverity::Error, "The open project is not one whose game Studio can build.");
             return false;
         }
         // The running game holds its own executable; on some systems the linker could not replace it.
@@ -153,6 +154,7 @@ namespace CNA::Studio
         if (!problem.empty())
         {
             context_.log(LogSeverity::Error, "Cannot build: " + problem);
+            if (isScenesOnly()) { context_.log(LogSeverity::Info, "Play shows this project's scenes without a build. Game > Make It a C++ Game lets it have code."); }
             lastBuild_ = false;
             return false;
         }
@@ -164,12 +166,14 @@ namespace CNA::Studio
     bool GameWorkflow::play()
     {
         if (state_ == State::Building) { playAfterBuild_ = true; return true; }
-        if (context_.getScenePath().empty())
+        // A game that is a program of its own has no scenes.
+        const bool scenes = context_.hasProject() && context_.getProject().getKind() != ProjectKind::XnaCompatible;
+        if (scenes && context_.getScenePath().empty())
         {
             context_.log(LogSeverity::Warning, "Save the scene before playing: the game reads it from disk.");
             return false;
         }
-        if (context_.getHistory().isDirty() && !context_.saveScene()) { return false; }
+        if (scenes && context_.getHistory().isDirty() && !context_.saveScene()) { return false; }
         if (isScenesOnly())
         {
             if (state_ != State::Idle) { stop(); }
@@ -184,6 +188,12 @@ namespace CNA::Studio
     bool GameWorkflow::package()
     {
         if (state_ == State::Building) { return false; }
+        if (!isAvailable())
+        {
+            context_.log(LogSeverity::Error, isScenesOnly() ? "Only a game with C++ behaviours can be finished here. Game > Make It a C++ Game makes this project one."
+                                                            : "This project's own CMakeLists.txt says how it is installed; Studio does not know.");
+            return false;
+        }
         if (context_.getHistory().isDirty() && !context_.saveScene()) { return false; }
         packaging_ = build(StudioBuildKind::Package);
         return packaging_;
@@ -298,11 +308,12 @@ namespace CNA::Studio
         failure_.clear();
         stats_ = JsonValue::makeObject();
         PlayerBuild player;
-        player.backend = context_.getProject().getDefaultGraphicsBackend();
+        // An old project may name a renderer this Studio has not got; its program would refuse to start.
+        player.backend = isAvailable() ? context_.getProject().getDefaultGraphicsBackend() : std::string{"default"};
         player.executablePath = executable;
         player.arguments = arguments_;
         if (executable.empty()) { failure_ = "the build left no executable"; }
-        else if (!player_.start(player, context_.getProject().getFilePath(), relativeScenePath())) { failure_ = player_.getError(); }
+        else if (!player_.start(player, context_.getProject().getFilePath(), context_.getScenePath().empty() ? std::string{} : relativeScenePath())) { failure_ = player_.getError(); }
         if (!failure_.empty())
         {
             context_.log(LogSeverity::Error, "Cannot start the game: " + failure_);

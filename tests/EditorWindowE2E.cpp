@@ -956,6 +956,8 @@ namespace
         EditorGame& editor = hand.editor();
         GameWorkflow& game = editor.session().game();
         const auto state = [&] { return game.state(); };
+        // A renderer this CNA has not got, as 1.0's template for an empty 3D world names.
+        (void)hand.ask([&] { editor.session().studio().getProject().setDefaultGraphicsBackend("OPENGL33"); return 0; });
         hand.click("play");
         hand.until("an old project plays at once", [&] { return state() == GameWorkflow::State::Playing; }, 20);
         hand.until("and reports its frames", [&] { return game.frameStats()["framesPerSecond"].asNumber() > 0.0; }, 60);

@@ -235,6 +235,33 @@ int main(int argc, char** argv)
     expect(second.getComponentRegistry().find(drifter.componentId) != nullptr, "with that behaviour in it");
     oldGame.stop();
 
+    // --- A game that is a program of its own, with a CMakeLists.txt of its own -----------------------
+    const fs::path own = work / "Own Program";
+    fs::create_directories(own / "code");
+    write(own / "Own Program.cnaproject", R"({"formatVersion": 1, "name": "Own Program", "kind": "XnaCompatible"})");
+    write(own / "CMakeLists.txt", "cmake_minimum_required(VERSION 3.20)\nproject(Own LANGUAGES CXX)\nadd_executable(helper code/helper.cpp)\n"
+                                  "set_target_properties(helper PROPERTIES RUNTIME_OUTPUT_DIRECTORY \"${CMAKE_BINARY_DIR}/tools\")\nadd_executable(Own_Program code/main.cpp)\n");
+    write(own / "code/helper.cpp", "int main() { return 1; }\n");
+    write(own / "code/main.cpp", "#include <chrono>\n#include <fstream>\n#include <thread>\nint main() { std::ofstream{\"" + (own / "ran").string()
+                                 + "\"} << 1; std::this_thread::sleep_for(std::chrono::seconds{30}); }\n");
+    StudioContext third;
+    third.setLogSink([](LogSeverity, const std::string& line) { g_log += line + "\n"; });
+    GameWorkflow ownGame{third};
+    expect(third.openProject((own / "Own Program.cnaproject").string()) && ownGame.canPlay() && !ownGame.isAvailable(), "a project with its own program opens");
+    expect(ownGame.play() && waitFor(ownGame, 120, [&] { return ownGame.state() == GameWorkflow::State::Playing; }), "it is built and started");
+    expect(waitFor(ownGame, 10, [&] { return fs::exists(own / "ran"); }), "and it is that program that runs, not its helper");
+    ownGame.stop();
+    expect(ownGame.state() == GameWorkflow::State::Idle && !ownGame.player().isRunning(), "Stop ends it too");
+
+    // The template of such a game finds CNA in the SDK beside Studio.
+    const StudioNewProjectResult xna = createStudioProject({"Plain", (work / "Plain").string(), "xna-compatible", ""}, templates, studioBuiltInLanguages());
+    StudioContext fourth;
+    fourth.setLogSink([](LogSeverity, const std::string& line) { g_log += line + "\n"; });
+    GameWorkflow plain{fourth};
+    expect(xna.succeeded() && fourth.openProject(xna.projectFilePath) && plain.build(), "a plain CNA game is made and its build starts");
+    expect(waitFor(plain, 240, [&] { return plain.state() != GameWorkflow::State::Building; }) && plain.lastBuildSucceeded() == true
+               && !fourth.getLanguage()->builtGame(fourth.getProject()).executable.empty(), "and succeeds without a checkout of CNA");
+
     std::cout << "the whole workflow works\n";
     return 0;
 }

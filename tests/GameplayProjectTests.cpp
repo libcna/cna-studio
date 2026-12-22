@@ -249,7 +249,7 @@ CNA_STUDIO_TEST(AProjectOfStudio1BecomesAGameWithBehavioursAndLosesNothing)
     GameProject project{"empty-2d"};
     GameWorkflow game{project.studio};
     CNA_STUDIO_EXPECT(!game.isAvailable() && game.isScenesOnly() && game.canPlay());
-    CNA_STUDIO_EXPECT(!game.build());
+    CNA_STUDIO_EXPECT(!game.package());
     CNA_STUDIO_EXPECT(project.log.find("Make It a C++ Game") != std::string::npos);
 
     const std::string cmake = "# mine\n" + project.read(project.root / "CMakeLists.txt");

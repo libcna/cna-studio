@@ -110,19 +110,19 @@ namespace CNA::Studio
             text += "set(CMAKE_CXX_STANDARD 23)\n";
             text += "set(CMAKE_CXX_STANDARD_REQUIRED ON)\n\n";
             text += "# Where CNA is. Pass -DCNA_ROOT=/path/to/cna, or set it in the environment.\n";
-            text += "# CNA ships no installed package configuration and exports no targets, so\n";
-            text += "# add_subdirectory on a source checkout is how everything consumes it today --\n";
-            text += "# including CNA Studio itself. When CNA gains a find_package(CNA), this becomes\n";
-            text += "# two lines shorter and stops needing a path at all.\n";
             text += "if(NOT CNA_ROOT AND DEFINED ENV{CNA_ROOT})\n";
             text += "    set(CNA_ROOT \"$ENV{CNA_ROOT}\")\n";
             text += "endif()\n";
+            text += "\n# Without a checkout, an installed CNA will do; Studio brings one and names it.\n";
             text += "if(NOT CNA_ROOT)\n";
+            text += "    find_package(CNA CONFIG QUIET COMPONENTS CNA)\n";
+            text += "endif()\n";
+            text += "if(NOT TARGET CNA AND NOT CNA_ROOT)\n";
             text += "    message(FATAL_ERROR\n";
             text += "        \"CNA_ROOT is not set. Point it at a CNA checkout:\\n\"\n";
             text += "        \"  cmake -S . -B build -DCNA_ROOT=/path/to/cna\")\n";
             text += "endif()\n";
-            text += "if(NOT EXISTS \"${CNA_ROOT}/CMakeLists.txt\")\n";
+            text += "if(NOT TARGET CNA AND NOT EXISTS \"${CNA_ROOT}/CMakeLists.txt\")\n";
             text += "    message(FATAL_ERROR \"CNA_ROOT='${CNA_ROOT}' is not a CNA checkout.\")\n";
             text += "endif()\n\n";
             text += "# How this project was authored to build. Every one of these is an ordinary\n";
@@ -166,7 +166,9 @@ namespace CNA::Studio
             text += "# Cache entries, so you can turn either back on if you want them.\n";
             text += "set(CNA_BUILD_TESTS OFF CACHE BOOL \"Build CNA's own test suite\")\n";
             text += "set(CNA_BUILD_EXAMPLES OFF CACHE BOOL \"Build CNA's example programs\")\n\n";
-            text += "add_subdirectory(\"${CNA_ROOT}\" \"${CMAKE_BINARY_DIR}/cna\")\n\n";
+            text += "if(NOT TARGET CNA)\n";
+            text += "    add_subdirectory(\"${CNA_ROOT}\" \"${CMAKE_BINARY_DIR}/cna\")\n";
+            text += "endif()\n\n";
             // An XNA-compatible project has no scenes, so it is not given the scene runtime: a
             // game whose structure is its own would be compiling a loader for a format it never
             // reads, and a file it has no reason to keep is a file somebody has to wonder about.

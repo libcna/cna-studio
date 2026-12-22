@@ -39,4 +39,14 @@ namespace CNA::Studio
 
     /** @brief Reads what the project's CMake build left in @p buildDirectory. */
     [[nodiscard]] StudioBuiltGame readBuiltGame(const std::string& buildDirectory);
+
+    /**
+     * @brief What the CMake build of a project with a `CMakeLists.txt` of its own left there.
+     *
+     * CMake tells it (its File API), when it was asked before configuring: @ref cmakeQueryDirectory.
+     * Of several programs it is the one named like the project, else the first of the top directory.
+     */
+    [[nodiscard]] StudioBuiltGame readBuiltProgram(const std::string& buildDirectory, const std::string& projectName);
+    /** @brief A file `codemodel-v2` in here has CMake describe its targets. */
+    [[nodiscard]] std::string cmakeQueryDirectory(const std::string& buildDirectory);
 }

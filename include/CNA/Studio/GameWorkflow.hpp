@@ -43,11 +43,11 @@ namespace CNA::Studio
         /** @brief How many files are compiled at once; 0 leaves it to Studio, which keeps to a few. */
         void setBuildJobs(int jobs) { buildJobs_ = jobs; }
         [[nodiscard]] State state() const { return state_; }
-        /** @brief Whether the open project is a game with behaviours, which this builds and runs. */
+        /** @brief Whether the open project is a game with behaviours. */
         [[nodiscard]] bool isAvailable() const;
-        /** @brief Whether Play works: such a game, or a 1.0 project with scenes, which the scene player shows. */
-        [[nodiscard]] bool canPlay() const { return isAvailable() || isScenesOnly(); }
-        /** @brief Whether the open project is one of 1.0 with scenes: no behaviours, and nothing to build for Play. */
+        /** @brief Whether there is something to build and play. */
+        [[nodiscard]] bool canPlay() const;
+        /** @brief Whether the open project is one of 1.0 with scenes: no behaviours, and Play builds nothing. */
         [[nodiscard]] bool isScenesOnly() const;
         /** @brief The program that plays such a project, or empty. Lies beside Studio. */
         [[nodiscard]] static std::string scenePlayer();
