@@ -1,5 +1,8 @@
 # CNA Studio — the UI render path
 
+> **History.** This describes the interface of Studio 1.0, whose sources are gone. The editor of today is
+> drawn by CNAUI; see [ARCHITECTURE](ARCHITECTURE.md) §5.
+
 > What actually reaches the GPU when the native Studio shell draws a frame, traced from the widget
 > call to the CNA graphics call, and the four distinct layers that the phrase "the Studio renderer"
 > has so far been used for all four of.

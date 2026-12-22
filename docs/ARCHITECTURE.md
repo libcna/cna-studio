@@ -1,5 +1,8 @@
 # CNA Studio — Architecture
 
+> Sections 1 to 3 and 6 to 16 were written for 1.0 and say why things are as they are; the parts about its
+> interface were removed with it in December 2026. Section 5 is the shape of today.
+
 > This document supersedes `ANALYSIS.md` for anything concerning CNA's current shape.
 > `ANALYSIS.md` is retained as the historical record of the CNA Editor prototype: its sixteen
 > decisions explain why the imported code looks the way it does, and most of them still hold (§11
@@ -163,162 +166,35 @@ player process (§6) is what makes this natural rather than exotic.
 
 ---
 
-## 4. The Studio host capability contract
+## 4. What the editor needs of a renderer
 
-Studio's own UI has real requirements. They are stated once, as data, in one module —
-`StudioHostRequirements` — and evaluated against the runtime `RendererCapabilityProfile`. They are
-**not** a list of renderer names.
-
-The contract is capability-driven for a reason: adding a renderer to CNA must not require editing
-Studio, and a renderer that gains a capability must become eligible automatically.
-
-At start-up Studio can always report:
-
-- the current CNA platform implementation;
-- the current graphics renderer;
-- whether the modern CNAEXT graphics API is available;
-- the renderer's classified capabilities;
-- **which Studio requirements are unmet, by name, and whether each is unsupported or merely
-  unclassified.**
-
-If the compiled renderer cannot host Studio, Studio fails cleanly with that diagnostic rather than
-opening a window it cannot draw into.
-
-Requirements are introduced as the UI needs them, not speculatively. The *shape* is fixed now; the
-membership is a living list owned by `STUDIO-02020`.
-
-**Implemented.** `CNA/Studio/Project/StudioHostRequirements.hpp` holds the contract and the whole
-of its evaluation, in a module that links no CNA: requirements name CNA's `RendererFeature` and
-`RendererLimit` entries by the stable English identifiers `CNA::GetRendererFeatureName` returns,
-so the contract is expressed in exactly the terms the device answers in while every branch of the
-decision — including ones only a renderer nobody owns could reach — is tested in CI with no GPU.
-
-`CNA/Studio/Viewport/CnaCapabilityBridge.hpp` is the only place in Studio that touches a real
-`RendererCapabilityProfile`. It copies every declared feature and limit across, converts nothing
-and decides nothing. That division is deliberate: anything it judged would be testable only on
-hardware.
-
-Requirements carry a **severity**. A missing *required* capability stops Studio and produces the
-diagnostic; a missing *recommended* one disables the panel that needs it and is reported. Each also
-states whether a `Restricted` answer is enough for what Studio does with it.
-`cna-studio --host-capabilities` prints the current contract.
-
-### 4.1 The modern API is a requirement, not a field on the report
-
-The contract's headline — that hosting Studio needs a renderer capable of CNA's modern graphics
-API — was, until `STUDIO-02070`, carried through the evaluation as a *reported fact* and consulted
-by nothing. A renderer with no modern API at all passed `canHostStudio` on the strength of
-`ThreeDimensionalPipeline`, `DepthStencilBuffer` and a 2048-pixel texture limit, which is precisely
-the classic XNA capability set a renderer that cannot execute a shader has.
-
-It is a requirement now, in the same table as the others, so it produces the same named diagnostic
-and is tested by the same evaluation. Three things have to hold together:
-
-| Signal | Source | Failure it catches |
-|--------|--------|--------------------|
-| The engine layer is compiled in | `CNA_CNAEXT` / `CNA::Graphics::getEngineLayerVersion()` | Studio built against a CNA with `-DCNA_CNAEXT=OFF` |
-| The renderer classifies `ShaderEffects` | `RendererCapabilityProfile` | A renderer that has the headers and cannot compile a shader |
-| The renderer classifies `ShaderEffectSourceExecution` | `RendererCapabilityProfile` | A renderer that accepts source and ignores it |
-
-The second and third were already in the table as **recommended**, which is what let the first be
-absent without consequence. Compiling in the layer is now required; executing a shader from source
-is required; and §3's separation still holds completely — a renderer that fails all three remains a
-perfectly valid **game target** for a project whose game does not need them. `STUDIO-02073` is the
-test that says so in as many words.
-
-**Availability is read, never asserted.** `STUDIO-02071` replaced the literal
-`/*modernApiAvailable=*/true` at both host call sites with one adapter,
-`captureStudioModernApiState()`, which reports what the build has. Where CNA cannot yet be asked
-something, the adapter is the single place that says so and `docs/CNA-GAPS.md` records the
-limitation — Studio never claims a capability was detected when it was assumed.
+A window, depth and stencil, `PbrEffect` and render targets. OPENGLES3 has them and is what the editor is tested
+with. CNA's SOFTWARE renderer opens no window, so the editor takes it only for a screenshot. A project may name
+any renderer for its game; that choice is not the editor's (§3).
 
 ---
 
 ## 5. Module architecture
 
-The prototype's layering is good and is kept. The important property — **only one module links
-CNA** — is enforced by the build graph rather than by review: a stray `#include
-<Microsoft/Xna/...>` anywhere else fails to compile.
-
-```
-                        cna-studio (application)
-                                 │
-        ┌────────────────────────┼────────────────────────┐
-        ▼                        ▼                        ▼
- cna-studio-ui-*          cna-studio-context       cna-studio-plugins
- (the new Studio UI)      (composition)            (manifest, loading)
-        │                        │
-        │   UiDrawData ▼  ▲ UiInputState
-        └────────────┬───┴───────┐
-                     ▼           │
-           cna-studio-viewport ──┘        ← the ONLY module that links CNA
-                     │
-   ┌─────────────────┼─────────────────┐
-   ▼                 ▼                 ▼
-cna-studio-scene  cna-studio-assets  cna-studio-project
-   └─────────────────┼─────────────────┘
-                     ▼
-              cna-studio-core
-```
-
-The UI is joined to CNA by two plain data types rather than by an interface: `UiDrawData` carries
-geometry out, `UiInputState` carries input in. That is why the CNA-side renderer contains no UI
-toolkit header at all, and why "the Studio UI renders through CNA's public API" is a property of
-the build graph rather than a claim to re-check by hand. The new UI keeps this seam exactly.
-
-### 5.1 Four layers, four different questions
-
-`ARCHITECTURE.md` used "the Studio renderer" for four distinct things until `STUDIO-04021` traced
-what actually reaches the GPU. They are separated here because the host capability contract (§4) is
-a statement about the second asking something of the third, and it cannot be enforced while the two
-are one word.
-
-| # | Layer | Question it answers | Module |
-|---|-------|---------------------|--------|
-| 1 | UI framework | What should the frame contain? | `cna-studio-ui-core` — links no CNA |
-| 2 | UI GPU renderer | Which graphics calls draw it? | `cna-studio-ui-renderer` |
-| 3 | CNA host renderer | Which CNA renderer executes those calls? | chosen at Studio's configure time |
-| 4 | Game target renderer | Which CNA renderer does the *user's game* ship on? | the project's target profile |
-
-Layer 1 emits `UiDrawData` and owns no device resource. Layer 2 owns every texture, buffer and
-effect the UI has. Layer 3 is what layer 2 is compiled against, and is the subject of the contract
-in §4. Layer 4 is independent of all three, for the reasons in §3.
-
-**The audit's finding.** Layer 2 was, until the staged migration recorded in
-[`UI-RENDER-PATH.md`](UI-RENDER-PATH.md), implemented entirely on the classic XNA 4.0 surface —
-`BasicEffect` and `DrawUserIndexedPrimitives` — inherited from the Dear ImGui prototype and correct
-for what it drew. It is not the modern CNAEXT path this phase is named after. That document traces
-the call chain, lists every graphics call the UI makes, says how the mis-statement survived six
-phases, and holds the migration's stages.
-
-### 5.2 The new editor
-
-Added in 2026-12 beside the modules above, which draw the 1.0 interface ([ADR-003](ADR-003-GAME-ENVIRONMENT.md)).
-
 | Module | Responsibility | Depends on |
 |--------|----------------|------------|
+| `cna-studio-core` | Ids, JSON, property values, component descriptions, the history of commands, files | |
+| `cna-studio-scene`, `-assets`, `-project` | The documents and their formats; importers; templates, building | core |
+| `cna-studio-runtime-bridge` | The protocol between Studio and a running game | core |
+| `cna-studio-context` | An open project: scene, assets, selection, undo, recovery, build and play | the documents, the bridge |
+| `cna-studio-plugins` | Manifests, loading, what a plugin adds | context |
 | `cna-studio-code` | Text, caret, colouring, the language server's client | core |
-| `cna-studio-workspace` | Dock tree, shortcuts, preferences, saved layouts. Both editors use it; it draws nothing | core |
-| `cna-studio-editor-core` | What the editor does: the open project, undo, assets, prefabs, recovery, code files, the scene view's cameras, picking and gizmos | context, code, workspace. No CNA, no CNAUI |
+| `cna-studio-workspace` | Dock tree, shortcuts, preferences, saved layouts; it draws nothing | core |
+| `cna-studio-editor-core` | What the editor does: assets, prefabs, code files, the scene view's cameras, picking and gizmos | context, code, workspace. No CNA, no CNAUI |
 | `cna-studio-editor-window` | The window: CNAUI's controls round a picture that the gameplay runtime draws | editor-core, `cna-gameplay`, CNAUI |
 | `cna-gameplay` | The runtime in the game, in Play and in the editor's picture | core, scene, assets and the protocol; nothing of an editor |
 
-`tests/ArchitectureGuardTests.cpp` holds these edges: `TheEditorsSessionNeedsNoWindow`,
-`TheNewEditorUsesNothingOfTheOldInterface`, `AGameNeedsNoEditor`, `OnlyTheCnaLinkedModulesIncludeCnaHeaders`.
+Everything above `cna-studio-editor-window` in this table is built and tested without CNA. CNAUI owns the window,
+the device and the frame loop; `ViewPainter` lets the runtime draw the scene into a texture of the same device,
+which CNAUI then shows. Nothing is read back from the graphics card, except for a screenshot.
 
-### Planned UI modules
-
-| Module | Responsibility |
-|--------|----------------|
-| `cna-studio-ui-core` | Widget tree and state, ids, events, focus, command routing, input model, accessibility metadata, headless test renderer |
-| `cna-studio-ui-layout` | Row/column, flex, grids, splitters, dock layout, scrolling, virtualised lists, sizing constraints |
-| `cna-studio-ui-widgets` | The widget library |
-| `cna-studio-ui-docking` | Panel docking, tab stacks, floating panels, saved workspaces |
-| `cna-studio-ui-renderer` | Layer 2: the UI GPU renderer. Holds `StudioModernUiRenderer` behind `StudioUiRenderBackend`, plus texture ownership, batching, clipping and DPI. Held the classic `CnaUiRenderer` alongside it until `STUDIO-04027` deleted it |
-
-`cna-studio-ui-core` and `cna-studio-ui-layout` are **CNA-free and headless-testable**. That is the
-property that keeps the UI workstream honest: layout, focus, hit-testing and command routing are
-all decided by code that runs in CI with no GPU, and only the pixels need a device.
+`tests/ArchitectureGuardTests.cpp` holds these edges: `TheEditorsSessionNeedsNoWindow`, `AGameNeedsNoEditor`,
+`OnlyTheCnaLinkedModulesIncludeCnaHeaders`, `TheInterfaceOf10StaysGone`.
 
 ---
 
@@ -338,43 +214,11 @@ itself for convenience when the process boundary is available and safer.
 
 ---
 
-## 7. The UI migration
+## 7. The interfaces that were
 
-The imported Dear ImGui UI proved CNA could host an editor. It is **not** the production UI of CNA
-Studio, and it is not the answer to "make it look professional" either.
-
-The migration was a strangler, not a flag day:
-
-```
-existing panels ──▶ compatibility adapter ──▶ new CNA Studio UI
-```
-
-**It is finished.** ImGui remained as a migration fallback while panels were ported one at a time
-with tests green throughout, and was then removed — code (`STUDIO-07030`), CMake option and
-vendored source (`STUDIO-07031`) — after feature, input and docking parity and visual acceptance.
-`STUDIO-07099` is the architecture guard test that fails if production Studio UI regains a
-dependency on it, and it checks three routes: a `#include` or symbol in any source, the option or
-vendor-target tokens in either `CMakeLists.txt`, and the vendored directory itself.
-
-**The temporary adapter and the permanent seam are not the same thing, and only one of them is
-still here.** `STUDIO-07001` was the compatibility adapter: the arrangement under which both
-presentations were alive at once. With nothing left to be compatible *with*, its requirement no
-longer applies and it is ⊘ superseded rather than complete — see `plans/phase-07-panel-migration.md`
-for why back-dating it to ✅ would have been a lie about what happened.
-
-What outlived it is `STUDIO-07016`, `StudioShell::setPanelContent`, and it outlived it because
-hosting a panel's content was never a migration concern:
-
-```
-StudioShell::registerPanel(descriptor)   ── the panel exists, has a tab, has a Window menu row
-StudioShell::setPanelContent(id, fn)     ── and this is what draws in it
-```
-
-Two calls rather than one, because the shell knows its panel *list* when it is assembled and a
-panel's content arrives with whoever binds it. A panel with nothing bound draws as an empty
-surface. That was the unported case during the migration; it is the not-yet-populated case now,
-which is what a plugin-contributed panel needs before its plugin has initialised — so
-`STUDIO-28005` depends on this seam rather than on the adapter that is gone.
+The prototype used Dear ImGui, 1.0 an interface of its own on CNA, and both are gone. CNAUI replaced them
+([ADR-003](ADR-003-GAME-ENVIRONMENT.md)); [UI-RENDER-PATH](UI-RENDER-PATH.md) and
+[MIGRATION-INVENTORY](MIGRATION-INVENTORY.md) are the record of the first change.
 
 ---
 
@@ -424,9 +268,9 @@ Important boundaries are enforced by machinery, not by comments. The guards, eac
 | Guard | What it prevents |
 |-------|------------------|
 | No `CNA::Internal::*` in Studio | Reaching into CNA's internals instead of reporting a gap |
-| Only `cna-studio-viewport` and `cna-studio-ui-renderer` include CNA headers | Losing the headless-testable core |
+| Only the modules that draw include CNA headers | Losing the core that is tested without a screen |
 | No direct Vulkan/D3D/OpenGL/Metal/WebGPU calls | Renderer-specific code leaking into Studio |
-| Production UI has no Dear ImGui dependency *after* migration | Silent regression of the UI migration |
+| Nothing of the 1.0 interface returns | Two editors to keep |
 | An unclassified CNA renderer identity fails a test | A hard-coded renderer list rotting silently |
 | Generated game builds with Studio unavailable | Studio becoming a runtime or build dependency |
 | Shipping game output contains no editor-only code | Editor code shipping in a game |
@@ -753,9 +597,5 @@ unreadable by today's code and the prototype was never distributed, so a migrati
 unexercisable branch running on every start-up for data belonging to nobody.
 `StudioUserDirectoriesAreStudioNamedAndMigrateNothing` holds both properties.
 
-**Performance is gated by `--ui-benchmark`, not by a recorded baseline.** It measures what a frame
-of UI costs to describe, per panel scenario, in microseconds against an explicit interactive budget,
-and its cost model is held to hand-computed figures by `StudioUiBenchmarkTests.cpp`. Headless frames
-are free — the null UI describes no geometry — so a headless frame-cost baseline measures nothing,
-which is why the archived row asking for one is superseded rather than answered. One-time start-up
-figures, and how to reproduce them, are in ADR-002 Decision 4.
+**What the editor costs is in [STATUS](STATUS.md)**: at rest, while typing, while scrolling. `CnaStudioEditor_code`
+prints the time of a frame each time it runs, and `CnaStudioEditor_editing` checks that an idle editor rests.

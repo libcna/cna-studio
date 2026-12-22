@@ -1,17 +1,11 @@
 // SPDX-License-Identifier: MS-PL
 /**
  * @file Main.cpp
- * @brief The cna-player entry point.
+ * @brief The cna-player entry point: the player's side of the protocol, without drawing.
  *
- * cna-player runs a CNA game under the editor's control, in its own process. It is built **once
- * per graphics backend** -- `cna-player-easygl`, `cna-player-software`, `cna-player-d3d11` and so
- * on -- because CNA fixes its backend at compile time (ANALYSIS.md finding F-01). The editor
- * discovers which builds are installed and launches the one matching the backend the user asked
- * to preview.
- *
- * That is also why `--graphics` is a *player* option and not an editor one: here it names which
- * binary should have been launched, and the player verifies that the build it is running actually
- * provides it rather than silently rendering with something else.
+ * It answers Studio as a game does and opens no window, so that everything between the two processes
+ * is tested on a machine without CNA. A project's scenes are shown by cna-scene-player, a game by its
+ * own program.
  */
 
 #include <chrono>
@@ -23,9 +17,6 @@
 #include "CNA/Studio/Player/PlayerHost.hpp"
 #include "CNA/Studio/RuntimeBridge/MessageChannel.hpp"
 
-// Asked through the viewport module rather than by including CNA directly: that keeps CNA a
-// private link dependency of exactly one module, which is what makes the layering rule
-// (ANALYSIS.md decision D-03) checkable by the build graph.
 namespace
 {
     struct PlayerOptions
@@ -33,8 +24,6 @@ namespace
         std::string projectPath;
         std::string scenePath;
         std::string requestedBackend;
-        std::string screenshotPath;
-        std::size_t screenshotMinColors = 0;
         std::uint16_t studioPort = 0;
         int frameLimit = 0;
         bool headless = false;
@@ -81,23 +70,6 @@ namespace
                     }
                     continue;
                 }
-                if (name == "--screenshot") { options.screenshotPath = value; continue; }
-                if (name == "--screenshot-min-colors")
-                {
-                    try
-                    {
-                        const int wanted = std::stoi(value);
-                        if (wanted < 0) { throw std::out_of_range{"negative"}; }
-                        options.screenshotMinColors = static_cast<std::size_t>(wanted);
-                    }
-                    catch (const std::exception&)
-                    {
-                        options.hasError = true;
-                        options.errorMessage =
-                            "--screenshot-min-colors expects a count, got '" + value + "'";
-                    }
-                    continue;
-                }
                 if (name == "--frames")
                 {
                     try { options.frameLimit = std::stoi(value); }
@@ -125,7 +97,7 @@ namespace
     const char* usage()
     {
         return
-            "cna-player -- runs a CNA game under cna-studio's control\n"
+            "cna-player -- plays a project without drawing it, for tests of the connection to Studio\n"
             "\n"
             "Usage:\n"
             "  cna-player --project=PATH [options]\n"
@@ -133,27 +105,15 @@ namespace
             "Options:\n"
             "  --project=PATH       The .cnaproject to run. Required.\n"
             "  --scene=PATH         Project-relative scene to load, overriding the startup scene.\n"
-            "  --graphics=NAME      The backend this build is expected to provide. Verified, not\n"
-            "                       selected: CNA fixes its backend at compile time, so each\n"
-            "                       cna-player binary supports exactly one.\n"
+            "  --graphics=NAME      Only NONE is accepted: this player draws nothing.\n"
             "  --studio-port=N      Connect to cna-studio on 127.0.0.1:N. Without it the player\n"
             "                       runs standalone, with no bridge.\n"
             "  --frames=N           Exit after N frames. Used by tests.\n"
-            "  --screenshot-min-colors=N  Fail if the captured frame holds fewer distinct\n"
-            "                       colours than N, so a blank frame fails rather than passing.\n"
-            "  --screenshot=PATH    Write a PNG of the final frame. Needs --frames, so there is a\n"
-            "                       defined frame to capture.\n"
             "  --headless           Run with no window.\n"
             "  -h, --help           Print this help and exit.\n";
     }
 
-    /** @brief Returns the CNA backend this binary was compiled against. */
-    std::string compiledBackendName()
-    {
-        // Built without CNA: the protocol and state machine are exercised, nothing is drawn.
-        // This is the configuration the editor's own tests run against.
-        return "NONE";
-    }
+    constexpr const char* kBackend = "NONE";
 }
 
 int main(int argc, char** argv)
@@ -167,10 +127,9 @@ int main(int argc, char** argv)
         return 2;
     }
 
-    const std::string backend = compiledBackendName();
+    const std::string backend = kBackend;
 
-    // Verified, not selected. A mismatch means the editor launched the wrong binary, and saying so
-    // is far better than rendering with a backend the user did not ask for and never being told.
+    // Refused rather than ignored: whoever asks for a renderer wants to see something.
     if (!options.requestedBackend.empty())
     {
         std::string requestedUpper = options.requestedBackend;
@@ -180,10 +139,7 @@ int main(int argc, char** argv)
         }
         if (requestedUpper != backend)
         {
-            std::cerr << "cna-player: this build provides the " << backend << " backend, but "
-                      << options.requestedBackend << " was requested. CNA selects its graphics "
-                         "backend at compile time, so run the cna-player build for that backend "
-                         "instead.\n";
+            std::cerr << "cna-player: it draws nothing, so it has no renderer '" << options.requestedBackend << "'\n";
             return 3;
         }
     }

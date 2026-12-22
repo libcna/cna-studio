@@ -156,7 +156,7 @@ CNA_STUDIO_TEST(AnAssetWhoseFileHasGoneIsReportedAndNotSentToThePlayer)
     CNA_STUDIO_EXPECT(toPlayer.empty());
     CNA_STUDIO_EXPECT(fixture.said("gone missing"));
     // And it says where to look, because the useful question is what broke rather than what moved.
-    CNA_STUDIO_EXPECT(fixture.said("Missing References"));
+    CNA_STUDIO_EXPECT(fixture.said("Problems"));
 }
 
 CNA_STUDIO_TEST(AnAssetThatComesBackIsReportedAndReloadedLikeAnEdit)
