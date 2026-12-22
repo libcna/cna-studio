@@ -465,6 +465,21 @@ namespace
         hand.clickText("Cube");
         hand.until("the cube alone is selected", [&] { return selected(editor) == "Cube" && editor.session().studio().getSelection().size() == 1; });
 
+        hand.click("add-component");
+        hand.clickText("Physics");
+        hand.click("add/CNA.RigidBody");
+        hand.until("a body is added with a shape", [&] {
+            const StudioEntity* cube = named(editor, "Cube");
+            return cube->findComponent(BuiltinComponentIds::kRigidBody) != nullptr && cube->findComponent(BuiltinComponentIds::kBoxCollider) != nullptr;
+        });
+        hand.frames(5);
+        hand.shoot("body");
+        hand.click("undo");
+        hand.until("and both go in one step", [&] {
+            const StudioEntity* cube = named(editor, "Cube");
+            return cube->findComponent(BuiltinComponentIds::kRigidBody) == nullptr && cube->findComponent(BuiltinComponentIds::kBoxCollider) == nullptr;
+        });
+
         hand.press("ctrl+g");
         hand.until("Ctrl+G puts it under a group where it stands", [&] {
             const StudioEntity* cube = named(editor, "Cube");
