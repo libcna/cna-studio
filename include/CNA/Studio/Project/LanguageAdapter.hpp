@@ -263,11 +263,12 @@ namespace CNA::Studio
          * @param toolchain The result of @ref probeToolchain.
          * @param kind Incremental or clean. What each means is this adapter's to decide; nothing
          *        outside it knows what discarding a build output involves for its build system.
+         * @param jobs How many files are compiled at once, or 0 for the adapter's own choice.
          * @return The job, or one with no steps when @ref describeBuildProblem has something to say.
          */
         [[nodiscard]] virtual StudioBuildJob planBuild(
             const Project& project, const StudioToolchainReport& toolchain,
-            StudioBuildKind kind = StudioBuildKind::Incremental) const = 0;
+            StudioBuildKind kind = StudioBuildKind::Incremental, int jobs = 0) const = 0;
 
         /**
          * @brief Returns the files that make @p scaffold a buildable project in this language.

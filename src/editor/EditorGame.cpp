@@ -39,6 +39,7 @@ namespace CNA::Studio::Editor
     EditorGame::~EditorGame()
     {
         // The window's nodes go while the interface they belong to is still there.
+        events_.reset();
         if (ui_ != nullptr) { ui_->setScene(nullptr); }
         window_.reset();
     }
@@ -56,6 +57,7 @@ namespace CNA::Studio::Editor
         ui_->setScene(window_->scene());
         window_->scene()->addEventFilter(cnaui::event::Event::ANY, [this](cnaui::event::Event&) { awakeUntil_ = std::chrono::steady_clock::now() + kAwake; });
         ui_->getStage().titleProperty().subscribe([this] { getWindowProperty().setTitleProperty(ui_->getStage().getTitle()); });
+        events_.emplace();
         Game::Initialize();
     }
 
@@ -111,6 +113,8 @@ namespace CNA::Studio::Editor
     {
         followWindowSize();
         if (const float wanted = session_.preferences().uiScale; wanted != userScale_) { userScale_ = wanted; ui_->setUiScale(screenScale_ * wanted); }
+        if (events_->takeClose()) { awakeUntil_ = std::chrono::steady_clock::now() + kAwake; window_->close(); }
+        if (const auto at = events_->takeDrop()) { awakeUntil_ = std::chrono::steady_clock::now() + kAwake; xna::Input::Mouse::SetPosition(at->first, at->second); }
         ui_->processInput();
         session_.poll();
         const std::uint64_t scene = session_.sceneRevision();

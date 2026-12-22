@@ -85,6 +85,8 @@ namespace CNA::Studio::Editor
 
         /** @brief Asks about unsaved changes, then calls @p go unless the user cancels. */
         void whenSaved(std::function<void()> go);
+        /** @brief Ends the editor, after that question. While it, or another, waits for its answer nothing happens. */
+        void close();
         /** @brief What the scene's meshes are shown as in the 2D and the 3D view. */
         [[nodiscard]] Gameplay::MeshView meshView() const;
         std::function<void()> onQuit;

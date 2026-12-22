@@ -130,13 +130,7 @@ namespace CNA::Studio
         const StudioToolchainReport toolchain = language.probeToolchain({});
         problem = toolchain.available ? language.describeBuildProblem(context_.getProject(), toolchain) : toolchain.problem;
         if (!problem.empty()) { return {}; }
-        StudioBuildJob job = language.planBuild(context_.getProject(), toolchain, kind);
-        for (BuildStep& step : job.steps)
-        {
-            const auto parallel = std::find(step.arguments.begin(), step.arguments.end(), "--parallel");
-            if (buildJobs_ > 0 && parallel != step.arguments.end() && parallel + 1 != step.arguments.end()) { *(parallel + 1) = std::to_string(buildJobs_); }
-        }
-        return job;
+        return language.planBuild(context_.getProject(), toolchain, kind, buildJobs_);
     }
 
     std::string GameWorkflow::buildCommands() const

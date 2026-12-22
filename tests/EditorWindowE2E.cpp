@@ -10,6 +10,7 @@
 // run in the editor's thread between two frames.
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -51,6 +52,10 @@
 #undef Bool
 #undef Status
 #undef Success
+
+#include <csignal>
+#include <spawn.h>
+#include <sys/wait.h>
 
 using namespace CNA::Studio;
 using namespace CNA::Studio::Editor;
@@ -207,6 +212,81 @@ namespace
         {
             if (window_ == 0) { window_ = otherWindow(); }
             focus(window_);
+        }
+        /** @brief What a window manager sends when its close button is pressed. */
+        void pressClose(::Window window = 0)
+        {
+            XEvent event{};
+            event.xclient.type = ClientMessage;
+            event.xclient.window = window != 0 ? window : window_;
+            event.xclient.message_type = XInternAtom(display_, "WM_PROTOCOLS", False);
+            event.xclient.format = 32;
+            event.xclient.data.l[0] = static_cast<long>(XInternAtom(display_, "WM_DELETE_WINDOW", False));
+            event.xclient.data.l[1] = CurrentTime;
+            XSendEvent(display_, event.xclient.window, False, NoEventMask, &event);
+            XSync(display_, False);
+        }
+        std::string titleOf(::Window window)
+        {
+            char* name = nullptr;
+            if (XFetchName(display_, window, &name) == 0 || name == nullptr) { return {}; }
+            std::string title{name};
+            XFree(name);
+            return title;
+        }
+        /** @brief Drops a file as a file manager does: the source's side of the XDND protocol. */
+        void dropFile(const fs::path& path, Point at)
+        {
+            const auto atom = [this](const char* name) { return XInternAtom(display_, name, False); };
+            const ::Window source = XCreateSimpleWindow(display_, DefaultRootWindow(display_), 0, 0, 10, 10, 0, 0, 0);
+            XSetSelectionOwner(display_, atom("XdndSelection"), source, CurrentTime);
+            const auto send = [&](const char* type, std::array<long, 4> rest) {
+                XEvent event{};
+                event.xclient.type = ClientMessage;
+                event.xclient.window = window_;
+                event.xclient.message_type = atom(type);
+                event.xclient.format = 32;
+                event.xclient.data.l[0] = static_cast<long>(source);
+                for (std::size_t i = 0; i < rest.size(); ++i) { event.xclient.data.l[i + 1] = rest[i]; }
+                XSendEvent(display_, window_, False, NoEventMask, &event);
+                XSync(display_, False);
+            };
+            const auto answer = [&](int type, const char* message) {
+                for (int i = 0; i < 400; ++i)
+                {
+                    XEvent event;
+                    while (XCheckTypedWindowEvent(display_, source, type, &event) != 0)
+                    {
+                        if (type == SelectionRequest || event.xclient.message_type == atom(message)) { return event; }
+                    }
+                    std::this_thread::sleep_for(std::chrono::milliseconds{10});
+                }
+                throw Failure{std::string{"no answer to the drop: "} + message};
+            };
+            int x = 0, y = 0;
+            ::Window child = 0;
+            XTranslateCoordinates(display_, window_, DefaultRootWindow(display_), 0, 0, &x, &y, &child);
+            const double scale = ask([this] { return editor_.ui().getUiScale(); });
+            x += static_cast<int>(at.first * scale);
+            y += static_cast<int>(at.second * scale);
+            send("XdndEnter", {5L << 24, static_cast<long>(atom("text/uri-list")), 0, 0});
+            send("XdndPosition", {0, static_cast<long>(x) << 16 | y, CurrentTime, static_cast<long>(atom("XdndActionCopy"))});
+            if ((answer(ClientMessage, "XdndStatus").xclient.data.l[1] & 1) == 0) { throw Failure{"the drop is refused"}; }
+            send("XdndDrop", {0, CurrentTime, 0, 0});
+            const XSelectionRequestEvent asked = answer(SelectionRequest, "its contents").xselectionrequest;
+            const std::string list = "file://" + path.string() + "\r\n";
+            XChangeProperty(display_, asked.requestor, asked.property, asked.target, 8, PropModeReplace, reinterpret_cast<const unsigned char*>(list.data()), static_cast<int>(list.size()));
+            XEvent reply{};
+            reply.xselection.type = SelectionNotify;
+            reply.xselection.requestor = asked.requestor;
+            reply.xselection.selection = asked.selection;
+            reply.xselection.target = asked.target;
+            reply.xselection.property = asked.property;
+            reply.xselection.time = asked.time;
+            XSendEvent(display_, asked.requestor, False, NoEventMask, &reply);
+            XSync(display_, False);
+            (void)answer(ClientMessage, "XdndFinished");
+            XDestroyWindow(display_, source);
         }
         void resizeWindow(unsigned width, unsigned height) { XResizeWindow(display_, window_, width, height); XSync(display_, False); }
 
@@ -1320,6 +1400,13 @@ namespace
             hand.until(what, [&] { return state() == GameWorkflow::State::Building; });
             hand.until("and it is made", [&] { return state() == GameWorkflow::State::Idle && editor.session().game().lastBuildSucceeded() == true; }, 300);
         };
+        // What a build runs is what the commands say, by the same plan.
+        hand.until("a build uses as many jobs as the preferences say", [&] {
+            StudioPreferences preferences = editor.session().preferences();
+            preferences.buildJobs = 2;
+            (void)editor.session().setPreferences(preferences);
+            return editor.session().game().buildCommands().find("--parallel 2\n") != std::string::npos;
+        });
         make("Make Finished Game builds");
         const fs::path elsewhere = work / "shipped";
         fs::copy(dist, elsewhere, fs::copy_options::recursive);
@@ -1587,6 +1674,92 @@ namespace
     }
 }
 
+/** @brief Files from outside, the preferences that matter at the next start, and leaving with unsaved work. */
+void leaving(Hand& hand, const fs::path& work)
+{
+    EditorGame& editor = hand.editor();
+    const fs::path assets = work / "MovingCube/Assets", outside = work / "outside";
+    fs::create_directories(outside);
+    for (const char* name : {"dropped file.png", "placed.png", "chosen.png"}) { fs::copy_file(work / "HelloSprites/Assets/Textures/player.png", outside / name); }
+
+    const auto middleOf = [&](const char* id) { return hand.find(id, Hand::id(id)); };
+    hand.dropFile(outside / "dropped file.png", middleOf("assets"));
+    hand.until("a file from another program is copied into the project", [&] { return fs::exists(assets / "dropped file.png") && editor.session().studio().getAssets().findByPath("Assets/dropped file.png") != nullptr; });
+    hand.dropFile(outside / "placed.png", hand.ask([&] { return onScreen(editor, {-2.0f, 0.0f, 1.0f}); }));
+    hand.until("and dropped into the picture it is placed there", [&] {
+        const StudioEntity* placed = named(editor, "placed");
+        return fs::exists(assets / "placed.png") && placed != nullptr && near(vectorOf(editor, "placed", "position").x, -2.0f, 0.1f) && near(vectorOf(editor, "placed", "position").z, 1.0f, 0.1f);
+    });
+    hand.shoot("dropped");
+    hand.click("asset-import");
+    const Hand::Point name = hand.find("the name in the dialog", Hand::text("Name:"));
+    hand.click(Hand::Point{name.first + 100, name.second});
+    hand.type((outside / "chosen.png").string());
+    hand.shoot("import");
+    hand.press("Return");
+    hand.until("what is chosen in the dialog is imported", [&] { return fs::exists(assets / "chosen.png"); });
+
+    // Another editor, started without a project: it opens the last one, unless that is not wanted.
+    const auto startAnother = [&](bool reopens) {
+        pid_t child = 0;
+        std::string program = CNA_STUDIO_TEST_EDITOR;
+        char* arguments[] = {program.data(), nullptr};
+        if (::posix_spawn(&child, program.c_str(), nullptr, nullptr, arguments, environ) != 0) { throw Failure{"the editor does not start"}; }
+        const ::Window window = hand.otherWindow();
+        std::string title;
+        for (int i = 0; i < (reopens ? 100 : 30) && title.find("MovingCube") == std::string::npos; ++i) { std::this_thread::sleep_for(std::chrono::milliseconds{50}); title = hand.titleOf(window); }
+        hand.pressClose(window);
+        int status = -1;
+        for (int i = 0; i < 200 && ::waitpid(child, &status, WNOHANG) == 0; ++i) { std::this_thread::sleep_for(std::chrono::milliseconds{50}); }
+        if (status == -1) { ::kill(child, SIGKILL); (void)::waitpid(child, &status, 0); throw Failure{"the close button does not end an editor without unsaved work"}; }
+        if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) { throw Failure{"an editor that is closed ends with an error"}; }
+        if ((title.find("MovingCube") != std::string::npos) != reopens) { throw Failure{std::string{"at its start the editor "} + (reopens ? "does not open the last project: " : "opens a project: ") + title}; }
+        std::cout << "ok: another editor " << (reopens ? "opens the last project" : "begins with the first page") << ", and ends at its close button" << std::endl;
+        hand.focusWindow();
+    };
+    hand.press("ctrl+s");
+    hand.until("the scene is saved", [&] { return !editor.session().isModified(); });
+    startAnother(true);
+    hand.clickText("_Edit");
+    hand.click("preferences");
+    hand.click("pref-reopen");
+    hand.click("pref-jobs");
+    hand.press("ctrl+a");
+    hand.type("2");
+    hand.clickText("OK");
+    hand.until("preferences are kept", [&] {
+        const StudioPreferences kept = StudioPreferencesStore{StudioPreferencesStore::defaultPath()}.load().preferences;
+        return !kept.reopenLastProject && kept.buildJobs == 2;
+    });
+    startAnother(false);
+
+    // Leaving. The test's editor stays, so that it can be asked.
+    bool left = false;
+    (void)hand.ask([&] { editor.window().onQuit = [&left] { left = true; }; return 0; });
+    hand.click(hand.find("Cube", Hand::text("Cube")));
+    hand.fill("CNA.Transform/position/X", "3.5");
+    hand.until("something is not saved", [&] { return editor.session().isModified(); });
+    hand.pressClose();
+    (void)hand.find("the question", Hand::text("Cancel"));
+    hand.shoot("leaving");
+    hand.pressClose();
+    hand.frames(5);
+    hand.clickText("Cancel");
+    hand.frames(5);
+    hand.until("the close button asks once, and Cancel stays", [&] { return !left && editor.session().isModified() && Hand::search(Hand::text("Cancel")) == nullptr; });
+    hand.press("ctrl+q");
+    hand.clickText("Save");
+    hand.until("Save saves and leaves", [&] { return left && !editor.session().isModified(); });
+    (void)hand.ask([&] { left = false; return 0; });
+    hand.fill("CNA.Transform/position/X", "4.5");
+    hand.until("something is not saved again", [&] { return editor.session().isModified(); });
+    hand.pressClose();
+    hand.clickText("Discard");
+    hand.until("Discard leaves without", [&] { return left; });
+    const std::string scene = read(work / "MovingCube/Scenes/Main.cnascene");
+    if (scene.find("3.5") == std::string::npos || scene.find("4.5") != std::string::npos) { throw Failure{"the file has the wrong value"}; }
+}
+
 int main(int argc, char** argv)
 {
     std::string scenario, graphics;
@@ -1599,7 +1772,7 @@ int main(int argc, char** argv)
         else if (argument.starts_with("--graphics=")) { graphics = argument.substr(11); }
         else { scenario = argument; }
     }
-    const std::map<std::string, void (*)(Hand&, const fs::path&)> scenarios{{"editing", editing}, {"assets", assets}, {"upkeep", upkeep}, {"recovery", recovery}, {"layout", layout}, {"code", writing}, {"behaviour", behaviour}, {"sprites", sprites}, {"tiles", tiles}, {"plugins", plugins}, {"old", oldProject}};
+    const std::map<std::string, void (*)(Hand&, const fs::path&)> scenarios{{"editing", editing}, {"assets", assets}, {"upkeep", upkeep}, {"recovery", recovery}, {"layout", layout}, {"code", writing}, {"behaviour", behaviour}, {"sprites", sprites}, {"tiles", tiles}, {"plugins", plugins}, {"leaving", leaving}, {"old", oldProject}};
     if (work.empty() || (!scenarios.contains(scenario))) { std::cerr << "usage: SCENARIO --work-dir=DIRECTORY\n"; return 2; }
     fs::remove_all(work);
     fs::create_directories(work);

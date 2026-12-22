@@ -34,7 +34,7 @@ menu entry.
 | A sky from a panorama, and the light and reflections of it; made, turned and edited in Studio | Tested by number, by picture on both renderers, and with the mouse. A panorama of 2048 x 1024 takes 0.16 s once, when it is first drawn; turning it 7 ms. 8 bits a colour, no HDR | `EnvironmentLightTests`, `CnaGameplayPictures`, `EditorAssetTests`, `CnaStudioEditor_upkeep` |
 | Create a project, a behaviour, build, find the error, play, crash, stop | Tested | `CnaStudioGameWorkflow` |
 | Fields in the Inspector from the build's metadata, undo, save, reopen, live edit | Tested, except that the live edit's effect is checked only inside the runtime | `CnaStudioGameWorkflow`, `PlaySessionTests` |
-| Asset browser: folders, search, pictures, import, rename, move, copy, delete with undo, drop into the scene or onto a field | Tested. Dropping files from another program and the file chooser: written, **not exercised** | `EditorAssetTests`, `CnaStudioEditor_assets` |
+| Asset browser: folders, search, pictures, import, rename, move, copy, delete with undo, drop into the scene or onto a field | Tested, files dropped by another program and the import dialog too | `EditorAssetTests`, `CnaStudioEditor_assets`, `CnaStudioEditor_leaving` |
 | Files changed by other programs are noticed | Tested | `EditorAssetTests` |
 | Materials and import settings in the Inspector | Tested | `EditorAssetTests`, `CnaStudioEditor_assets` |
 | Assets by kind, favourites, those used last, ordered by name, kind, age or size, large pictures; what uses an asset and what it uses | Tested; the orders only by use | `EditorAssetTests`, `CnaStudioEditor_upkeep` |
@@ -71,7 +71,8 @@ menu entry.
 | Tiles: painting, erasing, filling, taking one, a sheet to choose from; another size of the map keeps every tile in its place | Tested | `EditorSessionTests`, `CnaStudioEditor_tiles` |
 | Studio as a package, `build/package/cna-studio`, 128 MB with the SDK | Tested on Debian 13 in a sandbox without this checkout: opens a project; makes, builds, plays and ships a 2D game | `CnaStudioPackageRunsAlone` |
 | Game > Make Finished Game writes `dist`, which runs without Studio, and removes what the project no longer has | Tested | `CnaStudioEditor_sprites` |
-| Preferences: interface size, external editor, build jobs, rescue copies, reopening the last project | Size, editor and keeping them are tested; build jobs and reopening are written, **not exercised**. The rows of a layout keep their share of the window, so a large interface may leave the picture narrow until View > Reset Layout | `CnaStudioEditor_layout` |
+| Preferences: interface size, external editor, build jobs, rescue copies, reopening the last project | Tested. The rows of a layout keep their share of the window, so a large interface may leave the picture narrow until View > Reset Layout | `CnaStudioEditor_layout`, `CnaStudioEditor_leaving` |
+| Leaving with unsaved work, by the menu, the keys or the close button of the window, asks first | Tested; a window manager's button is imitated by its message | `CnaStudioEditor_leaving` |
 | Text of a source file: byte-exact files, undo, UTF-8 and UTF-16 positions, tabs, search | Tested | `CodeEditingTests` |
 | clangd: completion, diagnostics, go to definition, hover | Tested against clangd 19 | `CodeEditingTests` |
 | The game without Studio, SDK and checkout | Tested on Linux x86-64 | `CnaGameRunsWithoutStudio` |
@@ -136,7 +137,7 @@ Last results, 2026-12-22, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, with th
 
 | | |
 |---|---|
-| CNA enabled, `-LE slow` | 43 of 43, 170 s with four at a time, on a busy machine |
+| CNA enabled, `-LE slow` | 44 of 44, 127 s with four at a time |
 | `-L slow` | 8 of 8, 119 s with a warm compiler cache |
 | Without CNA, Debug with AddressSanitizer (`build-asan/`) | 18 of 18, nothing reported, 55 s |
 
@@ -172,3 +173,4 @@ Completion and checking need clangd and the first build, which writes the compil
 1. Trying the package on another distribution. It needs CMake,
    Ninja and a C++23 compiler there, as for any game project, and the C++ library it was built with or a newer one.
 2. CI is written for the editor and has run nowhere: there is no remote.
+3. A debugger in the Code mode, through the debug adapter of LLDB or GDB: breakpoints, stepping, variables.

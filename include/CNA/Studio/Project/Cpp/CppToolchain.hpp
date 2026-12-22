@@ -76,6 +76,9 @@ namespace CNA::Studio
 
         /** @brief Where that SDK is. */
         std::string gameplaySdk;
+
+        /** @brief How many files are compiled at once; 0 leaves it to the environment, or else to Studio. */
+        int jobs = 0;
     };
 
     /**

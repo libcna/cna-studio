@@ -219,10 +219,10 @@ namespace CNA::Studio
         build.arguments = {"--build", buildDirectory, "--config", configuration};
         // A bare --parallel takes every core, and Studio has to stay usable while it builds. CMake
         // reads CMAKE_BUILD_PARALLEL_LEVEL itself, for whoever wants another number.
-        if (std::getenv("CMAKE_BUILD_PARALLEL_LEVEL") == nullptr)
+        if (request.jobs > 0 || std::getenv("CMAKE_BUILD_PARALLEL_LEVEL") == nullptr)
         {
             build.arguments.push_back("--parallel");
-            build.arguments.push_back(std::to_string(kStudioDefaultBuildJobs));
+            build.arguments.push_back(std::to_string(request.jobs > 0 ? request.jobs : kStudioDefaultBuildJobs));
         }
 
         if (kind == StudioBuildKind::Incremental)

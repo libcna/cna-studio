@@ -93,9 +93,10 @@ namespace CNA::Studio
 
             [[nodiscard]] StudioBuildJob planBuild(
                 const Project& project, const StudioToolchainReport& toolchain,
-                StudioBuildKind kind) const override
+                StudioBuildKind kind, int jobs) const override
             {
-                const BuildRequest request = requestFor(project, toolchain);
+                BuildRequest request = requestFor(project, toolchain);
+                request.jobs = jobs;
 
                 StudioBuildJob job;
                 job.buildDirectory = request.buildDirectory.empty()

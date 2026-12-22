@@ -348,7 +348,9 @@ target_link_libraries(cna-studio-editor-core PUBLIC cna-studio-context cna-studi
 # cna-studio-editor -- the editor itself: CNAUI's nodes round a picture that the gameplay runtime
 # draws. The window is a library of its own so that tests can hold it.
 if(CNA_STUDIO_WITH_CNA AND CNA_STUDIO_BUILD_EDITOR)
+    find_package(SDL3 CONFIG REQUIRED)  # The one CNA found: SDL3_DIR is in the cache.
     add_library(cna-studio-editor-window STATIC
+        src/editor/WindowEvents.cpp
         src/editor/CodePane.cpp
         src/editor/CodeView.cpp
         src/editor/EditorGame.cpp
@@ -361,7 +363,8 @@ if(CNA_STUDIO_WITH_CNA AND CNA_STUDIO_BUILD_EDITOR)
         src/editor/Style.cpp
         src/editor/ViewPainter.cpp)
     target_include_directories(cna-studio-editor-window PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/editor")
-    target_link_libraries(cna-studio-editor-window PUBLIC cna-studio-editor-core cna-studio-workspace cna-gameplay cnaui::cna cnaui::controls)
+    target_link_libraries(cna-studio-editor-window PUBLIC cna-studio-editor-core cna-studio-workspace cna-gameplay cnaui::cna cnaui::controls
+        PRIVATE SDL3::SDL3)
     add_executable(cna-studio-editor src/editor/Main.cpp)
     target_link_libraries(cna-studio-editor PRIVATE cna-studio-editor-window cna-studio-plugins)
     # A plugin finds Studio's functions in the program that loads it, as with cna-studio below.

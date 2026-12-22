@@ -88,7 +88,7 @@ namespace
             return "the stub language cannot build anything";
         }
         [[nodiscard]] StudioBuildJob planBuild(const Project&, const StudioToolchainReport&,
-                                               StudioBuildKind) const override
+                                               StudioBuildKind, int) const override
         {
             return StudioBuildJob{};
         }

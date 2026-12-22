@@ -4,10 +4,12 @@
 #include <chrono>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include <CNAUI/cna/UiComponent.hpp>
 
+#include "WindowEvents.hpp"
 #include "EditorWindow.hpp"
 #include "ViewPainter.hpp"
 #include "Microsoft/Xna/Framework/Game.hpp"
@@ -69,5 +71,6 @@ namespace CNA::Studio::Editor
         std::unique_ptr<SceneViewport> view_;
         std::unique_ptr<EditorWindow> window_;
         std::unique_ptr<ViewPainter> painter_;
+        std::optional<WindowEvents> events_;
     };
 }

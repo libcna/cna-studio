@@ -215,6 +215,9 @@ CNA_STUDIO_TEST(AGameplayBuildFindsItsSdkAndKeepsToAFewCores)
     CNA_STUDIO_EXPECT(has(steps.front(), "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"));
     CNA_STUDIO_EXPECT(steps.front().toCommandLine().find("CNA_GRAPHICS_RENDERER") == std::string::npos);
     if (std::getenv("CMAKE_BUILD_PARALLEL_LEVEL") == nullptr) { CNA_STUDIO_EXPECT(steps.back().arguments.back() == "3"); }
+    // Asked for, it holds whatever the environment says.
+    request.jobs = 7;
+    CNA_STUDIO_EXPECT(planBuild(request, StudioBuildKind::Incremental).back().arguments.back() == "7");
 }
 
 CNA_STUDIO_TEST(ExportingAGameplayProjectCopiesWhatIsTheUsers)

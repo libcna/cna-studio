@@ -213,7 +213,7 @@ namespace CNA::Studio::Editor
                                 menuItem("_Save", "save", "Shortcut+S", [this] { save(); }),
                                 menuItem("Save Scene _As\u2026", "save-as", "Shortcut+Shift+S", [this] { saveAs(); }),
                                 menuItem("Save _Picture", "save-picture", "F12", [this] { savePicture(); }), line(),
-                                menuItem("_Quit", "quit", "Shortcut+Q", [this] { whenSaved([this] { if (onQuit) { onQuit(); } }); }));
+                                menuItem("_Quit", "quit", "Shortcut+Q", [this] { close(); }));
         undoItem_ = menuItem("_Undo", "undo-item", "Shortcut+Z", [this] { undo(); });
         redoItem_ = menuItem("_Redo", "redo-item", "Shortcut+Shift+Z", [this] { redo(); });
         convertItem_ = menuItem("Convert Scene to +Y Up", "convert", "", [this] { (void)session_.convertToYUp(); });
@@ -1285,6 +1285,12 @@ namespace CNA::Studio::Editor
         alert->initOwner(&stage_);
         dialog_ = alert;
         alert->show();
+    }
+
+    void EditorWindow::close()
+    {
+        if ((session_.isModified() || code_.isModified()) && dialog_ != nullptr && dialog_->isShowing()) { return; }
+        whenSaved([this] { if (onQuit) { onQuit(); } });
     }
 
     void EditorWindow::whenSaved(std::function<void()> go)
