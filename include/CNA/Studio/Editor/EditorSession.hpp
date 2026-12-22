@@ -10,8 +10,18 @@
  * Knows nothing of windows, so the workflows are tested without one.
  */
 
+#include <chrono>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "CNA/Studio/Assets/AssetWatcher.hpp"
+#include "CNA/Studio/Assets/MaterialDocument.hpp"
 #include "CNA/Studio/GameWorkflow.hpp"
+#include "CNA/Studio/Scene/PrefabCommands.hpp"
 #include "CNA/Studio/StudioContext.hpp"
+#include "CNA/Studio/StudioRecovery.hpp"
 #include "CNA/Studio/Ui/StudioLog.hpp"
 
 namespace CNA::Studio::Editor
@@ -72,16 +82,71 @@ namespace CNA::Studio::Editor
         /** @brief Turns a +Y down scene into a +Y up one, as one step that can be undone. */
         bool convertToYUp();
 
+        // --- Assets. Every one of these is a step of undo and reports a refusal in the log. ---------
+
+        /** @brief Shows the asset in the Inspector; no entity stays selected. */
+        void selectAsset(const Uuid& asset);
+        bool renameAsset(const Uuid& asset, const std::string& name);
+        /** @param folder In the project, such as `Assets/Textures`. */
+        bool moveAsset(const Uuid& asset, const std::string& folder);
+        bool moveFolder(const std::string& folder, const std::string& newFolder);
+        Uuid duplicateAsset(const Uuid& asset);
+        bool deleteAsset(const Uuid& asset);
+        /** @brief Copies files of the computer into the project. This is not undone. @return The new assets. */
+        std::vector<Uuid> importFiles(const std::vector<std::string>& paths, const std::string& folder = {});
+        Uuid createMaterial(const std::string& folder = {});
+        /** @param field What is edited, for merging the steps of one gesture. */
+        void setMaterial(const Uuid& asset, const MaterialDocument& material, const std::string& field, bool interaction = false);
+        void setImportSetting(const Uuid& asset, const std::string& name, const PropertyValue& value, bool interaction = false);
+        /** @brief Puts a texture, model or prefab into the scene. @return The new entity. */
+        Uuid placeAsset(const Uuid& asset, const std::optional<StudioVector3>& position = {}, const Uuid& parent = {});
+
+        /** @brief Makes a prefab of an entity and what is below it; the entity becomes its first instance. */
+        Uuid createPrefab(const Uuid& entity);
+        /** @brief The instance that an entity belongs to, or nothing. */
+        [[nodiscard]] Uuid prefabInstanceOf(const Uuid& entity) const;
+        [[nodiscard]] std::vector<PrefabOverride> prefabOverrides(const Uuid& instance);
+        /** @brief Writes what is different in this instance into the prefab. */
+        bool applyPrefab(const Uuid& instance);
+        bool revertPrefab(const Uuid& instance);
+
+        /** @brief Assets whose files changed since the last call; what was drawn from them is out of date. */
+        [[nodiscard]] std::vector<Uuid> takeChangedAssets() { return std::exchange(changedAssets_, {}); }
+        [[nodiscard]] std::uint64_t assetRevision() const { return assetRevision_; }
+
+        // --- Work that was not saved when Studio ended ------------------------------------------------
+
+        [[nodiscard]] StudioRecoverySession& recovery() { return recovery_; }
+        /** @brief Shows the scene as it was when Studio ended. */
+        bool recover();
+
         /** @brief Listens to the build and the game. Once per frame. */
         void poll();
 
     private:
         void changed() { ++revision_; }
         void mirror(const StudioCommand* command);
+        /** @brief Runs a command that says itself whether it can. */
+        template <typename Command>
+        bool attempt(std::unique_ptr<Command> command);
+        void assetChanged(const Uuid& asset);
+        void rescanAssets();
+        void pollAssets(double seconds);
+        /** @brief After a command was undone or done again that may have changed files. */
+        void filesMayHaveChanged(const StudioCommand* command);
+        [[nodiscard]] std::string assetFolder(const std::string& folder) const;
+        [[nodiscard]] std::string freeAssetPath(const std::string& folder, const std::string& stem, const std::string& extension) const;
 
         StudioLog log_;
         StudioContext studio_;
         GameWorkflow game_{studio_};
+        StudioRecoverySession recovery_{studio_};
+        AssetWatcher watcher_;
+        std::vector<Uuid> changedAssets_;
+        std::uint64_t assetRevision_ = 1;
+        std::chrono::steady_clock::time_point lastPoll_ = std::chrono::steady_clock::now();
+        double sinceScan_ = 0.0;
+        std::string folderTimes_;
         std::uint64_t revision_ = 1;
         std::uint64_t sceneRevision_ = 1;
     };

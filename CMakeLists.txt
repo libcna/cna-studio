@@ -499,7 +499,8 @@ target_link_libraries(cna-studio-shell-panels PUBLIC cna-studio-ui-core cna-stud
 add_library(cna-studio-editor-core STATIC
     src/editor/CodeWorkspace.cpp
     src/editor/EditorSession.cpp
-    src/editor/SceneViewport.cpp)
+    src/editor/SceneViewport.cpp
+    src/editor/SessionAssets.cpp)
 target_link_libraries(cna-studio-editor-core PUBLIC cna-studio-context cna-studio-code)
 
 # cna-studio-editor -- the editor itself: CNAUI's nodes round a picture that the gameplay runtime

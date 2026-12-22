@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: MS-PL
+#include "TestHarness.hpp"
+
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <thread>
+
+#include "CNA/Studio/Assets/AssetDatabase.hpp"
+#include "CNA/Studio/Editor/EditorSession.hpp"
+#include "CNA/Studio/Scene/BuiltinComponents.hpp"
+
+using namespace CNA::Studio;
+using namespace CNA::Studio::Editor;
+namespace fs = std::filesystem;
+
+namespace
+{
+    std::string read(const fs::path& path)
+    {
+        std::ifstream stream{path, std::ios::binary};
+        return {std::istreambuf_iterator<char>{stream}, {}};
+    }
+
+    struct Project3D
+    {
+        explicit Project3D(const std::string& name) : folder(fs::temp_directory_path() / ("cna-studio-assets-" + name))
+        {
+            fs::remove_all(folder);
+            session.recovery().setDirectory((folder / "recovery").string());
+            CNA_STUDIO_EXPECT(session.createProject("Game", (folder / "Game").string(), "game-3d").empty());
+            root = session.studio().getProject().getRootPath();
+        }
+        ~Project3D() { fs::remove_all(folder); }
+        const AssetRecord* asset(const Uuid& id) const { return session.studio().getAssets().find(id); }
+        std::string pathOf(const Uuid& id) const { return asset(id) != nullptr ? asset(id)->sourcePath : std::string{}; }
+        void pollFor(int milliseconds)
+        {
+            const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds{milliseconds};
+            while (std::chrono::steady_clock::now() < end) { session.poll(); std::this_thread::sleep_for(std::chrono::milliseconds{10}); }
+        }
+        fs::path folder, root;
+        EditorSession session;
+    };
+    const fs::path kExamples = fs::path{CNA_STUDIO_SOURCE_ROOT} / "examples/HelloSprites/Assets";
+}
+
+CNA_STUDIO_TEST(FilesAreCopiedIntoTheProjectWithoutReplacingOthers)
+{
+    Project3D it{"import"};
+    const std::string picture = (kExamples / "Textures/player.png").string();
+    const auto first = it.session.importFiles({picture}, "Assets/Textures");
+    const auto second = it.session.importFiles({picture, "/none/such.png"}, "Assets/Textures");
+    CNA_STUDIO_EXPECT_EQ(first.size(), std::size_t{1});
+    CNA_STUDIO_EXPECT_EQ(second.size(), std::size_t{1});
+    CNA_STUDIO_EXPECT_EQ(it.pathOf(first.front()), std::string{"Assets/Textures/player.png"});
+    CNA_STUDIO_EXPECT_EQ(it.pathOf(second.front()), std::string{"Assets/Textures/player 2.png"});
+    CNA_STUDIO_EXPECT(it.asset(first.front())->type == AssetType::Texture2D);
+    CNA_STUDIO_EXPECT(it.session.studio().getSelectedAsset() == second.front());
+}
+
+CNA_STUDIO_TEST(AnAssetKeepsItsIdentityWhenItIsRenamedMovedDeletedAndUndone)
+{
+    Project3D it{"move"};
+    const Uuid id = it.session.importFiles({(kExamples / "Textures/player.png").string()}).front();
+    CNA_STUDIO_EXPECT(it.session.renameAsset(id, "hero.png"));
+    CNA_STUDIO_EXPECT_EQ(it.pathOf(id), std::string{"Assets/hero.png"});
+    CNA_STUDIO_EXPECT(!it.session.renameAsset(id, "a/b.png"));
+    CNA_STUDIO_EXPECT(it.session.moveAsset(id, "Assets/People"));
+    CNA_STUDIO_EXPECT(fs::exists(it.root / "Assets/People/hero.png"));
+    const Uuid copy = it.session.duplicateAsset(id);
+    CNA_STUDIO_EXPECT(copy.isValid() && copy != id && it.session.studio().getSelectedAsset() == copy);
+    CNA_STUDIO_EXPECT(it.session.deleteAsset(id));
+    CNA_STUDIO_EXPECT(!fs::exists(it.root / "Assets/People/hero.png"));
+    CNA_STUDIO_EXPECT(it.session.undo());
+    CNA_STUDIO_EXPECT(fs::exists(it.root / "Assets/People/hero.png"));
+    CNA_STUDIO_EXPECT_EQ(it.pathOf(id), std::string{"Assets/People/hero.png"});
+    CNA_STUDIO_EXPECT(it.session.undo());
+    CNA_STUDIO_EXPECT(!fs::exists(it.root / fs::path{"Assets/People/hero 2.png"}) && it.asset(id) != nullptr);
+    CNA_STUDIO_EXPECT(it.session.undo() && it.session.undo());
+    CNA_STUDIO_EXPECT_EQ(it.pathOf(id), std::string{"Assets/player.png"});
+}
+
+CNA_STUDIO_TEST(AMaterialIsMadeEditedInOneStepPerGestureAndUndone)
+{
+    Project3D it{"material"};
+    const Uuid id = it.session.createMaterial();
+    CNA_STUDIO_EXPECT(id.isValid());
+    const fs::path file = it.root / it.pathOf(id);
+    const std::string fresh = read(file);
+    (void)it.session.takeChangedAssets();
+    MaterialDocument material;
+    CNA_STUDIO_EXPECT(loadMaterialDocument(it.session.studio().getAssets(), id, material) == MaterialLoadProblem::None);
+    const std::size_t steps = it.session.studio().getHistory().getCount();
+    for (const float value : {0.2f, 0.5f, 0.8f}) { material.metallic = value; it.session.setMaterial(id, material, "metallic", true); }
+    it.session.endInteraction();
+    CNA_STUDIO_EXPECT_EQ(it.session.studio().getHistory().getCount(), steps + 1);
+    const std::vector<Uuid> changed = it.session.takeChangedAssets();
+    CNA_STUDIO_EXPECT(std::find(changed.begin(), changed.end(), id) != changed.end());
+    MaterialDocument stored;
+    (void)loadMaterialDocument(it.session.studio().getAssets(), id, stored);
+    CNA_STUDIO_EXPECT_EQ(stored.metallic, 0.8f);
+    CNA_STUDIO_EXPECT(it.session.undo());
+    CNA_STUDIO_EXPECT_EQ(read(file), fresh);
+    CNA_STUDIO_EXPECT(it.session.createMaterial() != id);
+    CNA_STUDIO_EXPECT(it.session.undo() && it.session.undo());
+    CNA_STUDIO_EXPECT(!fs::exists(file));
+}
+
+CNA_STUDIO_TEST(ATextureOrAModelBecomesAnEntityWhereItIsDropped)
+{
+    Project3D it{"place"};
+    const Uuid model = it.session.importFiles({(kExamples / "Models/Crate.gltf").string()}, "Assets/Models").front();
+    const Uuid made = it.session.placeAsset(model, StudioVector3{1, 2, 3});
+    const StudioEntity* entity = it.session.scene().findEntity(made);
+    CNA_STUDIO_EXPECT(entity != nullptr && entity->findComponent(BuiltinComponentIds::kModelRenderer) != nullptr);
+    CNA_STUDIO_EXPECT(entity->findComponent(BuiltinComponentIds::kTransform)->getProperty("position").get<StudioVector3>() == (StudioVector3{1, 2, 3}));
+    CNA_STUDIO_EXPECT(it.session.studio().getPrimarySelection() == made && !it.session.studio().getSelectedAsset().isValid());
+    CNA_STUDIO_EXPECT(!it.session.placeAsset(it.session.createMaterial()).isValid());
+}
+
+CNA_STUDIO_TEST(APrefabIsMadePlacedOverriddenAppliedAndReverted)
+{
+    Project3D it{"prefab"};
+    const Uuid box = it.session.create("mesh.box", {}, StudioVector3{0, 1, 0});
+    const Uuid child = it.session.create("mesh.sphere", box, StudioVector3{0, 1, 0});
+    CNA_STUDIO_EXPECT(it.session.rename(box, "Lamp"));
+    const Uuid prefab = it.session.createPrefab(box);
+    CNA_STUDIO_EXPECT(prefab.isValid() && it.session.prefabInstanceOf(child) == box);
+    const Uuid other = it.session.placeAsset(prefab, StudioVector3{5, 0, 0});
+    CNA_STUDIO_EXPECT(other.isValid() && other != box);
+    CNA_STUDIO_EXPECT_EQ(it.session.scene().getChildren(other).size(), std::size_t{1});
+
+    const auto colourOf = [&](const Uuid& id) { return it.session.scene().findEntity(id)->findComponent(BuiltinComponentIds::kMeshRenderer)->getProperty("color"); };
+    const PropertyValue red{StudioColor{255, 0, 0, 255}}, plain = colourOf(other);
+    it.session.setProperty(other, BuiltinComponentIds::kMeshRenderer, "color", red);
+    const auto isColour = [](const PrefabOverride& one) { return one.propertyName == "color"; };
+    auto overrides = it.session.prefabOverrides(other);
+    CNA_STUDIO_EXPECT(std::any_of(overrides.begin(), overrides.end(), isColour));
+    CNA_STUDIO_EXPECT(it.session.revertPrefab(other));
+    CNA_STUDIO_EXPECT(colourOf(other) == plain);
+    CNA_STUDIO_EXPECT(it.session.undo());
+    CNA_STUDIO_EXPECT(colourOf(other) == red);
+    CNA_STUDIO_EXPECT(it.session.applyPrefab(other));
+    overrides = it.session.prefabOverrides(other);
+    CNA_STUDIO_EXPECT(std::none_of(overrides.begin(), overrides.end(), isColour));
+    const Uuid third = it.session.placeAsset(prefab);
+    CNA_STUDIO_EXPECT(colourOf(third) == red);
+}
+
+CNA_STUDIO_TEST(FilesThatOtherProgramsAddOrChangeAreNoticed)
+{
+    Project3D it{"watch"};
+    it.pollFor(2200);
+    fs::create_directories(it.root / "Assets/New");
+    fs::copy_file(kExamples / "Textures/player.png", it.root / "Assets/New/outside.png");
+    it.pollFor(2600);
+    CNA_STUDIO_EXPECT(it.session.studio().getAssets().findByPath("Assets/New/outside.png") != nullptr);
+}
+
+CNA_STUDIO_TEST(WorkThatWasNotSavedIsOfferedAgain)
+{
+    const fs::path folder = fs::temp_directory_path() / "cna-studio-assets-recovery";
+    fs::remove_all(folder);
+    std::string project;
+    {
+        EditorSession session;
+        session.recovery().setDirectory((folder / "recovery").string());
+        CNA_STUDIO_EXPECT(session.createProject("Game", (folder / "Game").string(), "game-3d").empty());
+        project = session.studio().getProject().getFilePath();
+        session.recovery().setIntervalSeconds(0.01);
+        (void)session.create("mesh.box", {}, StudioVector3{0, 0, 0});
+        std::this_thread::sleep_for(std::chrono::milliseconds{30});
+        session.poll();
+    }
+    {
+        EditorSession session;
+        session.recovery().setDirectory((folder / "recovery").string());
+        CNA_STUDIO_EXPECT(session.openProject(project));
+        const std::size_t saved = session.scene().getEntityCount();
+        CNA_STUDIO_EXPECT(session.recovery().hasRecoverable());
+        CNA_STUDIO_EXPECT(session.recover());
+        CNA_STUDIO_EXPECT_EQ(session.scene().getEntityCount(), saved + 1);
+        CNA_STUDIO_EXPECT(session.isModified());
+        CNA_STUDIO_EXPECT(session.save());
+    }
+    EditorSession session;
+    session.recovery().setDirectory((folder / "recovery").string());
+    CNA_STUDIO_EXPECT(session.openProject(project) && !session.recovery().hasRecoverable());
+    fs::remove_all(folder);
+}

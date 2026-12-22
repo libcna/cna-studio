@@ -10,6 +10,7 @@ add_executable(cna-studio-tests
     GameplayProjectTests.cpp
     CodeEditingTests.cpp
     CodeCursorTests.cpp
+    EditorAssetTests.cpp
     CodeWorkspaceTests.cpp
     EditorSessionTests.cpp
     NumberTextTests.cpp

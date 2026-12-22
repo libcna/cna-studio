@@ -28,6 +28,9 @@ namespace CNA::Studio::Editor
         std::string problem;
         const bool opened = studio_.openProject(path, &problem);
         if (!opened) { studio_.log(LogSeverity::Error, "Cannot open '" + path + "': " + problem); }
+        folderTimes_.clear();
+        assetChanged({});
+        if (opened) { (void)recovery_.scan(); }
         ++sceneRevision_;
         changed();
         return opened;
@@ -64,9 +67,17 @@ namespace CNA::Studio::Editor
     {
         if (path.empty() && studio_.getScenePath().empty()) { return false; }
         const bool saved = studio_.saveScene(path);
-        if (saved) { studio_.log(LogSeverity::Info, "Saved " + studio_.getScenePath()); }
+        if (saved) { recovery_.discardForCurrentScene(); studio_.log(LogSeverity::Info, "Saved " + studio_.getScenePath()); }
         changed();
         return saved;
+    }
+
+    bool EditorSession::recover()
+    {
+        const bool recovered = recovery_.recover();
+        ++sceneRevision_;
+        changed();
+        return recovered;
     }
 
     std::string EditorSession::title() const
@@ -109,6 +120,7 @@ namespace CNA::Studio::Editor
         CommandHistory& history = studio_.getHistory();
         if (!history.undo()) { return false; }
         mirror(history.getCommandAt(history.getCursor()));
+        filesMayHaveChanged(history.getCommandAt(history.getCursor()));
         studio_.pruneSelection();
         changed();
         return true;
@@ -119,6 +131,7 @@ namespace CNA::Studio::Editor
         CommandHistory& history = studio_.getHistory();
         if (!history.redo()) { return false; }
         mirror(history.getCommandAt(history.getCursor() - 1));
+        filesMayHaveChanged(history.getCommandAt(history.getCursor() - 1));
         studio_.pruneSelection();
         changed();
         return true;
@@ -261,6 +274,10 @@ namespace CNA::Studio::Editor
     {
         const GameWorkflow::State before = game_.state();
         game_.poll();
+        const auto now = std::chrono::steady_clock::now();
+        const double seconds = std::chrono::duration<double>(now - std::exchange(lastPoll_, now)).count();
+        pollAssets(seconds);
+        recovery_.update(seconds);
         // A finished build may have brought other component types.
         if (before == GameWorkflow::State::Building && game_.state() != before) { changed(); }
     }

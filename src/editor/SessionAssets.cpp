@@ -1,0 +1,302 @@
+// SPDX-License-Identifier: MS-PL
+//
+// The part of EditorSession that works on the project's assets.
+#include "CNA/Studio/Editor/EditorSession.hpp"
+
+#include <algorithm>
+#include <filesystem>
+
+#include "CNA/Studio/Assets/AssetCommands.hpp"
+#include "CNA/Studio/Assets/AssetDatabase.hpp"
+#include "CNA/Studio/PrefabWorkflow.hpp"
+#include "CNA/Studio/Scene/AssetDrop.hpp"
+#include "CNA/Studio/Scene/BuiltinComponents.hpp"
+#include "CNA/Studio/Scene/EntityArchetypes.hpp"
+#include "CNA/Studio/Scene/PrefabDocument.hpp"
+#include "CNA/Studio/Scene/SceneCommands.hpp"
+#include "CNA/Studio/StudioAssetReload.hpp"
+
+namespace fs = std::filesystem;
+
+namespace CNA::Studio::Editor
+{
+    template <typename Command>
+    bool EditorSession::attempt(std::unique_ptr<Command> command)
+    {
+        if (!command->isValid())
+        {
+            studio_.log(LogSeverity::Error, command->getError());
+            return false;
+        }
+        execute(std::move(command));
+        return true;
+    }
+
+    std::string EditorSession::assetFolder(const std::string& folder) const { return folder.empty() ? studio_.getProject().getAssetDirectory() : folder; }
+
+    std::string EditorSession::freeAssetPath(const std::string& folder, const std::string& stem, const std::string& extension) const
+    {
+        // The disk is asked as well: a file that nobody has scanned yet would be overwritten.
+        for (int attempt = 1;; ++attempt)
+        {
+            const std::string path = folder + "/" + stem + (attempt == 1 ? std::string{} : " " + std::to_string(attempt)) + extension;
+            std::error_code code;
+            if (studio_.getAssets().findByPath(path) == nullptr && !fs::exists(studio_.getAssets().resolvePath(path), code)) { return path; }
+        }
+    }
+
+    void EditorSession::assetChanged(const Uuid& asset)
+    {
+        studio_.getDocuments().invalidate();
+        if (asset.isValid()) { studio_.getMeshes().invalidate(asset); }
+        changedAssets_.push_back(asset);
+        ++assetRevision_;
+        changed();
+    }
+
+    namespace
+    {
+        /** @brief Differs when a file was added to or taken from a folder. Far cheaper than a scan. */
+        std::string folderTimes(const fs::path& top)
+        {
+            std::error_code code;
+            std::string times = std::to_string(fs::last_write_time(top, code).time_since_epoch().count());
+            for (fs::recursive_directory_iterator it{top, fs::directory_options::skip_permission_denied, code}, end; !code && it != end; it.increment(code))
+            {
+                std::error_code other;
+                if (it->is_directory(other)) { times += it->path().filename().string() + std::to_string(it->last_write_time(other).time_since_epoch().count()); }
+            }
+            return times;
+        }
+    }
+
+    void EditorSession::rescanAssets()
+    {
+        const std::string folder = studio_.getProject().getAssetDirectory();
+        for (const std::string& warning : studio_.getAssets().scan(folder).warnings) { studio_.log(LogSeverity::Warning, warning); }
+        folderTimes_ = folderTimes(studio_.getAssets().resolvePath(folder));
+        assetChanged({});
+    }
+
+    void EditorSession::filesMayHaveChanged(const StudioCommand* command)
+    {
+        // Commands of the scene are by far the most, and leave files alone.
+        const bool files = dynamic_cast<const SetMaterialCommand*>(command) != nullptr || dynamic_cast<const MoveAssetCommand*>(command) != nullptr
+                           || dynamic_cast<const DuplicateAssetCommand*>(command) != nullptr || dynamic_cast<const DeleteAssetCommand*>(command) != nullptr
+                           || dynamic_cast<const SetImporterSettingCommand*>(command) != nullptr || dynamic_cast<const CreatePrefabCommand*>(command) != nullptr
+                           || dynamic_cast<const ApplyPrefabInstanceCommand*>(command) != nullptr || dynamic_cast<const CompositeCommand*>(command) != nullptr;
+        if (files && studio_.hasProject()) { rescanAssets(); }
+    }
+
+    void EditorSession::pollAssets(double seconds)
+    {
+        if (!studio_.hasProject()) { return; }
+        const StudioAssetReloadSinks sinks{[this](const Uuid& asset) { assetChanged(asset); },
+                                           [this](const Uuid& asset) { (void)game_.send(StudioMessage::makeReloadAsset(asset)); }};
+        const StudioAssetReloadResult result = studioPollAssetChanges(watcher_, studio_, sinks, seconds);
+        if (result.removed > 0) { assetChanged({}); }
+        sinceScan_ += seconds;
+        if (sinceScan_ < 2.0) { return; }
+        sinceScan_ = 0.0;
+        const std::string now = folderTimes(studio_.getAssets().resolvePath(studio_.getProject().getAssetDirectory()));
+        if (folderTimes_.empty()) { folderTimes_ = now; }
+        else if (now != folderTimes_) { rescanAssets(); }
+    }
+
+    void EditorSession::selectAsset(const Uuid& asset)
+    {
+        if (studio_.getSelectedAsset() == asset) { return; }
+        studio_.selectAsset(asset);
+        changed();
+    }
+
+    bool EditorSession::renameAsset(const Uuid& asset, const std::string& name)
+    {
+        const AssetRecord* record = studio_.getAssets().find(asset);
+        if (record == nullptr) { return false; }
+        if (const std::string problem = describeStudioAssetNameProblem(name); !problem.empty()) { studio_.log(LogSeverity::Error, problem); return false; }
+        if (!attempt(std::make_unique<MoveAssetCommand>(studio_.getAssets(), asset, studioAssetPathRenamedTo(record->sourcePath, name)))) { return false; }
+        assetChanged({});
+        return true;
+    }
+
+    bool EditorSession::moveAsset(const Uuid& asset, const std::string& folder)
+    {
+        const AssetRecord* record = studio_.getAssets().find(asset);
+        if (record == nullptr) { return false; }
+        const std::string path = assetFolder(folder) + "/" + fs::path{record->sourcePath}.filename().string();
+        if (path == record->sourcePath) { return false; }
+        if (!attempt(std::make_unique<MoveAssetCommand>(studio_.getAssets(), asset, path))) { return false; }
+        assetChanged({});
+        return true;
+    }
+
+    bool EditorSession::moveFolder(const std::string& folder, const std::string& newFolder)
+    {
+        std::string problem;
+        std::unique_ptr<StudioCommand> command = studioMoveFolderCommand(studio_.getAssets(), folder, newFolder, &problem);
+        if (command == nullptr) { studio_.log(LogSeverity::Error, problem); return false; }
+        execute(std::move(command));
+        assetChanged({});
+        return true;
+    }
+
+    Uuid EditorSession::duplicateAsset(const Uuid& asset)
+    {
+        auto command = std::make_unique<DuplicateAssetCommand>(studio_.getAssets(), asset);
+        const Uuid copy = command->getCopyId();
+        if (!attempt(std::move(command))) { return {}; }
+        assetChanged({});
+        selectAsset(copy);
+        return copy;
+    }
+
+    bool EditorSession::deleteAsset(const Uuid& asset)
+    {
+        if (!attempt(std::make_unique<DeleteAssetCommand>(studio_.getAssets(), asset))) { return false; }
+        if (studio_.getSelectedAsset() == asset) { studio_.selectAsset({}); }
+        assetChanged({});
+        return true;
+    }
+
+    std::vector<Uuid> EditorSession::importFiles(const std::vector<std::string>& paths, const std::string& folder)
+    {
+        std::vector<Uuid> made;
+        if (!studio_.hasProject()) { return made; }
+        std::vector<std::string> written;
+        for (const std::string& source : paths)
+        {
+            const fs::path from{source};
+            std::error_code code;
+            if (!fs::is_regular_file(from, code)) { studio_.log(LogSeverity::Warning, "'" + source + "' is not a file."); continue; }
+            const std::string to = freeAssetPath(assetFolder(folder), from.stem().string(), from.extension().string());
+            const fs::path absolute = studio_.getAssets().resolvePath(to);
+            fs::create_directories(absolute.parent_path(), code);
+            fs::copy_file(from, absolute, code);
+            if (code) { studio_.log(LogSeverity::Error, "'" + source + "' could not be copied: " + code.message()); continue; }
+            written.push_back(to);
+        }
+        if (written.empty()) { return made; }
+        rescanAssets();
+        for (const std::string& path : written)
+        {
+            if (const AssetRecord* record = studio_.getAssets().findByPath(path)) { made.push_back(record->id); }
+        }
+        studio_.log(LogSeverity::Info, "Imported " + std::to_string(made.size()) + (made.size() == 1 ? " file." : " files."));
+        if (made.size() == 1) { selectAsset(made.front()); }
+        return made;
+    }
+
+    Uuid EditorSession::createMaterial(const std::string& folder)
+    {
+        if (!studio_.hasProject()) { return {}; }
+        const std::string path = freeAssetPath(assetFolder(folder), "New Material", ".cnamaterial");
+        const std::string absolute = studio_.getAssets().resolvePath(path);
+        std::error_code code;
+        fs::create_directories(fs::path{absolute}.parent_path(), code);
+        MaterialDocument material;
+        material.name = fs::path{path}.stem().string();
+        execute(std::make_unique<SetMaterialCommand>(absolute, material, "create"));
+        rescanAssets();
+        const AssetRecord* record = studio_.getAssets().findByPath(path);
+        if (record == nullptr) { studio_.log(LogSeverity::Error, "'" + path + "' could not be written."); return {}; }
+        const Uuid id = record->id;
+        selectAsset(id);
+        return id;
+    }
+
+    void EditorSession::setMaterial(const Uuid& asset, const MaterialDocument& material, const std::string& field, bool interaction)
+    {
+        const AssetRecord* record = studio_.getAssets().find(asset);
+        if (record == nullptr) { return; }
+        execute(std::make_unique<SetMaterialCommand>(studio_.getAssets().resolvePath(record->sourcePath), material, field), interaction);
+        assetChanged(asset);
+        (void)game_.send(StudioMessage::makeReloadAsset(asset));
+    }
+
+    void EditorSession::setImportSetting(const Uuid& asset, const std::string& name, const PropertyValue& value, bool interaction)
+    {
+        auto command = std::make_unique<SetImporterSettingCommand>(studio_.getAssets(), asset, name, value);
+        if (!command->isValid()) { return; }
+        execute(std::move(command), interaction);
+        assetChanged(asset);
+    }
+
+    Uuid EditorSession::placeAsset(const Uuid& asset, const std::optional<StudioVector3>& position, const Uuid& parent)
+    {
+        const AssetRecord* record = studio_.getAssets().find(asset);
+        if (record == nullptr) { return {}; }
+        Uuid made;
+        if (studioAssetDropKind(record->type) == StudioAssetDropKind::Prefab)
+        {
+            const PrefabDocument* prefab = studio_.getDocuments().prefab(studio_.getAssets(), asset, studio_.getComponentRegistry());
+            if (prefab == nullptr) { studio_.log(LogSeverity::Error, "'" + record->sourcePath + "' cannot be read."); return {}; }
+            auto command = std::make_unique<InstantiatePrefabCommand>(studio_.getScene(), *prefab, asset, parent);
+            if (!command->isValid()) { studio_.log(LogSeverity::Error, "'" + record->sourcePath + "' is empty."); return {}; }
+            made = command->getRootId();
+            auto all = std::make_unique<CompositeCommand>("Place " + fs::path{record->sourcePath}.stem().string());
+            all->add(std::move(command));
+            execute(std::move(all));
+            if (position)
+            {
+                execute(std::make_unique<SetPropertyCommand>(studio_.getScene(), made, BuiltinComponentIds::kTransform, "position", PropertyValue{*position}));
+            }
+        }
+        else
+        {
+            StudioEntity entity;
+            if (!studioEntityForAsset(studio_.getAssets(), asset, studio_.getComponentRegistry(), position.value_or(StudioVector3{}), entity))
+            {
+                studio_.log(LogSeverity::Warning, describeStudioAssetDropRefusal(*record));
+                return {};
+            }
+            entity.setParentId(parent);
+            if (scene().getCoordinates() == SceneCoordinates::YUp) { studioPrepareFor3D(entity); }
+            made = entity.getId();
+            execute(std::make_unique<CreateEntityCommand>(studio_.getScene(), std::move(entity)));
+        }
+        select(made);
+        return made;
+    }
+
+    Uuid EditorSession::createPrefab(const Uuid& entity)
+    {
+        if (!studio_.hasProject() || scene().findEntity(entity) == nullptr) { return {}; }
+        const std::string folder = studio_.getProject().getAssetDirectory() + "/Prefabs";
+        std::error_code code;
+        fs::create_directories(studio_.getAssets().resolvePath(folder), code);
+        auto command = std::make_unique<CreatePrefabCommand>(studio_.getScene(), studio_.getAssets(), entity, folder);
+        const Uuid made = command->getAssetId();
+        const std::string path = command->getRelativePath();
+        if (!attempt(std::move(command))) { return {}; }
+        studio_.log(LogSeverity::Info, "Created '" + path + "'.");
+        assetChanged({});
+        return made;
+    }
+
+    Uuid EditorSession::prefabInstanceOf(const Uuid& entity) const { return findInstanceRoot(scene(), entity); }
+
+    std::vector<PrefabOverride> EditorSession::prefabOverrides(const Uuid& instance)
+    {
+        const PrefabDocument* prefab = studio_.getDocuments().prefab(studio_.getAssets(), getPrefabAssetOf(scene(), instance), studio_.getComponentRegistry());
+        return prefab == nullptr ? std::vector<PrefabOverride>{} : findPrefabOverrides(scene(), instance, *prefab, studio_.getComponentRegistry());
+    }
+
+    bool EditorSession::applyPrefab(const Uuid& instance)
+    {
+        const Uuid asset = getPrefabAssetOf(scene(), instance);
+        if (!attempt(std::make_unique<ApplyPrefabInstanceCommand>(studio_.getScene(), studio_.getAssets(), studio_.getComponentRegistry(), instance))) { return false; }
+        assetChanged(asset);
+        return true;
+    }
+
+    bool EditorSession::revertPrefab(const Uuid& instance)
+    {
+        const PrefabDocument* prefab = studio_.getDocuments().prefab(studio_.getAssets(), getPrefabAssetOf(scene(), instance), studio_.getComponentRegistry());
+        if (prefab == nullptr) { return false; }
+        auto command = std::make_unique<RevertPrefabInstanceCommand>(studio_.getScene(), instance, *prefab);
+        if (!command->isValid()) { return false; }
+        execute(std::move(command));
+        return true;
+    }
+}
