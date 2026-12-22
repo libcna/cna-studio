@@ -950,6 +950,38 @@ namespace
         hand.until("and is not asked again", [&] { return panel.drawn == drawn; });
     }
 
+    /** @brief A project of Studio 1.0: it plays without being built, and can become a game with code. */
+    void oldProject(Hand& hand, const fs::path& work)
+    {
+        EditorGame& editor = hand.editor();
+        GameWorkflow& game = editor.session().game();
+        const auto state = [&] { return game.state(); };
+        hand.click("play");
+        hand.until("an old project plays at once", [&] { return state() == GameWorkflow::State::Playing; }, 20);
+        hand.until("and reports its frames", [&] { return game.frameStats()["framesPerSecond"].asNumber() > 0.0; }, 60);
+        const auto picture = [&](const std::string& name) {
+            hand.focusWindow();
+            hand.clickText("_File");
+            hand.click("save-picture");
+            const fs::path path = work / "HelloSprites/Captures" / name;
+            hand.until("a picture of the game: " + name, [&] { return !studioDecodeImageFile(path.string()).image.isEmpty(); });
+            return studioDecodeImageFile(path.string()).image;
+        };
+        const auto before = picture("Level01-1.png");
+        hand.until("it shows more than its background", [&] { return countDistinctColors(before.pixels.data(), before.pixels.size() / 4, 64) > 3; });
+        hand.click("pause");
+        hand.until("it pauses", [&] { return state() == GameWorkflow::State::Paused; });
+        hand.click("stop");
+        hand.until("Stop ends it", [&] { return state() == GameWorkflow::State::Idle && !game.player().isRunning(); });
+
+        hand.clickText("_Game");
+        hand.click("adopt");
+        hand.shoot("adopt");
+        hand.clickText("Make It a Game");
+        hand.until("it is a game with behaviours now", [&] { return game.isAvailable() && editor.session().scene().getName() == "Level01"; });
+        hand.until("with what builds it", [&] { return fs::exists(work / "HelloSprites/CMakeLists.txt"); });
+    }
+
     void sprites(Hand& hand, const fs::path& work)
     {
         EditorGame& editor = hand.editor();
@@ -1353,7 +1385,7 @@ int main(int argc, char** argv)
         else if (argument.starts_with("--graphics=")) { graphics = argument.substr(11); }
         else { scenario = argument; }
     }
-    const std::map<std::string, void (*)(Hand&, const fs::path&)> scenarios{{"editing", editing}, {"assets", assets}, {"recovery", recovery}, {"layout", layout}, {"code", writing}, {"behaviour", behaviour}, {"sprites", sprites}, {"tiles", tiles}, {"plugins", plugins}};
+    const std::map<std::string, void (*)(Hand&, const fs::path&)> scenarios{{"editing", editing}, {"assets", assets}, {"recovery", recovery}, {"layout", layout}, {"code", writing}, {"behaviour", behaviour}, {"sprites", sprites}, {"tiles", tiles}, {"plugins", plugins}, {"old", oldProject}};
     if (work.empty() || (!scenarios.contains(scenario))) { std::cerr << "usage: SCENARIO --work-dir=DIRECTORY\n"; return 2; }
     fs::remove_all(work);
     fs::create_directories(work);
@@ -1393,7 +1425,7 @@ int main(int argc, char** argv)
             (void)tree.addPanel(tree.split(tree.findPanel("inspector"), StudioDockSide::Left, 0.4f), "scene");
             if (!StudioWorkspaceStore{(fs::path{getStudioConfigDirectory()} / "editor-layout.json").string()}.saveNamed("scene", tree.toJson())) { std::cerr << "no layout written\n"; return 1; }
         }
-        if (scenario != "recovery" && !session.openProject(project)) { std::cerr << "the example does not open\n"; return 1; }
+        if (scenario != "recovery" && !session.openProject(scenario == "old" ? (work / "HelloSprites" / "HelloSprites.cnaproject").string() : project)) { std::cerr << "the example does not open\n"; return 1; }
     }
     CNA::GraphicsRendererType renderer{};
     if (!graphics.empty() && CNA::tryParseGraphicsRendererName(graphics, renderer)) { CNA::GraphicsRendererSelection::SetPreferred(renderer); }

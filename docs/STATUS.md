@@ -52,6 +52,9 @@ menu entry.
 | Moving and turning along the entity's own axes; the grid can be hidden | Tested; the grid only by use | `EditorSessionTests` |
 | Mouse as in Maya or Blender, speed of flying, direction of the wheel | Tested; the speed only by use | `EditorSessionTests` |
 | Light colours | Tested, looked at | `CnaStudioEditor_layout` |
+| Play of a 1.0 project without building it, by `cna-scene-player`. Unlike 1.0's player it also draws the models of a 2D scene | Tested in the window. Two pictures compared with 1.0's by eye | `CnaStudioEditor_old` |
+| Making a 1.0 project a game with C++ behaviours; files in the way are renamed, not lost | Tested, with a build | `GameplayProjectTests`, `CnaStudioGameWorkflow`, `CnaStudioEditor_old` |
+| A game ends when Studio is killed | The cause, an inherited connection, is tested. The killing itself was tried once by hand: 0.2 s | `PlayerTests` |
 | Named layouts; panels that float over the others inside the window | Tested | `CnaStudioEditor_layout` |
 | Loading the scene anew in the running game | Written; from the menu not tested | `GameWorkflowE2E` tests the message |
 | The history as a list; a click goes to that step | Tested | `EditorSessionTests`, `CnaStudioEditor_editing` |
@@ -69,13 +72,19 @@ menu entry.
 
 ## What the 1.0 interface has and the new editor does not
 
-Nothing that works. Two things look as if they were missing:
+- Build of an `XnaCompatible` project, and of a 1.0 project that keeps its own `CMakeLists.txt`. The new
+  editor builds only games on the gameplay runtime.
+- "Package" of a 1.0 project as C++ sources. `cna-studio --export` still does it.
+- Play of an `XnaCompatible` project. 1.0 opened its player without a scene, not the project's own program.
+
+Things that look missing and are not, or are missing in both:
 
 - A scene's sky (`.cnaenv`, in the scene's `environment`) is drawn and lights the scene in neither. CNA
-  dropped what 1.0 drew it with; 1.0 still offers the setting. Its values are read and kept. The next
-  rendering work here.
+  dropped what 1.0 drew it with; 1.0 still offers the setting. Its values are read and kept.
 - A plugin's panel cannot show pictures, take drops or open context menus. 1.0's native interface did not
   draw such panels at all.
+
+This list was compared command by command, once wrongly: Play of 1.0 projects was missing from it.
 
 ## Cost of the idle editor
 
@@ -116,8 +125,9 @@ cmake --build build --target cna-game-sdk && cmake --build build --target cna-st
 tools/verify-studio-package.sh build       # the packaged Studio, in a sandbox
 ```
 
-Last results, 2026-12-22, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, CNA enabled: **114 of
-114** CTest cases in 112 s with `-LE slow`, while another build was running.
+Last results, 2026-12-22, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, CNA enabled: **116 of
+116** CTest cases in 104 s with `-LE slow`. The AddressSanitizer and `slow` results below are older than
+the floating panels, the scene player and the conversion of 1.0 projects.
 
 Without CNA, Debug with AddressSanitizer (`build-asan/`, `-DCNA_STUDIO_WITH_CNA=OFF`): **77 of 77**, nothing
 reported, 259 s with three jobs on a busy machine.
@@ -150,5 +160,6 @@ Completion and checking need clangd and the first build, which writes the compil
 ## Next
 
 1. Audio, gamepad and mouse in a running game are written and not exercised.
-2. Milestone 5: leaving out the 1.0 interface; trying the package on another distribution. It needs CMake,
+2. Build and Play of projects with a `CMakeLists.txt` of their own, then leaving out the 1.0 interface.
+3. Trying the package on another distribution. It needs CMake,
    Ninja and a C++23 compiler there, as for any game project, and the C++ library it was built with or a newer one.

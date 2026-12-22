@@ -43,8 +43,22 @@ namespace CNA::Studio
         /** @brief How many files are compiled at once; 0 leaves it to Studio, which keeps to a few. */
         void setBuildJobs(int jobs) { buildJobs_ = jobs; }
         [[nodiscard]] State state() const { return state_; }
-        /** @brief Whether the open project is one whose game this can build and run. */
+        /** @brief Whether the open project is a game with behaviours, which this builds and runs. */
         [[nodiscard]] bool isAvailable() const;
+        /** @brief Whether Play works: such a game, or a 1.0 project with scenes, which the scene player shows. */
+        [[nodiscard]] bool canPlay() const { return isAvailable() || isScenesOnly(); }
+        /** @brief Whether the open project is one of 1.0 with scenes: no behaviours, and nothing to build for Play. */
+        [[nodiscard]] bool isScenesOnly() const;
+        /** @brief The program that plays such a project, or empty. Lies beside Studio. */
+        [[nodiscard]] static std::string scenePlayer();
+        /**
+         * @brief Makes a 1.0 project a game with behaviours: gives it the files such a game is built with.
+         *
+         * A file in the way is not lost: it stays beside the new one, with `.studio-1.0` after its
+         * name. Scenes and assets are not touched. The project has to be opened again afterwards.
+         * @return What is wrong, or an empty string; then nothing was changed.
+         */
+        std::string adoptGameplay();
 
         /**
          * @brief Writes a new behaviour and, given an entity, adds it there as one undoable step.
@@ -90,7 +104,7 @@ namespace CNA::Studio
 
     private:
         void finishBuild();
-        bool launch();
+        bool launch(const std::string& executable);
         [[nodiscard]] std::string relativeScenePath() const;
         /** @brief Compilers name files as the build tool passed them, mostly relative to its directory. */
         [[nodiscard]] std::string pathInProject(const std::string& reported) const;

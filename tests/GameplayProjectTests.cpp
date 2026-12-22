@@ -243,3 +243,37 @@ CNA_STUDIO_TEST(ExportingAGameplayProjectCopiesWhatIsTheUsers)
     }
     CNA_STUDIO_EXPECT(!fs::exists(out / "build") && !fs::exists(out / "Exported"));
 }
+
+CNA_STUDIO_TEST(AProjectOfStudio1BecomesAGameWithBehavioursAndLosesNothing)
+{
+    GameProject project{"empty-2d"};
+    GameWorkflow game{project.studio};
+    CNA_STUDIO_EXPECT(!game.isAvailable() && game.isScenesOnly() && game.canPlay());
+    CNA_STUDIO_EXPECT(!game.build());
+    CNA_STUDIO_EXPECT(project.log.find("Make It a C++ Game") != std::string::npos);
+
+    const std::string cmake = "# mine\n" + project.read(project.root / "CMakeLists.txt");
+    project.write("CMakeLists.txt", cmake);
+    project.write("README.md", "my words");
+    const std::string main = project.read(project.root / "Source/Main.cpp"), scene = project.read(project.studio.getScenePath());
+    CNA_STUDIO_EXPECT(!main.empty());
+
+    // What would be written over stops it before anything is changed.
+    const std::string before = project.read(project.made.projectFilePath);
+    project.write("Source/Main.cpp.studio-1.0", "older");
+    CNA_STUDIO_EXPECT(!game.adoptGameplay().empty());
+    CNA_STUDIO_EXPECT(project.read(project.root / "CMakeLists.txt") == cmake && project.read(project.made.projectFilePath) == before);
+    fs::remove(project.root / "Source/Main.cpp.studio-1.0");
+
+    CNA_STUDIO_EXPECT_EQ(game.adoptGameplay(), std::string{});
+    CNA_STUDIO_EXPECT(project.read(project.root / "CMakeLists.txt.studio-1.0") == cmake && project.read(project.root / "Source/Main.cpp.studio-1.0") == main);
+    CNA_STUDIO_EXPECT(!fs::exists(project.root / "Source/Main.cpp"));
+    CNA_STUDIO_EXPECT(project.read(project.root / "CMakeLists.txt").find("cna_gameplay_add_game") != std::string::npos);
+    CNA_STUDIO_EXPECT(project.read(project.root / "README.md") == "my words" && project.read(project.studio.getScenePath()) == scene);
+
+    StudioContext again;
+    GameWorkflow there{again};
+    CNA_STUDIO_EXPECT(again.openProject(project.made.projectFilePath) && there.isAvailable() && !there.isScenesOnly());
+    CNA_STUDIO_EXPECT(there.createBehaviour("Mover").succeeded());
+    CNA_STUDIO_EXPECT(!there.adoptGameplay().empty());
+}

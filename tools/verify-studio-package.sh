@@ -22,6 +22,7 @@ inside() {
         --proc /proc --dev /dev --tmpfs /tmp --bind "$work" /work \
         --ro-bind "$package/sdk" /opt/cna-studio/sdk --ro-bind "$package/share" /opt/cna-studio/share \
         --ro-bind "$package/bin/cna-studio-editor" /opt/cna-studio/bin/cna-studio-editor \
+        --ro-bind "$package/bin/cna-scene-player" /opt/cna-studio/bin/cna-scene-player \
         --ro-bind "$build/tests/cna-studio-editor-e2e" /opt/cna-studio/bin/window-test \
         --dir "$root/tests" --ro-bind "$root/examples/HelloSprites/Assets/Textures" "$root/examples/HelloSprites/Assets/Textures" \
         --clearenv --setenv PATH /usr/bin:/bin --setenv HOME /work/home --setenv CCACHE_DISABLE 1 --setenv CMAKE_BUILD_PARALLEL_LEVEL 3 \

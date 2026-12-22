@@ -48,9 +48,11 @@ namespace CNA::Studio
 
         void closeSocket(SocketHandle handle) { closesocket(handle); }
 
-        bool setNonBlocking(SocketHandle handle)
+        /** @brief Never waits, and belongs to this process alone: see below. */
+        bool prepare(SocketHandle handle)
         {
             u_long mode = 1;
+            (void)SetHandleInformation(reinterpret_cast<HANDLE>(handle), HANDLE_FLAG_INHERIT, 0);
             return ioctlsocket(handle, FIONBIO, &mode) == 0;
         }
 
@@ -73,8 +75,15 @@ namespace CNA::Studio
         void ensureWinsock() {}
         void closeSocket(SocketHandle handle) { ::close(handle); }
 
-        bool setNonBlocking(SocketHandle handle)
+        /**
+         * @brief Never waits, and belongs to this process alone.
+         *
+         * A game that inherited Studio's socket would keep its own connection alive after Studio is
+         * gone, and would never end.
+         */
+        bool prepare(SocketHandle handle)
         {
+            if (::fcntl(handle, F_SETFD, FD_CLOEXEC) != 0) { return false; }
             const int flags = ::fcntl(handle, F_GETFL, 0);
             if (flags < 0) { return false; }
             return ::fcntl(handle, F_SETFL, flags | O_NONBLOCK) == 0;
@@ -232,7 +241,7 @@ namespace CNA::Studio
             impl_->port = ntohs(bound.sin_port);
         }
 
-        setNonBlocking(impl_->listener);
+        prepare(impl_->listener);
         impl_->state = ChannelState::Listening;
         impl_->error.clear();
         return true;
@@ -246,7 +255,7 @@ namespace CNA::Studio
         if (accepted == kInvalidSocket) { return false; }
 
         impl_->peer = accepted;
-        setNonBlocking(impl_->peer);
+        prepare(impl_->peer);
         disableNagle(impl_->peer);
 
         // The listener is closed once a peer arrives: the bridge is strictly one editor to one
@@ -269,7 +278,7 @@ namespace CNA::Studio
             return false;
         }
 
-        setNonBlocking(impl_->peer);
+        prepare(impl_->peer);
         disableNagle(impl_->peer);
 
         sockaddr_in address{};

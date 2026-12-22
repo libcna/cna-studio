@@ -222,6 +222,7 @@ namespace CNA::Studio::Editor
         layerMenu_->setOnShowing([this](event::Event&) { fillLayerMenu(); });
         layerMenu_->getItems().add(line());
         entity->getItems().addAll(line(), groupItem_, ungroupItem_, line(), layerMenu_, menuItem("La_yers\u2026", "layers", "", [this] { editLayers(); }));
+        adoptItem_ = menuItem("Make It a C++ _Game\u2026", "adopt", "", [this] { adoptGameplay(); });
         auto game = std::make_shared<Menu>("_Game");
         game->getItems().addAll(menuItem("_Play", "play-item", "F5", [this] { playOrResume(); }), menuItem("_Stop", "stop-item", "Shift+F5", [this] { session_.game().stop(); }),
                                 menuItem("_Restart", "restart", "Shortcut+Shift+F5", [this] { restart(); }),
@@ -230,7 +231,7 @@ namespace CNA::Studio::Editor
                                 menuItem("_Clean Build", "clean-build", "", [this] { if (saveCode()) { dock_.select("build"); (void)session_.game().build(StudioBuildKind::Clean); } }),
                                 menuItem("Make Finished _Game", "package", "", [this] { makePackage(); }),
                                 menuItem("C_ompare Renderers", "compare-renderers", "", [this] { compareRenderers(); }), line(),
-                                menuItem("New C++ _Behaviour\u2026", "new-behaviour-item", "", [this] { newBehaviour(); }));
+                                menuItem("New C++ _Behaviour\u2026", "new-behaviour-item", "", [this] { newBehaviour(); }), adoptItem_);
         viewMenu_ = std::make_shared<Menu>("_View");
         viewMenu_->setId("view-menu");
         // Not when a menu inside it opens, which is told here too: its items are in use then.
@@ -843,11 +844,11 @@ namespace CNA::Studio::Editor
         if (compareAfterBuild_ && session_.game().state() != GameWorkflow::State::Building)
         {
             compareAfterBuild_ = false;
-            if (session_.game().lastBuildSucceeded() == true)
+            if (session_.game().isScenesOnly() || session_.game().lastBuildSucceeded() == true)
             {
                 StudioContext& studio = session_.studio();
                 RendererComparison::Request request;
-                request.executable = studio.getLanguage()->builtGame(studio.getProject()).executable;
+                request.executable = session_.game().isScenesOnly() ? GameWorkflow::scenePlayer() : studio.getLanguage()->builtGame(studio.getProject()).executable;
                 request.project = studio.getProject().getFilePath();
                 request.scene = std::filesystem::relative(studio.getScenePath(), studio.getProject().getRootPath()).generic_string();
                 request.directory = (std::filesystem::path{studio.getProject().getRootPath()} / "Captures" / "renderers").string();
@@ -955,7 +956,8 @@ namespace CNA::Studio::Editor
         if (view_.tool() == Tool::Tiles && !view_.canPaint()) { view_.setTool(Tool::Move); }
         snap_->setDisable(coding_);
         snap_->setSelected(view_.snapping);
-        play_->setDisable(!session_.game().isAvailable() || state == State::Building || state == State::Playing);
+        adoptItem_->setDisable(!session_.game().isScenesOnly() || state != State::Idle);
+        play_->setDisable(!session_.game().canPlay() || state == State::Building || state == State::Playing);
         pause_->setDisable(state != State::Playing && state != State::Paused);
         pause_->setText(state == State::Paused ? "Resume" : "Pause");
         step_->setDisable(state != State::Paused);
@@ -1244,7 +1246,7 @@ namespace CNA::Studio::Editor
         if (!saveCode() || comparison_.isRunning() || session_.game().state() != GameWorkflow::State::Idle) { return; }
         save([this] {
             dock_.select("build");
-            compareAfterBuild_ = session_.game().build();
+            compareAfterBuild_ = session_.game().isScenesOnly() || session_.game().build();
         });
     }
 
@@ -1544,8 +1546,32 @@ namespace CNA::Studio::Editor
         });
     }
 
+    void EditorWindow::adoptGameplay()
+    {
+        if (!session_.game().isScenesOnly()) { return; }
+        whenSaved([this] {
+            static const ButtonType kChange{"Make It a Game"};
+            auto alert = std::make_shared<Alert>(Alert::AlertType::CONFIRMATION, "The project gets the files a game with C++ behaviours is built with. Scenes and assets stay as they are. "
+                                                                                 "A CMakeLists.txt or Source/Main.cpp that is there now stays beside the new one, with .studio-1.0 after its name. Studio 1.0 can no longer build the project.",
+                                                 std::vector<ButtonType>{kChange, ButtonType::CANCEL});
+            alert->setHeaderText("Make this project a C++ game?");
+            alert->initOwner(&stage_);
+            alert->setOnHidden([this, raw = alert.get()](DialogEvent&) {
+                if (raw->getResult() != kChange) { return; }
+                later([this] {
+                    const std::string project = session_.studio().getProject().getFilePath(), scene = session_.studio().getScenePath();
+                    if (const std::string problem = session_.game().adoptGameplay(); !problem.empty()) { tell("The project was not changed.", problem); return; }
+                    if (session_.openProject(project) && !scene.empty()) { (void)session_.openScene(scene); }
+                });
+            });
+            dialog_ = alert;
+            alert->show();
+        });
+    }
+
     void EditorWindow::newBehaviour()
     {
+        if (session_.game().isScenesOnly()) { adoptGameplay(); return; }
         if (!session_.game().isAvailable()) { tell("This project cannot have behaviours.", "Only projects made for the CNA gameplay runtime have them."); return; }
         const Uuid entity = session_.studio().getPrimarySelection();
         auto dialog = std::make_shared<TextInputDialog>("NewBehaviour");
@@ -1580,7 +1606,7 @@ namespace CNA::Studio::Editor
     {
         if (session_.game().state() == GameWorkflow::State::Paused) { (void)session_.game().setPaused(false); return; }
         if (!saveCode()) { return; }
-        if (session_.game().play()) { dock_.select("build"); }
+        if (session_.game().play()) { dock_.select(session_.game().isScenesOnly() ? "console" : "build"); }
         else { dock_.select("console"); }
     }
 }

@@ -221,6 +221,20 @@ int main(int argc, char** argv)
     expect(!studio.getComponentRegistry().contains(behaviour.componentId) && studio.saveScene()
                && read(studio.getScenePath()) == sceneBefore, "the component is unknown now, and its data stays in the scene");
 
+    // --- A project of Studio 1.0, made a game ------------------------------------------------------
+    const StudioNewProjectResult old = createStudioProject({"Old Project", (work / "Old Project").string(), "basic-sample", ""}, templates, studioBuiltInLanguages());
+    StudioContext second;
+    second.setLogSink([](LogSeverity, const std::string& line) { g_log += line + "\n"; });
+    GameWorkflow oldGame{second};
+    expect(old.succeeded() && second.openProject(old.projectFilePath) && oldGame.isScenesOnly(), "a project without behaviours opens");
+    expect(oldGame.adoptGameplay().empty() && second.openProject(old.projectFilePath) && oldGame.isAvailable(), "it is made a game");
+    const StudioNewBehaviourResult drifter = oldGame.createBehaviour("Drifter");
+    expect(drifter.succeeded(), "which can have a behaviour");
+    oldGame.setGameArguments({"--headless"});
+    expect(oldGame.play() && waitFor(oldGame, 180, [&] { return oldGame.state() == GameWorkflow::State::Playing; }), "and builds and runs");
+    expect(second.getComponentRegistry().find(drifter.componentId) != nullptr, "with that behaviour in it");
+    oldGame.stop();
+
     std::cout << "the whole workflow works\n";
     return 0;
 }

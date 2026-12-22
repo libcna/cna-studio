@@ -3,6 +3,10 @@
 A project from the **3D Game** or **2D Game** template uses the gameplay runtime, CnaGameplay. You
 write behaviours; the runtime opens the window, runs the loop, loads scenes, and feeds input.
 
+A project of Studio 1.0 has scenes but no behaviours. Play shows it without building anything. **Game >
+Make It a C++ Game** gives it the files it needs to have behaviours; its scenes and assets stay as they are,
+and a `CMakeLists.txt` or `Source/Main.cpp` in the way is kept with `.studio-1.0` after its name.
+
 ## A behaviour
 
 Studio writes this pair of files for you. They are yours: Studio never writes to them again.

@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <memory>
 
+#include "CNA/Studio/Core/StudioFileWrite.hpp"
 #include "CNA/Studio/Scene/SceneCommands.hpp"
 #include "CNA/Studio/StudioContext.hpp"
 
@@ -20,6 +21,79 @@ namespace CNA::Studio
     {
         return context_.hasProject() && context_.getProject().getKind() == ProjectKind::CnaGameplay
             && context_.getLanguage() != nullptr;
+    }
+
+    bool GameWorkflow::isScenesOnly() const { return context_.hasProject() && context_.getProject().getKind() == ProjectKind::CnaNative; }
+
+    std::string GameWorkflow::scenePlayer()
+    {
+        namespace fs = std::filesystem;
+        std::error_code code;
+        const fs::path self = fs::read_symlink("/proc/self/exe", code);
+        if (code) { return {}; }
+        for (const fs::path& directory : {self.parent_path(), self.parent_path().parent_path()})
+        {
+            if (const fs::path player = directory / "cna-scene-player"; fs::is_regular_file(player, code)) { return player.string(); }
+        }
+        return {};
+    }
+
+    std::string GameWorkflow::adoptGameplay()
+    {
+        namespace fs = std::filesystem;
+        if (!isScenesOnly() || context_.getLanguage() == nullptr) { return "Only a project of Studio 1.0 with scenes can be made a game with behaviours."; }
+        if (state_ != State::Idle) { return "Something is being built or played."; }
+        Project& project = context_.getProject();
+        const fs::path root{project.getRootPath()};
+        StudioProjectScaffold scaffold;
+        scaffold.projectName = project.getName();
+        scaffold.kind = ProjectKind::CnaGameplay;
+        scaffold.startupScene = project.getStartupScene();
+        scaffold.sceneDirectory = project.getSceneDirectory();
+        scaffold.assetDirectory = project.getAssetDirectory();
+        const std::vector<StudioProjectFile> files = context_.getLanguage()->projectFiles(scaffold);
+
+        // 1.0's main program would be a second one.
+        std::vector<std::string> aside{"CMakeLists.txt", "Source/Main.cpp"};
+        std::error_code code;
+        std::erase_if(aside, [&](const std::string& name) { return !fs::exists(root / name, code); });
+        for (const std::string& name : aside)
+        {
+            if (fs::exists(root / (name + ".studio-1.0"), code)) { return name + ".studio-1.0 is there already; move it away first."; }
+        }
+
+        // All or nothing: what was done is taken back when a step fails.
+        std::vector<fs::path> written;
+        std::size_t moved = 0;
+        std::string problem;
+        for (; moved < aside.size() && problem.empty(); ++moved)
+        {
+            fs::rename(root / aside[moved], root / (aside[moved] + ".studio-1.0"), code);
+            if (code) { problem = "Cannot rename " + aside[moved] + ": " + code.message(); break; }
+        }
+        for (const StudioProjectFile& file : files)
+        {
+            const fs::path path = root / file.pathInProject;
+            if (!problem.empty()) { break; }
+            if (fs::exists(path, code)) { continue; }  // A README or a .gitignore is the user's.
+            fs::create_directories(path.parent_path(), code);
+            written.push_back(path);
+            if (const StudioFileWriteResult result = studioWriteFileAtomically(path, file.contents); !result.succeeded) { problem = "Cannot write " + path.string() + ": " + result.error; }
+        }
+        if (problem.empty())
+        {
+            project.setKind(ProjectKind::CnaGameplay);
+            if (!project.saveToFile({}, &problem)) { project.setKind(ProjectKind::CnaNative); if (problem.empty()) { problem = "The project cannot be written."; } }
+        }
+        if (!problem.empty())
+        {
+            for (const fs::path& path : written) { fs::remove(path, code); }
+            for (std::size_t i = 0; i < moved; ++i) { fs::rename(root / (aside[i] + ".studio-1.0"), root / aside[i], code); }
+            return problem;
+        }
+        for (const std::string& name : aside) { context_.log(LogSeverity::Info, name + " is now " + name + ".studio-1.0; the game no longer uses it."); }
+        context_.log(LogSeverity::Info, "'" + project.getName() + "' is now a game with C++ behaviours.");
+        return {};
     }
 
     StudioNewBehaviourResult GameWorkflow::createBehaviour(const std::string& name, const Uuid& entity)
@@ -53,7 +127,8 @@ namespace CNA::Studio
         if (state_ == State::Building) { return false; }
         if (!isAvailable())
         {
-            context_.log(LogSeverity::Error, "The open project is not one whose game Studio can build.");
+            context_.log(LogSeverity::Error, isScenesOnly() ? "This project has no code to build. Play shows its scenes; Game > Make It a C++ Game lets it have code."
+                                                            : "The open project is not one whose game Studio can build.");
             return false;
         }
         // The running game holds its own executable; on some systems the linker could not replace it.
@@ -95,6 +170,13 @@ namespace CNA::Studio
             return false;
         }
         if (context_.getHistory().isDirty() && !context_.saveScene()) { return false; }
+        if (isScenesOnly())
+        {
+            if (state_ != State::Idle) { stop(); }
+            const std::string player = scenePlayer();
+            if (player.empty()) { context_.log(LogSeverity::Error, "Cannot play: cna-scene-player is not beside Studio."); return false; }
+            return launch(player);
+        }
         playAfterBuild_ = build();
         return playAfterBuild_;
     }
@@ -208,19 +290,18 @@ namespace CNA::Studio
         context_.log(LogSeverity::Info, "The build succeeded.");
         if (packaged) { context_.log(LogSeverity::Info, "The game is in " + (std::filesystem::path{context_.getProject().getRootPath()} / "dist").string() + ". It runs without CNA Studio."); }
         context_.refreshGameComponents();
-        if (std::exchange(playAfterBuild_, false)) { (void)launch(); }
+        if (std::exchange(playAfterBuild_, false)) { (void)launch(context_.getLanguage()->builtGame(context_.getProject()).executable); }
     }
 
-    bool GameWorkflow::launch()
+    bool GameWorkflow::launch(const std::string& executable)
     {
-        const StudioBuiltGame game = context_.getLanguage()->builtGame(context_.getProject());
         failure_.clear();
         stats_ = JsonValue::makeObject();
         PlayerBuild player;
         player.backend = context_.getProject().getDefaultGraphicsBackend();
-        player.executablePath = game.executable;
+        player.executablePath = executable;
         player.arguments = arguments_;
-        if (game.executable.empty()) { failure_ = "the build left no executable"; }
+        if (executable.empty()) { failure_ = "the build left no executable"; }
         else if (!player_.start(player, context_.getProject().getFilePath(), relativeScenePath())) { failure_ = player_.getError(); }
         if (!failure_.empty())
         {

@@ -14,6 +14,7 @@
 #include <algorithm>
 
 #include <chrono>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <thread>
@@ -103,6 +104,33 @@ CNA_STUDIO_TEST(MessageChannelBindsAnEphemeralPort)
     channel.close();
     CNA_STUDIO_EXPECT(channel.getState() == ChannelState::Closed);
 }
+
+#if defined(__linux__)
+CNA_STUDIO_TEST(AStartedProgramDoesNotInheritTheConnection)
+{
+    // A game holding Studio's socket would stay connected to itself once Studio is gone, and never end.
+    const auto inherited = [] {
+        std::string seen;
+        FILE* child = ::popen("ls -l /proc/self/fd", "r");
+        CNA_STUDIO_EXPECT(child != nullptr);
+        char part[512];
+        while (std::fgets(part, sizeof(part), child) != nullptr) { seen += part; }
+        ::pclose(child);
+        CNA_STUDIO_EXPECT(!seen.empty());
+        std::size_t sockets = 0;
+        for (std::size_t at = seen.find("socket:"); at != std::string::npos; at = seen.find("socket:", at + 1)) { ++sockets; }
+        return sockets;
+    };
+    const std::size_t before = inherited();
+    MessageChannel server, client;
+    CNA_STUDIO_EXPECT(server.listen(0));
+    CNA_STUDIO_EXPECT_EQ(inherited(), before);
+    CNA_STUDIO_EXPECT(client.connect(server.getPort()));
+    for (int i = 0; i < 200 && !(server.isConnected() && client.isConnected()); ++i) { (void)server.poll(); (void)client.poll(); std::this_thread::sleep_for(std::chrono::milliseconds{1}); }
+    CNA_STUDIO_EXPECT(server.isConnected() && client.isConnected());
+    CNA_STUDIO_EXPECT_EQ(inherited(), before);
+}
+#endif
 
 CNA_STUDIO_TEST(MessageChannelCarriesMessagesBothWays)
 {

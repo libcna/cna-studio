@@ -531,16 +531,21 @@ if(CNA_STUDIO_WITH_CNA AND CNA_STUDIO_BUILD_EDITOR)
     # A plugin finds Studio's functions in the program that loads it, as with cna-studio below.
     set_target_properties(cna-studio-editor PROPERTIES ENABLE_EXPORTS ON)
 
+    # Plays the projects that have no code of their own, those of Studio 1.0.
+    add_executable(cna-scene-player src/scene-player/Main.cpp)
+    target_link_libraries(cna-scene-player PRIVATE cna-gameplay)
+    add_dependencies(cna-studio-editor cna-scene-player)
+
     # Studio to take away: build/package/cna-studio. The editor uses the libraries of the SDK that lies
     # beside it. A component of its own, so that `cmake --install` alone still makes only the SDK.
-    set_target_properties(cna-studio-editor PROPERTIES INSTALL_RPATH "$ORIGIN/../sdk/lib")
-    install(TARGETS cna-studio-editor RUNTIME DESTINATION bin COMPONENT cna-studio EXCLUDE_FROM_ALL)
+    set_target_properties(cna-studio-editor cna-scene-player PROPERTIES INSTALL_RPATH "$ORIGIN/../sdk/lib")
+    install(TARGETS cna-studio-editor cna-scene-player RUNTIME DESTINATION bin COMPONENT cna-studio EXCLUDE_FROM_ALL)
     install(DIRECTORY templates DESTINATION share/cna-studio COMPONENT cna-studio EXCLUDE_FROM_ALL)
     install(FILES LICENSE THIRD_PARTY_NOTICES.md docs/WRITING-GAMES.md DESTINATION share/doc/cna-studio
         COMPONENT cna-studio EXCLUDE_FROM_ALL)
     add_custom_target(cna-studio-package
         COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/tools/package-studio.sh" "${CMAKE_BINARY_DIR}"
-        DEPENDS cna-studio-editor
+        DEPENDS cna-studio-editor cna-scene-player
         COMMENT "Making ${CMAKE_BINARY_DIR}/package/cna-studio"
         VERBATIM)
 endif()

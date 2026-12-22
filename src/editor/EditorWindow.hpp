@@ -145,6 +145,8 @@ namespace CNA::Studio::Editor
         void save(std::function<void()> then = {});
         void askToSave(const std::string& question, std::function<void()> save, std::function<void()> discard);
         void newBehaviour();
+        /** @brief Offers to make a 1.0 project a game that has behaviours. */
+        void adoptGameplay();
         void playOrResume();
         /** @brief Ends the running game and starts it anew, built from what is there now. */
         void restart();
@@ -175,7 +177,7 @@ namespace CNA::Studio::Editor
         std::shared_ptr<cnaui::scene::control::ListView<std::string>> console_, problems_, buildLog_, history_;
         std::shared_ptr<cnaui::scene::control::Label> sceneName_, status_, viewStatus_;
         std::shared_ptr<cnaui::scene::control::Button> undo_, redo_, play_, pause_, step_, stop_;
-        std::shared_ptr<cnaui::scene::control::MenuItem> undoItem_, redoItem_, convertItem_, groupItem_, ungroupItem_;
+        std::shared_ptr<cnaui::scene::control::MenuItem> undoItem_, redoItem_, convertItem_, adoptItem_, groupItem_, ungroupItem_;
         std::vector<std::pair<Tool, std::shared_ptr<cnaui::scene::control::ToggleButton>>> tools_;
         std::vector<std::pair<ViewMode, std::shared_ptr<cnaui::scene::control::ToggleButton>>> modes_;
         std::shared_ptr<cnaui::scene::control::ToggleButton> snap_, codeMode_;
