@@ -31,7 +31,7 @@ menu entry.
 | Text in a font of the project, in the scene or on the window, written by a behaviour while the game runs. No wrapping, no shaping | Tested, by picture on both renderers, and in a finished game | `TextTests`, `CnaGameplayPictures`, `CnaStudioEditor_sprites` |
 | Tilemaps, sprite animation | Tested, by picture too, in both kinds of scene. | `SceneViewTests`, `CnaGameplayPictures` |
 | Audio | What a game sends to the sound card is measured: side, strength, import volume, loops, stopping, an entity that is gone. **Nobody has listened to it.** While Studio pauses a game its sounds are silent and go on: CNA Engine cannot hold them | `CnaGameplayDevices`, `CnaStudioEditor_upkeep` |
-| Sky and environment light | **Missing.** CNA retired what 1.0 used | [DEPENDENCIES](DEPENDENCIES.md) |
+| A sky from a panorama, and the light and reflections of it; made, turned and edited in Studio | Tested by number, by picture on both renderers, and with the mouse. A panorama of 2048 x 1024 takes 0.16 s once, when it is first drawn; turning it 7 ms. 8 bits a colour, no HDR | `EnvironmentLightTests`, `CnaGameplayPictures`, `EditorAssetTests`, `CnaStudioEditor_upkeep` |
 | Create a project, a behaviour, build, find the error, play, crash, stop | Tested | `CnaStudioGameWorkflow` |
 | Fields in the Inspector from the build's metadata, undo, save, reopen, live edit | Tested, except that the live edit's effect is checked only inside the runtime | `CnaStudioGameWorkflow`, `PlaySessionTests` |
 | Asset browser: folders, search, pictures, import, rename, move, copy, delete with undo, drop into the scene or onto a field | Tested. Dropping files from another program and the file chooser: written, **not exercised** | `EditorAssetTests`, `CnaStudioEditor_assets` |
@@ -91,9 +91,6 @@ editor by what they contain, after a first comparison by menu commands had misse
 
 Missing in both:
 
-- A scene's sky (`.cnaenv`, in the scene's `environment`) is not drawn and lights nothing. CNA dropped what 1.0
-  drew it with. Its values are read and kept.
-- **No component draws text.** Fonts are listed and described; a behaviour can draw text only with CNA itself.
 - A plugin's panel cannot show pictures, take drops or open context menus.
 
 ## Cost of the idle editor
@@ -135,13 +132,13 @@ cmake --build build --target cna-game-sdk && cmake --build build --target cna-st
 tools/verify-studio-package.sh build       # the packaged Studio, in a sandbox
 ```
 
-Last results, 2026-12-22, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, after the 1.0 interface was removed:
+Last results, 2026-12-22, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, with the sky:
 
 | | |
 |---|---|
-| CNA enabled, `-LE slow` | 42 of 42, 122 s with four at a time |
-| `-L slow` | 8 of 8, 127 s with a warm compiler cache |
-| Without CNA, Debug with AddressSanitizer (`build-asan/`) | 18 of 18, nothing reported, 26 s |
+| CNA enabled, `-LE slow` | 43 of 43, 170 s with four at a time, on a busy machine |
+| `-L slow` | 8 of 8, 119 s with a warm compiler cache |
+| Without CNA, Debug with AddressSanitizer (`build-asan/`) | 18 of 18, nothing reported, 55 s |
 
 There are fewer cases than the 116 of before because those of the old interface went with it.
 
@@ -172,7 +169,6 @@ Completion and checking need clangd and the first build, which writes the compil
 
 ## Next
 
-1. The sky and the light of the environment.
-2. Trying the package on another distribution. It needs CMake,
+1. Trying the package on another distribution. It needs CMake,
    Ninja and a C++23 compiler there, as for any game project, and the C++ library it was built with or a newer one.
-3. `web/` still presents 1.0. CI is written for the editor and has run nowhere: there is no remote.
+2. CI is written for the editor and has run nowhere: there is no remote.

@@ -733,6 +733,41 @@ namespace
         hand.click("relink/Assets/Moved/face.png");
         hand.until("and takes the file that was found", [&] { return lost().empty() && database().find(picture)->sourcePath == "Assets/Moved/face.png"; });
 
+        // A panorama becomes the sky: red in front, blue at the sides and behind, bright above.
+        {
+            constexpr int kAcross = 128, kDown = 64;
+            std::ofstream bmp{folder / "evening.bmp", std::ios::binary};
+            const auto put = [&bmp](std::uint32_t value, int bytes) { for (int i = 0; i < bytes; ++i) { bmp.put(static_cast<char>(value >> (8 * i))); } };
+            bmp << "BM"; put(54 + kAcross * kDown * 3, 4); put(0, 4); put(54, 4); put(40, 4); put(kAcross, 4); put(kDown, 4); put(1, 2); put(24, 2); put(0, 4); put(kAcross * kDown * 3, 4); put(2835, 4); put(2835, 4); put(0, 4); put(0, 4);
+            for (int y = 0; y < kDown; ++y)
+            {
+                for (int x = 0; x < kAcross; ++x) { const bool front = x >= 32 && x < 96; put(y > 48 ? 0xFFFFFF : front ? 0xE04020 : 0x2040C0, 3); }
+            }
+        }
+        const auto environment = [&]() -> const SceneEnvironment& { return editor.session().scene().getEnvironment(); };
+        hand.click("panel/assets");
+        hand.click("asset-which");
+        hand.clickText("This folder");
+        hand.click("mode-3d");
+        const int before = hand.ask([&] { return editor.drawn().drawCalls; });
+        hand.click(rowOf("evening.bmp"), 3);
+        hand.click("asset-sky");
+        hand.until("a picture becomes the sky", [&] { return environment().environmentMap.isValid() && fs::exists(folder / "evening Sky.cnaenv") && editor.drawn().drawCalls == before + 1; });
+        hand.until("whose page is shown", [&] { return Hand::search(Hand::id("sky/panorama")) != nullptr; });
+        hand.shoot("sky");
+        hand.fill("sky/specularBaseSize", "64");
+        hand.until("the Inspector writes into its file", [&] {
+            EnvironmentMapDocument map;
+            return loadEnvironmentMapDocument(database(), environment().environmentMap, map) == EnvironmentMapLoadProblem::None && map.settings.specularBaseSize == 64;
+        });
+        hand.click(hand.ask([&] { const auto view = editor.window().viewArea(); return Hand::Point{view.getMinX() + 30, view.getMinY() + 12}; }));
+        hand.until("without a selection there are the scene's settings", [&] { return Hand::search(Hand::id("scene/environmentYaw")) != nullptr; });
+        hand.fill("scene/environmentYaw", "90");
+        hand.until("the sky is turned", [&] { return environment().environmentYaw == 90.0f; });
+        hand.shoot("sky-turned");
+        hand.click("scene/showSky");
+        hand.until("and hidden", [&] { return !environment().showSky && editor.drawn().drawCalls == before; });
+
         // What the game is built for.
         hand.clickText("_Game");
         hand.click("targets");

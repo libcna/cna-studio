@@ -35,7 +35,7 @@ namespace CNA::Studio::Editor
         constexpr const char* kAll = "This folder";
         constexpr const char* kFavourites = "Favourites";
         constexpr const char* kRecent = "Used last";
-        constexpr AssetType kKinds[] = {AssetType::Texture2D, AssetType::Model, AssetType::Material, AssetType::Prefab, AssetType::Scene, AssetType::SoundEffect, AssetType::Song, AssetType::SpriteFont, AssetType::Font};
+        constexpr AssetType kKinds[] = {AssetType::Texture2D, AssetType::Model, AssetType::Material, AssetType::Prefab, AssetType::Scene, AssetType::SoundEffect, AssetType::Song, AssetType::SpriteFont, AssetType::Font, AssetType::EnvironmentMap};
 
         void showDrop(scene::Node& node, bool over) { node.pseudoClassStateChanged(css::PseudoClass::getPseudoClass("drop"), over); }
 
@@ -55,6 +55,7 @@ namespace CNA::Studio::Editor
                 case AssetType::Scene: return "Sc";
                 case AssetType::Prefab: return "Pf";
                 case AssetType::Material: return "Mt";
+                case AssetType::EnvironmentMap: return "Sk";
                 case AssetType::SoundEffect:
                 case AssetType::Song: return "Au";
                 case AssetType::SpriteFont:
@@ -258,11 +259,12 @@ namespace CNA::Studio::Editor
     {
         favouriteItem_ = menuItem("Favourite", "asset-favourite", "", [this] { session_.toggleFavourite(selected().id); });
         startItem_ = menuItem("Begin the Game with This Scene", "asset-start", "", [this] { if (selected().type == AssetType::Scene) { (void)session_.setStartScene(selected().path); } });
+        skyItem_ = menuItem("Make a Sky of It", "asset-sky", "", [this] { (void)session_.createSky(selected().id); });
         const auto line = [] { return std::make_shared<SeparatorMenuItem>(); };
         return std::make_shared<ContextMenu>(menuItem("Open or Place", "asset-open", "", [this] { open(selected()); }),
                                              menuItem("Rename\u2026", "asset-rename", "", [this] { rename(); }),
                                              menuItem("Duplicate", "asset-duplicate", "", [this] { if (selected().id.isValid()) { (void)session_.duplicateAsset(selected().id); } }),
-                                             menuItem("Delete", "asset-delete", "", [this] { remove(); }), line(), favouriteItem_, startItem_,
+                                             menuItem("Delete", "asset-delete", "", [this] { remove(); }), line(), favouriteItem_, startItem_, skyItem_,
                                              menuItem("Show in File Manager", "asset-reveal", "", [this] { (void)session_.reveal(selected().path.empty() ? folder_ : selected().path); }),
                                              menuItem("Read the File Again", "asset-reimport", "", [this] { session_.reimport(selected().id); }), line(),
                                              menuItem("New Material", "asset-menu-material", "", [this] { (void)session_.createMaterial(folder_); }),
@@ -277,7 +279,13 @@ namespace CNA::Studio::Editor
         return index >= 0 && index < list_->getItems().size() ? list_->getItems().get(index) : AssetRow{};
     }
 
-    void AssetPane::takeSelection() { if (selected().id.isValid()) { session_.selectAsset(selected().id); } }
+    void AssetPane::takeSelection()
+    {
+        const AssetRow row = selected();
+        startItem_->setDisable(row.type != AssetType::Scene || !row.id.isValid());
+        skyItem_->setDisable(row.type != AssetType::Texture2D || !row.id.isValid());
+        if (row.id.isValid()) { session_.selectAsset(row.id); }
+    }
 
     void AssetPane::open(const AssetRow& row)
     {

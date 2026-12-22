@@ -30,6 +30,9 @@ add_library(cna-scene-format STATIC
     ../src/assets/ModelImport.cpp
     ../src/assets/ImageDecode.cpp
     ../src/assets/TextureImport.cpp
+    ../src/assets/EnvironmentMapImport.cpp
+    ../src/assets/EnvironmentMapDocument.cpp
+    ../src/scene/SceneSky.cpp
     ../src/assets/MaterialDocument.cpp
     ../src/runtime-bridge/StudioProtocol.cpp
     ../src/runtime-bridge/MessageChannel.cpp
@@ -63,7 +66,8 @@ add_library(cna-gameplay-core STATIC
     src/ComponentMetadata.cpp
     src/PlaySession.cpp
     src/SceneView.cpp
-    src/Fonts.cpp)
+    src/Fonts.cpp
+    src/EnvironmentLight.cpp)
 target_include_directories(cna-gameplay-core PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>)

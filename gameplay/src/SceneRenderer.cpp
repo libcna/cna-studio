@@ -4,10 +4,13 @@
 #include "CNA/Gameplay/CnaAccess.hpp"
 #include "CNA/Gameplay/PrimitiveMesh.hpp"
 #include "CNA/Studio/Assets/AssetDatabase.hpp"
+#include "CNA/Gameplay/EnvironmentLight.hpp"
+#include "CNA/Studio/Assets/EnvironmentMapDocument.hpp"
 #include "CNA/Studio/Assets/ImageDecode.hpp"
 #include "CNA/Studio/Assets/MaterialDocument.hpp"
 #include "CNA/Studio/Assets/ModelImport.hpp"
 #include "CNA/Studio/Assets/TextureImport.hpp"
+#include "CNA/Studio/Scene/SceneSky.hpp"
 
 #include "CNA/GraphicsRendererSelection.hpp"
 #include "CnaEngine/Enhanced/PbrMaterialBinder.hpp"
@@ -17,12 +20,14 @@
 #include "CnaEngine/Graphics/ShadowMap.hpp"
 #include "Microsoft/Xna/Framework/Graphics/PunctualLightEXT.hpp"
 #include "Microsoft/Xna/Framework/Graphics/SamplerState.hpp"
+#include "Microsoft/Xna/Framework/Graphics/TextureCube.hpp"
 #include "Microsoft/Xna/Framework/Graphics/VertexPositionColorTexture.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <exception>
 #include <map>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -62,6 +67,7 @@ namespace CNA::Gameplay
 
             std::vector<eng::LocalLight> lights;
             eng::ShadowMap* shadows = nullptr;
+            void setEnvironment(const gfx::ImageBasedLightEXT& environment) { inner_.Settings().environment = environment; }
 
             void BeginFrame(gfx::GraphicsDevice& device, const eng::Camera& camera, const eng::ForwardLighting& lighting) override
             {
@@ -173,6 +179,21 @@ namespace CNA::Gameplay
         };
         Fonts fonts;
         std::map<std::pair<Uuid, int>, GlyphPage> pages;
+
+        /** @brief The scene's sky as light. Of one environment map at a time, turned as the scene says. */
+        struct Surroundings
+        {
+            Uuid map, panorama;
+            EnvironmentLight light;  ///< Before it is turned; empty: tried and failed.
+            Quaternion turn;
+            std::unique_ptr<gfx::TextureCube> irradiance, specular;
+            std::unique_ptr<gfx::Texture2D> table;
+            int levels = 1;
+        };
+        std::optional<Surroundings> surroundings;
+        Studio::SceneSkyPlan sky;
+        std::map<Uuid, Studio::SceneSkySource> skySources;
+        std::vector<gfx::VertexPositionColorTexture> dome;
 
         std::unique_ptr<gfx::BasicEffect> spriteEffect;
         std::unique_ptr<gfx::Texture2D> white;
@@ -503,6 +524,173 @@ namespace CNA::Gameplay
             });
         }
 
+        /** @brief What the scene says about its sky, followed to the panorama. */
+        void planSky(const Studio::SceneEnvironment& environment)
+        {
+            // Asked at every picture, and the answer is in a file.
+            sky = Studio::planSceneSky(environment, [this](const Uuid& id) {
+                const auto known = skySources.find(id);
+                return known != skySources.end() ? known->second : skySources.emplace(id, Studio::studioSceneSkySources(assets)(id)).first->second;
+            });
+            if (const std::string why = describeSceneSkyProblem(sky.problem); !why.empty()) { problem(why); }
+        }
+
+        std::unique_ptr<gfx::TextureCube> upload(const std::vector<CubePicture>& levels)
+        {
+            // CNA wants every level or one, so a chain that ends early goes on with copies of its last.
+            auto made = std::make_unique<gfx::TextureCube>(device, levels.front().side, levels.size() > 1, gfx::SurfaceFormat::Color);
+            for (int level = 0; level < made->getLevelCountProperty(); ++level)
+            {
+                const CubePicture& from = levels[std::min(static_cast<std::size_t>(level), levels.size() - 1)];
+                const int side = std::max(levels.front().side >> level, 1);
+                for (int face = 0; face < 6; ++face)
+                {
+                    const std::vector<std::uint8_t>& texels = from.faces[static_cast<std::size_t>(face)];
+                    std::vector<xna::Color> pixels;
+                    for (int y = 0; y < side; ++y)
+                    {
+                        for (int x = 0; x < side; ++x)
+                        {
+                            const auto at = static_cast<std::size_t>((y * from.side / side) * from.side + x * from.side / side) * 4;
+                            pixels.emplace_back(static_cast<int>(texels[at]), static_cast<int>(texels[at + 1]), static_cast<int>(texels[at + 2]), 255);
+                        }
+                    }
+                    made->SetData(static_cast<gfx::CubeMapFace>(face), level, nullptr, pixels.data(), 0, static_cast<int>(pixels.size()));
+                }
+            }
+            return made;
+        }
+
+        void setSurroundings(const World& world)
+        {
+            planSky(world.environment());
+            gfx::ImageBasedLightEXT light;
+            if (sky.isUsable() && sky.lights && !device.SupportsImageBasedLightingEXT()) { problem("this renderer does not light a scene from its sky"); }
+            else if (sky.isUsable() && sky.lights)
+            {
+                const Quaternion turn = toRender(world, axisAngle({0.0f, 1.0f, 0.0f}, sky.yaw));
+                if (!surroundings || surroundings->map != sky.environmentMap || surroundings->panorama != sky.panorama) { surroundings = makeSurroundings(); }
+                if (!surroundings->light.table.empty() && (!surroundings->table || !(surroundings->turn == turn))) { turnSurroundings(turn); }
+                if (surroundings->table)
+                {
+                    light.Irradiance = surroundings->irradiance.get();
+                    light.PrefilteredSpecular = surroundings->specular.get();
+                    light.BrdfLut = surroundings->table.get();
+                    light.PrefilteredMipCount = surroundings->levels;
+                    light.Intensity = sky.intensity;
+                }
+            }
+            binder->setEnvironment(light);
+        }
+
+        Surroundings makeSurroundings()
+        {
+            Surroundings made;
+            made.map = sky.environmentMap;
+            made.panorama = sky.panorama;
+            Studio::EnvironmentMapDocument document;
+            (void)loadEnvironmentMapDocument(assets, sky.environmentMap, document);
+            const Studio::AssetRecord* panorama = assets.find(sky.panorama);
+            const Studio::StudioImageDecodeResult decoded = Studio::studioDecodeImageFile(assets.resolvePath(panorama->sourcePath));
+            if (!decoded.succeeded()) { problem("'" + panorama->sourcePath + "': " + decoded.error); return made; }
+            const Studio::StudioEnvironmentMapPlan plan = studioPlanEnvironmentMapImport(document.settings, {static_cast<int>(decoded.image.width), static_cast<int>(decoded.image.height)});
+            EnvironmentLightOptions options;
+            options.irradianceSide = plan.irradianceSize;
+            options.specularSide = plan.specularBaseSize;
+            options.specularLevels = plan.specularMipCount;
+            options.specularSamples = document.settings.specularSamples;
+            made.light = lightOf(static_cast<int>(decoded.image.width), static_cast<int>(decoded.image.height), decoded.image.pixels, options);
+            return made;
+        }
+
+        void turnSurroundings(const Quaternion& turn)
+        {
+            Surroundings& now = *surroundings;
+            now.turn = turn;
+            try
+            {
+                std::vector<CubePicture> levels;
+                for (const CubePicture& level : now.light.specular) { levels.push_back(turned(level, turn)); }
+                now.irradiance = upload({turned(now.light.irradiance, turn)});
+                now.specular = upload(levels);
+                now.levels = static_cast<int>(levels.size());
+                if (now.table) { return; }
+                auto table = std::make_unique<gfx::Texture2D>(device, now.light.tableSide, now.light.tableSide);
+                std::vector<xna::Color> pixels;
+                for (std::size_t i = 0; i < now.light.table.size(); i += 4) { pixels.emplace_back(static_cast<int>(now.light.table[i]), static_cast<int>(now.light.table[i + 1]), 0, 255); }
+                table->SetData(pixels.data(), static_cast<int>(pixels.size()));
+                now.table = std::move(table);
+            }
+            catch (const std::exception& error)
+            {
+                problem(std::string{"no light from the sky: "} + error.what());
+                now.light = {};
+                now.table.reset();
+            }
+        }
+
+        /** @brief The panorama on the inside of a sphere round the camera, behind everything. @return Draw calls. */
+        int drawSky(const World& world, const ViewCamera& camera)
+        {
+            // Seen without perspective, a sky would be a single point of it.
+            if (!sky.isUsable() || !sky.draws || camera.orthographic || meshView != MeshView::Picture) { return 0; }
+            gfx::Texture2D* picture = texture(sky.panorama);
+            if (picture == nullptr) { return 0; }
+            if (dome.empty())
+            {
+                constexpr int kAcross = 64, kDown = 32;
+                const auto corner = [](int x, int y) {
+                    const float u = static_cast<float>(x) / kAcross, v = static_cast<float>(y) / kDown;
+                    const float longitude = (u - 0.5f) * 2.0f * kPi, latitude = (0.5f - v) * kPi;
+                    return gfx::VertexPositionColorTexture{xna::Vector3{std::sin(longitude) * std::cos(latitude), std::sin(latitude), -std::cos(longitude) * std::cos(latitude)},
+                                                           xna::Color(255, 255, 255, 255), xna::Vector2{u, v}};
+                };
+                for (int y = 0; y < kDown; ++y)
+                {
+                    for (int x = 0; x < kAcross; ++x)
+                    {
+                        for (const auto& [right, below] : {std::pair{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}}) { dome.push_back(corner(x + right, y + below)); }
+                    }
+                }
+            }
+            // The camera's directions without its place, and its angle without its near and far.
+            xna::Matrix view = toXna(camera.view);
+            view.M41 = view.M42 = view.M43 = 0.0f;
+            const xna::Matrix seen = toXna(camera.projection);
+            xna::Matrix projection = xna::Matrix::CreatePerspectiveFieldOfView(1.0f, 1.0f, 0.1f, 10.0f);
+            projection.M11 = seen.M11;
+            projection.M22 = seen.M22;
+            projection.M31 = seen.M31;
+            projection.M32 = seen.M32;
+
+            const gfx::BlendState blend = device.getBlendStateProperty();
+            const gfx::DepthStencilState depth = device.getDepthStencilStateProperty();
+            const gfx::RasterizerState rasterizer = device.getRasterizerStateProperty();
+            const gfx::SamplerState sampled = device.getSamplerStatesProperty()[0];
+            device.setBlendStateProperty(gfx::BlendState::Opaque);
+            device.setDepthStencilStateProperty(gfx::DepthStencilState::None);
+            device.setRasterizerStateProperty(gfx::RasterizerState::CullNone);
+            device.getSamplerStatesProperty()[0] = gfx::SamplerState::LinearClamp;
+            spriteEffect->setWorldProperty(xna::Matrix::CreateFromQuaternion(toXna(toRender(world, axisAngle({0.0f, 1.0f, 0.0f}, sky.yaw)))));
+            spriteEffect->setViewProperty(view);
+            spriteEffect->setProjectionProperty(projection);
+            spriteEffect->setLightingEnabledProperty(false);
+            spriteEffect->setVertexColorEnabledProperty(false);
+            spriteEffect->setTextureEnabledProperty(true);
+            spriteEffect->setTextureProperty(picture);
+            // The picture is encoded and the light is not: twice the light is not twice the number.
+            const float brightness = std::pow(sky.intensity, 1.0f / 2.2f);
+            spriteEffect->setDiffuseColorProperty({brightness, brightness, brightness});
+            spriteEffect->getCurrentTechniqueProperty()->getPassesProperty()[0]->Apply();
+            device.DrawUserPrimitives(gfx::PrimitiveType::TriangleList, dome, 0, static_cast<int>(dome.size() / 3));
+            spriteEffect->setDiffuseColorProperty({1.0f, 1.0f, 1.0f});
+            device.setBlendStateProperty(blend);
+            device.setDepthStencilStateProperty(depth);
+            device.setRasterizerStateProperty(rasterizer);
+            device.getSamplerStatesProperty()[0] = sampled;
+            return 1;
+        }
+
         /** @return The brightest directional light, which is the one that casts shadows. */
         const ViewLight* setLighting(const World& world, const std::vector<ViewLight>& lights)
         {
@@ -714,6 +902,7 @@ namespace CNA::Gameplay
         impl_->collect(world);
         const std::vector<ViewLight> lights = collectLights(world);
         const ViewLight* sun = impl_->setLighting(world, lights);
+        impl_->setSurroundings(world);
         if (impl_->isFlat())
         {
             eng::ForwardLighting& lighting = impl_->forward.Lighting();
@@ -722,6 +911,7 @@ namespace CNA::Gameplay
             lighting.ambientColor = {1.0f, 1.0f, 1.0f};
             lighting.lightColor = {0.0f, 0.0f, 0.0f};
             impl_->binder->lights.clear();
+            impl_->binder->setEnvironment({});
             sun = nullptr;
         }
         impl_->drawShadows(sun);
@@ -744,6 +934,7 @@ namespace CNA::Gameplay
             seen = seen * xna::Matrix::CreateTranslation(0.0f, 0.0f, -back);
             projected = xna::Matrix::CreateTranslation(0.0f, 0.0f, back) * projected;
         }
+        const int skyCalls = self.drawSky(world, camera);
         eng::Camera view;
         view.SetPosition(eye);
         view.SetMatrices(seen, projected);
@@ -773,7 +964,7 @@ namespace CNA::Gameplay
         stats.meshes = static_cast<int>(self.items.size());
         stats.sprites = static_cast<int>(quads.size() + over.size());
         for (const eng::RenderItem& item : self.items) { stats.triangles += item.mesh->PrimitiveCount(); }
-        stats.drawCalls = stats.meshes + spriteCalls;
+        stats.drawCalls = stats.meshes + spriteCalls + skyCalls;
         stats.lights = static_cast<int>(collectLights(world).size());
         stats.shadowCasters = self.binder->shadows != nullptr ? self.shadowMap->CastersDrawn() : 0;
         return stats;
@@ -787,6 +978,9 @@ namespace CNA::Gameplay
         impl_->reported.clear();
         // Materials and models hold others by reference, so they go whatever changed.
         impl_->materials.clear();
+        impl_->skySources.clear();
+        // Costly, and not to be made again at every step of a drag at some material's roughness.
+        if (impl_->surroundings && (!asset.isValid() || asset == impl_->surroundings->map || asset == impl_->surroundings->panorama)) { impl_->surroundings.reset(); }
         impl_->fonts.invalidate(asset);
         std::erase_if(impl_->pages, [&](const auto& page) { return !asset.isValid() || page.first.first == asset; });
         if (!asset.isValid()) { impl_->textures.clear(); impl_->models.clear(); return; }

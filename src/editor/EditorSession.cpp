@@ -211,7 +211,7 @@ namespace CNA::Studio::Editor
 
     void EditorSession::select(const Uuid& entity, bool toggle)
     {
-        if (!entity.isValid()) { if (!toggle) { studio_.clearSelection(); } }
+        if (!entity.isValid()) { if (!toggle) { studio_.clearSelection(); studio_.selectAsset({}); } }
         else if (toggle) { studio_.toggleSelection(entity); }
         else { studio_.select(entity); }
         changed();

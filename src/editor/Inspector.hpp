@@ -65,6 +65,7 @@ namespace CNA::Studio::Editor
         void buildScene();
         void buildAsset(const AssetRecord& asset);
         void buildMaterial(const AssetRecord& asset);
+        void buildEnvironmentMap(const AssetRecord& asset);
         void buildImportSettings(const AssetRecord& asset);
         /** @brief What the file is, what uses it and what it uses. */
         void buildFacts(const AssetRecord& asset);

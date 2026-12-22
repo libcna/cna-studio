@@ -149,4 +149,9 @@ namespace CNA::Studio
      */
     [[nodiscard]] SceneSkyPlan planSceneSky(const SceneEnvironment& environment,
                                             const SceneSkySourceProvider& provider);
+
+    class AssetDatabase;
+
+    /** @brief The provider over a project's files, the same one for the editor and for games. @p assets has to outlive it. */
+    [[nodiscard]] SceneSkySourceProvider studioSceneSkySources(const AssetDatabase& assets);
 }

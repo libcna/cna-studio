@@ -7,6 +7,7 @@ add_executable(cna-gameplay-tests
     PlaySessionTests.cpp
     SceneViewTests.cpp
     TextTests.cpp
+    EnvironmentLightTests.cpp
     SceneCoordinatesTests.cpp)
 target_include_directories(cna-gameplay-tests PRIVATE ../../tests)
 # cna-studio-scene only for the command that converts a scene, which this checks by its picture.

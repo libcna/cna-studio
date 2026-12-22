@@ -52,6 +52,11 @@ your favourites, or what you used last, ordered by name, kind, age or size. **La
 The context menu renames, duplicates, deletes, makes a favourite, shows the file in the file manager, reads it
 again, and for a scene makes it the one the game begins with.
 
+**Make a Sky of It** in a picture's menu surrounds the scene with it. The picture is a panorama: twice as wide as
+high, with what is in front (-Z) in its middle. The scene is then lit by it, and smooth and metallic things reflect
+it. How bright it is, which way it is turned, and whether it is seen, belongs to the scene: click where nothing is,
+and the Inspector shows **Scene Environment**. A 2D view and a camera without perspective show no sky.
+
 Every asset has an identity in a `.cnaasset` file beside it, and scenes refer to that. Rename and move in Studio, or
 move both files. When a file was moved without the other, **Problems** says who misses it; the context menu there,
 or the page of the asset, offers files of the same name.
@@ -96,4 +101,4 @@ The keys of the menu's commands can be changed in Edit > Shortcuts.
 ## What it does not do
 
 No debugger, no profiler, no visual scripting, no shader graph, no terrain, no particles, no skeletal animation.
-Collisions are between boxes; there is no physics. The sky of a 1.0 scene is kept and not drawn.
+Collisions are between boxes; there is no physics. A sky is a picture of 8 bits a colour: no HDR files.

@@ -27,7 +27,7 @@ Reproduced by compiling, then resolved in Studio:
 
 | Finding | Resolution |
 |---|---|
-| `CNA/Graphics/DirectionalLightEXT.hpp`, `ShadowMap.hpp`, `ShadowQuality.hpp`, `Skybox.hpp`, `EnvironmentProcessor.hpp`: retired with CNA's engine layer (`5572f3ca1`) | The 1.0 viewport draws no shadows, sky or environment light. The new `SceneRenderer` takes shadows from CNA Engine. Sky and environment light are **not** replaced yet. |
+| `CNA/Graphics/DirectionalLightEXT.hpp`, `ShadowMap.hpp`, `ShadowQuality.hpp`, `Skybox.hpp`, `EnvironmentProcessor.hpp`: retired with CNA's engine layer (`5572f3ca1`) | The 1.0 viewport draws no shadows, sky or environment light. The new `SceneRenderer` takes shadows from CNA Engine, makes the light of the sky itself (`gameplay/src/EnvironmentLight.cpp`) and hands it to the effect as `ImageBasedLightEXT`, which CNA has kept. |
 | `CNA/Graphics/EngineLayerVersion.hpp`: retired | The capability report names CNA's version |
 | `GraphicsRendererType::OpenGLES2`, `WebGL1`: removed | Dropped from the list of renderers with a bottom-left origin |
 | `getCurrentGraphicsRendererType()` is a compile-time answer, and one executable can now hold several renderers | `GraphicsRendererSelection` is asked at run time |

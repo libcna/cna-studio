@@ -282,6 +282,12 @@ namespace CNA::Studio
                                       [this](const Uuid& target, AssetUsage usage) {
                                           add(target, std::move(usage));
                                       });
+        if (const Uuid sky = scene.getEnvironment().environmentMap; sky.isValid())
+        {
+            AssetUsage usage = holder;
+            usage.propertyName = "environmentMap";
+            add(sky, std::move(usage));
+        }
 
         for (auto& [id, usages] : usagesByAsset_)
         {

@@ -172,7 +172,6 @@ add_library(cna-studio-scene STATIC
     src/scene/SceneModels.cpp
     src/scene/SceneLighting.cpp
     src/scene/SceneShadows.cpp
-    src/scene/SceneSky.cpp
     src/scene/SceneDebugView.cpp
     src/scene/SceneSelectionOverlay.cpp
     src/scene/SceneWireframe.cpp
@@ -195,12 +194,9 @@ add_library(cna-studio-assets STATIC
     src/assets/AssetImporter.cpp
     src/assets/AssetImporters.cpp
     src/assets/ThumbnailCache.cpp
-    src/assets/TextureImport.cpp
     src/assets/AudioImport.cpp
     src/assets/FontImport.cpp
     src/assets/ImportJobs.cpp
-    src/assets/EnvironmentMapImport.cpp
-    src/assets/EnvironmentMapDocument.cpp
     src/assets/MaterialPreview.cpp
     src/assets/MeshCache.cpp)
 target_link_libraries(cna-studio-assets PUBLIC cna-studio-core)

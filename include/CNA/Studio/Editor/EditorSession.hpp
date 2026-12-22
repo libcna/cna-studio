@@ -22,6 +22,7 @@
 #include "CNA/Studio/Assets/AssetShortcuts.hpp"
 #include "CNA/Studio/Assets/AssetWatcher.hpp"
 #include "CNA/Studio/Assets/ImportJobs.hpp"
+#include "CNA/Studio/Assets/EnvironmentMapDocument.hpp"
 #include "CNA/Studio/Assets/MaterialDocument.hpp"
 #include "CNA/Studio/Core/StudioJobs.hpp"
 #include "CNA/Studio/GameWorkflow.hpp"
@@ -120,7 +121,7 @@ namespace CNA::Studio::Editor
         void setSelectedLocked(bool locked);
 
         /** @brief What is missing in the scene or contradicts itself, with the entity it is about. */
-        [[nodiscard]] std::vector<SceneIssue> checkScene() const { return validateScene(scene(), studio_.getComponentRegistry()); }
+        [[nodiscard]] std::vector<SceneIssue> checkScene() const;
         /** @brief What the scene refers to and the project has not got, or whose file is gone. */
         [[nodiscard]] std::vector<MissingReference> missingReferences() const;
         /** @brief What is wrong with the project's own settings. */
@@ -154,6 +155,9 @@ namespace CNA::Studio::Editor
         /** @brief A font for a new text: one of the project, or else the one Studio brings along, which is put there. */
         Uuid defaultFont();
         Uuid createMaterial(const std::string& folder = {});
+        /** @brief Surrounds the scene with a panorama: an environment map beside the texture, made unless there is one of it. */
+        Uuid createSky(const Uuid& texture);
+        void setEnvironmentMap(const Uuid& asset, const EnvironmentMapDocument& map, const std::string& field, bool interaction = false);
         /** @param field What is edited, for merging the steps of one gesture. */
         void setMaterial(const Uuid& asset, const MaterialDocument& material, const std::string& field, bool interaction = false);
         void setImportSetting(const Uuid& asset, const std::string& name, const PropertyValue& value, bool interaction = false);

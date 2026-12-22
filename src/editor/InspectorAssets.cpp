@@ -18,6 +18,7 @@
 #include "CNA/Studio/Assets/AssetDatabase.hpp"
 #include "CNA/Studio/Assets/AssetImporters.hpp"
 #include "CNA/Studio/Assets/AudioImport.hpp"
+#include "CNA/Studio/Assets/EnvironmentMapDocument.hpp"
 #include "CNA/Studio/Assets/ImageDecode.hpp"
 #include "CNA/Studio/Assets/MaterialDocument.hpp"
 #include "CNA/Studio/Scene/BuiltinComponents.hpp"
@@ -160,6 +161,8 @@ namespace CNA::Studio::Editor
         {
             text += std::to_string(static_cast<int>(loadMaterialDocument(studio.getAssets(), asset->id, material))) + material.parent.toString();
         }
+        EnvironmentMapDocument sky;
+        if (asset->type == AssetType::EnvironmentMap) { text += std::to_string(static_cast<int>(loadEnvironmentMapDocument(studio.getAssets(), asset->id, sky))) + sky.panorama.toString(); }
         if (const ComponentDescriptor* importer = studio.getImporterRegistry().find(asset->importerId))
         {
             for (const PropertyDescriptor& property : importer->properties) { text += isSettingShown(*asset, *importer, property) ? "+" : "-"; }
@@ -272,6 +275,23 @@ namespace CNA::Studio::Editor
                         [this, member] { return std::optional<PropertyValue>{PropertyValue{session_.scene().getEnvironment().*member}}; });
         };
         add(describe("ambientColor", "Ambient Light", PropertyType::Color, {}, "Light that comes from everywhere."), &SceneEnvironment::ambientColor);
+        const auto reference = [&](PropertyDescriptor property) {
+            property.assetType = toString(AssetType::EnvironmentMap);
+            property.defaultValue = PropertyValue::AssetReference{};
+            addProperty(*body, property, "scene/" + property.name,
+                        [this](PropertyValue value, bool interaction) {
+                            if (*showing_) { return; }
+                            SceneEnvironment next = session_.scene().getEnvironment();
+                            next.environmentMap = value.get<PropertyValue::AssetReference>().id;
+                            session_.execute(std::make_unique<SetSceneEnvironmentCommand>(session_.studio().getScene(), next, "Sky"), interaction);
+                        },
+                        [this] { return std::optional<PropertyValue>{PropertyValue{PropertyValue::AssetReference{session_.scene().getEnvironment().environmentMap}}}; });
+        };
+        reference(describe("environmentMap", "Sky", PropertyType::AssetReference, {}, "An environment map: a picture of all that is around. \"Make a Sky of It\" in a picture's menu makes one."));
+        add(describe("showSky", "Show the Sky", PropertyType::Boolean, {}, "Behind everything, for cameras with perspective."), &SceneEnvironment::showSky);
+        add(describe("lightFromEnvironment", "Lit by the Sky", PropertyType::Boolean, {}, "In place of the ambient light. Smooth and metallic things reflect it."), &SceneEnvironment::lightFromEnvironment);
+        add(describe("environmentIntensity", "Sky Brightness", PropertyType::Float, {}, "Of the sky and of its light.", 0.0, 8.0), &SceneEnvironment::environmentIntensity);
+        add(describe("environmentYaw", "Sky Turned By", PropertyType::Float, {}, "Degrees about the vertical.", -360.0, 360.0), &SceneEnvironment::environmentYaw);
         add(describe("fogEnabled", "Fog", PropertyType::Boolean, {}, "Far things fade into a colour."), &SceneEnvironment::fogEnabled);
         add(describe("fogColor", "Fog Colour", PropertyType::Color, {}, "What they fade into."), &SceneEnvironment::fogColor);
         add(describe("fogStart", "Fog Start", PropertyType::Float, {}, "How far from the camera the fog begins."), &SceneEnvironment::fogStart);
@@ -321,6 +341,7 @@ namespace CNA::Studio::Editor
         addHint(*content_, std::string{toString(asset.type)} + " in " + path.parent_path().generic_string());
         if (!asset.sourcePresent) { addHint(*content_, "The file is missing. Put it back, or delete the asset.", true); buildRelink(asset); return; }
         if (asset.type == AssetType::Material) { buildMaterial(asset); }
+        else if (asset.type == AssetType::EnvironmentMap) { buildEnvironmentMap(asset); }
         else { buildImportSettings(asset); }
         if (asset.type == AssetType::SoundEffect || asset.type == AssetType::Song)
         {
@@ -479,6 +500,42 @@ namespace CNA::Studio::Editor
                             return now.overridden.contains(key);
                         });
         }
+    }
+
+    void Inspector::buildEnvironmentMap(const AssetRecord& asset)
+    {
+        const Uuid id = asset.id;
+        const auto body = addSection("Sky");
+        EnvironmentMapDocument stated;
+        const EnvironmentMapLoadProblem problem = loadEnvironmentMapDocument(session_.studio().getAssets(), id, stated);
+        if (problem != EnvironmentMapLoadProblem::None)
+        {
+            addHint(*body, problem == EnvironmentMapLoadProblem::Unreadable ? "The file cannot be opened." : "The file is damaged, or a newer Studio wrote it.", true);
+            return;
+        }
+        const auto add = [&](PropertyDescriptor property, auto get, auto set) {
+            property.defaultValue = get(EnvironmentMapDocument{});
+            addProperty(*body, property, "sky/" + property.name,
+                        [this, id, set, name = property.displayName](PropertyValue value, bool interaction) {
+                            EnvironmentMapDocument next;
+                            if (*showing_ || loadEnvironmentMapDocument(session_.studio().getAssets(), id, next) != EnvironmentMapLoadProblem::None) { return; }
+                            set(next, value);
+                            session_.setEnvironmentMap(id, next, name, interaction);
+                        },
+                        [this, id, get]() -> std::optional<PropertyValue> {
+                            EnvironmentMapDocument now;
+                            if (loadEnvironmentMapDocument(session_.studio().getAssets(), id, now) != EnvironmentMapLoadProblem::None) { return {}; }
+                            return get(now);
+                        });
+        };
+        PropertyDescriptor panorama = describe("panorama", "Panorama", PropertyType::AssetReference, {}, "All that is around, twice as wide as high. What is in front (-Z) is in its middle.");
+        panorama.assetType = toString(AssetType::Texture2D);
+        add(std::move(panorama), [](const EnvironmentMapDocument& map) { return PropertyValue{PropertyValue::AssetReference{map.panorama}}; },
+            [](EnvironmentMapDocument& map, const PropertyValue& value) { map.panorama = value.get<PropertyValue::AssetReference>().id; });
+        add(describe("specularBaseSize", "Reflection Size", PropertyType::Integer, {}, "How fine the reflections on smooth things are, in pixels. Twice the size takes four times as long to make.", kMinimumEnvironmentSpecularSize, 512),
+            [](const EnvironmentMapDocument& map) { return PropertyValue{static_cast<std::int64_t>(map.settings.specularBaseSize)}; },
+            [](EnvironmentMapDocument& map, const PropertyValue& value) { map.settings.specularBaseSize = static_cast<int>(value.get<std::int64_t>()); });
+        addHint(*body, "How bright it is and which way it is turned belongs to each scene: select nothing to see its settings.");
     }
 
     void Inspector::buildImportSettings(const AssetRecord& asset)

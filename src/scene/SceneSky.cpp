@@ -3,6 +3,9 @@
 
 #include <algorithm>
 
+#include "CNA/Studio/Assets/AssetDatabase.hpp"
+#include "CNA/Studio/Assets/EnvironmentMapDocument.hpp"
+
 namespace CNA::Studio
 {
     namespace
@@ -112,5 +115,21 @@ namespace CNA::Studio
         plan.draws = environment.showSky;
         plan.lights = environment.lightFromEnvironment;
         return plan;
+    }
+
+    SceneSkySourceProvider studioSceneSkySources(const AssetDatabase& assets)
+    {
+        return [&assets](const Uuid& environmentMap) {
+            SceneSkySource source;
+            const AssetRecord* map = assets.find(environmentMap);
+            source.found = map != nullptr && map->type == AssetType::EnvironmentMap;
+            EnvironmentMapDocument document;
+            if (!source.found || loadEnvironmentMapDocument(assets, environmentMap, document) != EnvironmentMapLoadProblem::None) { return source; }
+            source.readable = true;
+            source.panorama = document.panorama;
+            const AssetRecord* panorama = document.panorama.isValid() ? assets.find(document.panorama) : nullptr;
+            source.panoramaIsTexture = panorama != nullptr && panorama->type == AssetType::Texture2D;
+            return source;
+        };
     }
 }

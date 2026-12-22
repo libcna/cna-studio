@@ -314,6 +314,54 @@ int main(int argc, char** argv)
     const StudioDecodedImage coarse = sprited("mips-off", columns(comb), "[0.125,1,1]", 32), fine = sprited("mips-on", columns(comb, "\"generateMipmaps\":true"), "[0.125,1,1]", 32);
     expect(std::abs(at(fine, 17, 40) - 60) < 12 && std::abs(at(coarse, 17, 40) - 60) > 30, "a small picture is made of smaller copies when it has them: " + std::to_string(at(fine, 17, 40)) + ", else " + std::to_string(at(coarse, 17, 40)));
 
+    // A sky: a panorama of 32 x 16 pixels, red in front, green at the right, black elsewhere.
+    const auto environmentMap = [](const std::string& panorama) {
+        const std::string id = newId(), file = "Textures/" + id + ".cnaenv";
+        std::ofstream{work / "Assets" / file} << "{\"formatVersion\":1,\"name\":\"sky\",\"panorama\":\"" << panorama << "\"}";
+        asset(file, id, "EnvironmentMap", "CNA.EnvironmentMapImporter");
+        return id;
+    };
+    const auto perspective = [] { return entity(triple(0, 0, 5), kUpright, "[1,1,1]", "\"CNA.Camera\":{\"projection\":\"Perspective\",\"isPrimary\":true,\"clearColor\":[0,0,255,255],\"fieldOfView\":60}"); };
+    const auto pixel = [](const StudioDecodedImage& image, int x, int y) { return Rgb{at(image, x, y), image.isEmpty() ? -1 : image.pixels[static_cast<std::size_t>((y * kWidth + x) * 4 + 1)], image.isEmpty() ? -1 : image.pixels[static_cast<std::size_t>((y * kWidth + x) * 4 + 2)]}; };
+    const auto tell = [](const Rgb& c) { return std::to_string(c.r) + "," + std::to_string(c.g) + "," + std::to_string(c.b); };
+    const std::string corners = environmentMap(columns([](int column) { return column >= 12 && column < 20 ? Rgb{240, 0, 0} : column >= 20 && column < 28 ? Rgb{0, 240, 0} : Rgb{0, 0, 0}; }));
+    const auto under = [](const std::string& map, const std::string& more = {}) { return "\"ambientColor\":[255,255,255,255],\"environmentMap\":\"" + map + "\"" + more; };
+    const StudioDecodedImage front = draw("sky", true, perspective(), 2, under(corners)), turnedSky = draw("sky-turned", true, perspective(), 2, under(corners, ",\"environmentYaw\":90")),
+                             hidden = draw("sky-hidden", true, perspective(), 2, under(corners, ",\"showSky\":false"));
+    expect(pixel(front, 80, 60).r > 230 && pixel(front, 80, 60).b < 5 && pixel(front, 80, 5).r > 230, "the middle of the panorama is in front: " + tell(pixel(front, 80, 60)));
+    expect(pixel(turnedSky, 80, 60).g > 230 && pixel(turnedSky, 80, 60).r < 5, "and turned by 90 degrees its right is: " + tell(pixel(turnedSky, 80, 60)));
+    expect(pixel(hidden, 80, 60).b > 250 && pixel(hidden, 80, 60).r < 5, "a sky that is not shown leaves the camera's colour");
+
+    // In a scene of Studio 1.0 what is up in the panorama is up in the picture as well.
+    const std::string flag = environmentMap(columns([](int) { return Rgb{240, 0, 0}; }));
+    expect(pixel(draw("sky-ydown", false, perspective(), 2, under(flag)), 80, 60).r > 230, "a +Y down scene has its sky too");
+
+    // White above, black below, and nothing else to light with: matt tops are lit, and undersides are not.
+    const std::string half = newId();
+    {
+        // Rows of a BMP go up, so the lower half of the panorama comes first.
+        const std::string source = columns([](int) { return Rgb{0, 0, 0}; });
+        std::string data;
+        { std::ifstream file{work / "Assets/Textures" / (source + ".bmp"), std::ios::binary}; data.assign(std::istreambuf_iterator<char>{file}, {}); }
+        for (std::size_t i = 54 + 32 * 8 * 3; i < data.size(); ++i) { data[i] = static_cast<char>(255); }
+        std::ofstream{work / "Assets/Textures" / (half + ".bmp"), std::ios::binary} << data;
+        asset("Textures/" + half + ".bmp", half, "Texture2D", "CNA.TextureImporter");
+    }
+    const std::string dayMap = environmentMap(half);
+    const auto block = [](const std::string& rotation, const std::string& fields) { return entity(triple(0, 0, 0), rotation, triple(6, 6, 0.1), "\"CNA.MeshRenderer\":{\"shape\":\"Box\",\"color\":[255,255,255,255],\"material\":\"" + material(fields) + "\"}"); };
+    const std::string matt = "\"roughness\":1,\"metallic\":0", metal = "\"roughness\":0,\"metallic\":1";
+    // Leaning back by 45 degrees a wall looks up, and forward down.
+    const std::string back = "[-0.3826834,0,0,0.9238795]", forth = "[0.3826834,0,0,0.9238795]";
+    const StudioDecodedImage old = draw("sky-day-ydown", false, perspective(), 2, under(dayMap));
+    expect(pixel(old, 80, 10).r > 230 && pixel(old, 80, 110).r < 25, "and it is the right way up: " + tell(pixel(old, 80, 10)) + " above, " + tell(pixel(old, 80, 110)) + " below");
+    const int upward = at(draw("sky-light-up", true, perspective() + block(back, matt), 2, under(dayMap)), 80, 60), downward = at(draw("sky-light-down", true, perspective() + block(forth, matt), 2, under(dayMap)), 80, 60),
+              unlit = at(draw("sky-light-off", true, perspective() + block(forth, matt), 2, under(dayMap, ",\"lightFromEnvironment\":false")), 80, 60), dimmed = at(draw("sky-light-dim", true, perspective() + block(back, matt), 2, under(dayMap, ",\"environmentIntensity\":0.25")), 80, 60);
+    expect(upward > 220 && downward > 20 && downward < 140, "a matt wall is lit by the part of the sky it faces: " + std::to_string(upward) + " looking up, " + std::to_string(downward) + " down");
+    expect(unlit > 130 && unlit < 150, "without light from the sky, and without lamps, there is what every dark scene has: " + std::to_string(unlit));
+    expect(dimmed > 100 && dimmed < upward - 60, "and a quarter of the light is darker: " + std::to_string(dimmed));
+    const Rgb mirror = pixel(draw("sky-mirror", true, perspective() + block(back, metal), 2, under(dayMap)), 80, 60), below = pixel(draw("sky-mirror-down", true, perspective() + block(forth, metal), 2, under(dayMap)), 80, 60);
+    expect(mirror.r > 230 && below.r < 25, "metal reflects what is there: " + tell(mirror) + " above, " + tell(below) + " below");
+
     // Text in the scene and on the window. An "I" of 100 units is a bar, and its box tells where.
     fs::create_directories(work / "Assets/Fonts");
     fs::copy_file(CNA_STUDIO_SOURCE_ROOT "/third_party/fonts/IBMPlexSans-Regular.ttf", work / "Assets/Fonts/Plex.ttf");

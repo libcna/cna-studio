@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MS-PL
 #include "TestHarness.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -105,6 +106,31 @@ CNA_STUDIO_TEST(AMaterialIsMadeEditedInOneStepPerGestureAndUndone)
     CNA_STUDIO_EXPECT(it.session.createMaterial() != id);
     CNA_STUDIO_EXPECT(it.session.undo() && it.session.undo());
     CNA_STUDIO_EXPECT(!fs::exists(file));
+}
+
+CNA_STUDIO_TEST(APictureBecomesTheSkyOfTheSceneAndIsUndone)
+{
+    Project3D it{"sky"};
+    const Uuid picture = it.session.importFiles({(kExamples / "Textures/player.png").string()}, "Assets/Textures").front();
+    CNA_STUDIO_EXPECT(!it.session.createSky(Uuid{}).isValid() && !it.session.createSky(it.session.createMaterial()).isValid());
+    const Uuid sky = it.session.createSky(picture);
+    CNA_STUDIO_EXPECT(sky.isValid() && it.session.scene().getEnvironment().environmentMap == sky);
+    CNA_STUDIO_EXPECT_EQ(it.pathOf(sky), std::string{"Assets/Textures/player Sky.cnaenv"});
+    CNA_STUDIO_EXPECT_EQ(it.session.usesOf(sky).size(), std::size_t{1});  // By the scene as it is now, saved or not.
+    CNA_STUDIO_EXPECT(it.session.createSky(picture) == sky);  // One is enough.
+    CNA_STUDIO_EXPECT(it.session.undo());
+    const auto skyIssues = [&] { const auto issues = it.session.checkScene(); return std::ranges::count_if(issues, [](const SceneIssue& issue) { return issue.ruleId.starts_with("sky-"); }); };
+    CNA_STUDIO_EXPECT_EQ(skyIssues(), 0);
+
+    EnvironmentMapDocument map;
+    CNA_STUDIO_EXPECT(loadEnvironmentMapDocument(it.session.studio().getAssets(), sky, map) == EnvironmentMapLoadProblem::None && map.panorama == picture);
+    map.panorama = {};
+    it.session.setEnvironmentMap(sky, map, "Panorama");
+    CNA_STUDIO_EXPECT_EQ(skyIssues(), 1);
+    CNA_STUDIO_EXPECT(it.session.undo());
+    CNA_STUDIO_EXPECT_EQ(skyIssues(), 0);
+    CNA_STUDIO_EXPECT(it.session.undo() && !it.session.scene().getEnvironment().environmentMap.isValid());
+    CNA_STUDIO_EXPECT(it.session.undo() && !fs::exists(it.root / "Assets/Textures/player Sky.cnaenv"));
 }
 
 CNA_STUDIO_TEST(ATextureOrAModelBecomesAnEntityWhereItIsDropped)

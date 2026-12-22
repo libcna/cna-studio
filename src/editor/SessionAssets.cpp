@@ -18,6 +18,7 @@
 #include "CNA/Studio/Scene/EntityArchetypes.hpp"
 #include "CNA/Studio/Scene/PrefabDocument.hpp"
 #include "CNA/Studio/Scene/SceneCommands.hpp"
+#include "CNA/Studio/Scene/SceneSky.hpp"
 #include "CNA/Studio/StudioAssetReload.hpp"
 
 namespace fs = std::filesystem;
@@ -102,7 +103,7 @@ namespace CNA::Studio::Editor
     void EditorSession::filesMayHaveChanged(const StudioCommand* command)
     {
         // Commands of the scene are by far the most, and leave files alone.
-        const bool files = dynamic_cast<const SetMaterialCommand*>(command) != nullptr || dynamic_cast<const MoveAssetCommand*>(command) != nullptr
+        const bool files = dynamic_cast<const SetMaterialCommand*>(command) != nullptr || dynamic_cast<const SetEnvironmentMapCommand*>(command) != nullptr || dynamic_cast<const MoveAssetCommand*>(command) != nullptr
                            || dynamic_cast<const DuplicateAssetCommand*>(command) != nullptr || dynamic_cast<const DeleteAssetCommand*>(command) != nullptr
                            || dynamic_cast<const SetImporterSettingCommand*>(command) != nullptr || dynamic_cast<const CreatePrefabCommand*>(command) != nullptr
                            || dynamic_cast<const ApplyPrefabInstanceCommand*>(command) != nullptr || dynamic_cast<const CompositeCommand*>(command) != nullptr;
@@ -260,6 +261,61 @@ namespace CNA::Studio::Editor
         const Uuid id = record->id;
         selectAsset(id);
         return id;
+    }
+
+    Uuid EditorSession::createSky(const Uuid& texture)
+    {
+        const AssetRecord* picture = studio_.getAssets().find(texture);
+        if (!studio_.hasProject() || picture == nullptr || picture->type != AssetType::Texture2D) { return {}; }
+        Uuid id;
+        for (const AssetRecord* asset : studio_.getAssets().getAll())
+        {
+            EnvironmentMapDocument map;
+            if (asset->type == AssetType::EnvironmentMap && loadEnvironmentMapDocument(studio_.getAssets(), asset->id, map) == EnvironmentMapLoadProblem::None && map.panorama == texture) { id = asset->id; }
+        }
+        if (!id.isValid())
+        {
+            const fs::path source{picture->sourcePath};
+            const std::string path = freeAssetPath(source.parent_path().generic_string(), source.stem().string() + " Sky", ".cnaenv");
+            EnvironmentMapDocument map;
+            map.name = fs::path{path}.stem().string();
+            map.panorama = texture;
+            execute(std::make_unique<SetEnvironmentMapCommand>(studio_.getAssets().resolvePath(path), map, "create"));
+            rescanAssets();
+            const AssetRecord* record = studio_.getAssets().findByPath(path);
+            if (record == nullptr) { studio_.log(LogSeverity::Error, "'" + path + "' could not be written."); return {}; }
+            id = record->id;
+        }
+        SceneEnvironment next = scene().getEnvironment();
+        next.environmentMap = id;
+        execute(std::make_unique<SetSceneEnvironmentCommand>(studio_.getScene(), next, "Sky"));
+        selectAsset(id);
+        return id;
+    }
+
+    void EditorSession::setEnvironmentMap(const Uuid& asset, const EnvironmentMapDocument& map, const std::string& field, bool interaction)
+    {
+        const AssetRecord* record = studio_.getAssets().find(asset);
+        if (record == nullptr) { return; }
+        execute(std::make_unique<SetEnvironmentMapCommand>(studio_.getAssets().resolvePath(record->sourcePath), map, field), interaction);
+        AssetWatcher::accept(studio_.getAssets(), asset);
+        assetChanged(asset);
+        (void)game_.send(StudioMessage::makeReloadAsset(asset));
+    }
+
+    std::vector<SceneIssue> EditorSession::checkScene() const
+    {
+        std::vector<SceneIssue> issues = validateScene(scene(), studio_.getComponentRegistry());
+        const SceneSkyPlan sky = planSceneSky(scene().getEnvironment(), studioSceneSkySources(studio_.getAssets()));
+        if (const std::string why = describeSceneSkyProblem(sky.problem); !why.empty())
+        {
+            SceneIssue issue;
+            issue.severity = SceneIssue::Severity::Warning;
+            issue.ruleId = "sky-" + std::string{toString(sky.problem)};
+            issue.message = why;
+            issues.push_back(std::move(issue));
+        }
+        return issues;
     }
 
     void EditorSession::setMaterial(const Uuid& asset, const MaterialDocument& material, const std::string& field, bool interaction)

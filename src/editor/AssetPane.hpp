@@ -98,7 +98,7 @@ namespace CNA::Studio::Editor
         std::shared_ptr<cnaui::scene::control::ListView<AssetRow>> list_;
         std::shared_ptr<cnaui::scene::control::TextField> search_;
         std::shared_ptr<cnaui::scene::control::ComboBox<std::string>> which_, order_;
-        std::shared_ptr<cnaui::scene::control::MenuItem> favouriteItem_, startItem_;
+        std::shared_ptr<cnaui::scene::control::MenuItem> favouriteItem_, startItem_, skyItem_;
         std::shared_ptr<cnaui::scene::control::ContextMenu> menu_;
         bool large_ = false;
         std::vector<cnaui::util::ScopedSubscription> subscriptions_;
