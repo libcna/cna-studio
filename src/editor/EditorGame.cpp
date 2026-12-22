@@ -49,6 +49,7 @@ namespace CNA::Studio::Editor
         ui_ = cnaui::cna::UiComponent::attach(*this);
         screenScale_ = ui_->getUiScale();
         view_ = std::make_unique<SceneViewport>(session_);
+        session_.extentOf = [this](const Uuid& entity) { return view_->extentOf(entity); };
         window_ = std::make_unique<EditorWindow>(session_, *view_, ui_->getStage());
         window_->onQuit = [this] { Exit(); };
         window_->onRaise = [this] { events_->raise(); };

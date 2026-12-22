@@ -1,0 +1,1250 @@
+{
+  "formatVersion": 2,
+  "sceneId": "04e958ba-8de0-59b2-9c68-41c574680f88",
+  "name": "Main",
+  "coordinates": "yUp",
+  "entities": [
+    {
+      "id": "2b736c21-dd5c-5079-8133-cb429125e5a7",
+      "name": "Main Camera",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0,
+            4,
+            13
+          ],
+          "rotation": [
+            -0.104528,
+            0,
+            0,
+            0.994522
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.Camera": {
+          "clearColor": [
+            92,
+            120,
+            150,
+            255
+          ],
+          "farPlane": 200,
+          "fieldOfView": 45,
+          "isPrimary": true,
+          "nearPlane": 0.1,
+          "orthographicSize": 600,
+          "projection": "Perspective"
+        }
+      }
+    },
+    {
+      "id": "98f37682-aed9-57ff-8920-665ed4d32d89",
+      "name": "Sun",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            4,
+            8,
+            4
+          ],
+          "rotation": [
+            -0.403058,
+            0.272532,
+            0.127084,
+            0.864361
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.Light": {
+          "color": [
+            255,
+            244,
+            229,
+            255
+          ],
+          "innerAngle": 25,
+          "intensity": 2.5,
+          "kind": "Directional",
+          "outerAngle": 35,
+          "range": 10
+        }
+      }
+    },
+    {
+      "id": "3f5fb744-7b29-544a-a062-f292d4136cd9",
+      "name": "Floor",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            30,
+            1,
+            30
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": false,
+          "color": [
+            128,
+            138,
+            120,
+            255
+          ],
+          "material": null,
+          "shape": "Plane",
+          "$refs": {
+            "material": "asset"
+          }
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1,
+            0.1,
+            1
+          ],
+          "center": [
+            0,
+            -0.05,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.5,
+          "bounciness": 0
+        }
+      }
+    },
+    {
+      "id": "915860e5-a2a6-500a-9e66-d100c5fe409f",
+      "name": "Crate 1",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            -2.1,
+            0.5,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            196,
+            118,
+            58,
+            255
+          ],
+          "material": null,
+          "shape": "Box",
+          "$refs": {
+            "material": "asset"
+          }
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1,
+            1,
+            1
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.5,
+          "bounciness": 0
+        },
+        "CNA.RigidBody": {
+          "mass": 1,
+          "gravityScale": 1,
+          "drag": 0,
+          "angularDrag": 0.05,
+          "velocity": [
+            0,
+            0,
+            0
+          ],
+          "angularVelocity": [
+            0,
+            0,
+            0
+          ],
+          "freezeRotation": false,
+          "continuous": false
+        }
+      }
+    },
+    {
+      "id": "bab57294-62b4-55bf-8f96-63fe28b9068f",
+      "name": "Crate 2",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            -1.05,
+            0.5,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            226,
+            160,
+            96,
+            255
+          ],
+          "material": null,
+          "shape": "Box",
+          "$refs": {
+            "material": "asset"
+          }
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1,
+            1,
+            1
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.5,
+          "bounciness": 0
+        },
+        "CNA.RigidBody": {
+          "mass": 1,
+          "gravityScale": 1,
+          "drag": 0,
+          "angularDrag": 0.05,
+          "velocity": [
+            0,
+            0,
+            0
+          ],
+          "angularVelocity": [
+            0,
+            0,
+            0
+          ],
+          "freezeRotation": false,
+          "continuous": false
+        }
+      }
+    },
+    {
+      "id": "839e3c5a-c44a-5feb-a71b-f3d994a000d2",
+      "name": "Crate 3",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0.0,
+            0.5,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            214,
+            140,
+            72,
+            255
+          ],
+          "material": null,
+          "shape": "Box",
+          "$refs": {
+            "material": "asset"
+          }
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1,
+            1,
+            1
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.5,
+          "bounciness": 0
+        },
+        "CNA.RigidBody": {
+          "mass": 1,
+          "gravityScale": 1,
+          "drag": 0,
+          "angularDrag": 0.05,
+          "velocity": [
+            0,
+            0,
+            0
+          ],
+          "angularVelocity": [
+            0,
+            0,
+            0
+          ],
+          "freezeRotation": false,
+          "continuous": false
+        }
+      }
+    },
+    {
+      "id": "2e8c870c-eeaa-5d2e-bec3-5b3b0976a2df",
+      "name": "Crate 4",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            1.0500000000000003,
+            0.5,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            196,
+            118,
+            58,
+            255
+          ],
+          "material": null,
+          "shape": "Box",
+          "$refs": {
+            "material": "asset"
+          }
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1,
+            1,
+            1
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.5,
+          "bounciness": 0
+        },
+        "CNA.RigidBody": {
+          "mass": 1,
+          "gravityScale": 1,
+          "drag": 0,
+          "angularDrag": 0.05,
+          "velocity": [
+            0,
+            0,
+            0
+          ],
+          "angularVelocity": [
+            0,
+            0,
+            0
+          ],
+          "freezeRotation": false,
+          "continuous": false
+        }
+      }
+    },
+    {
+      "id": "d2eab9bf-6ac2-536a-9b5c-9b458595d8ba",
+      "name": "Crate 5",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            2.1,
+            0.5,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            226,
+            160,
+            96,
+            255
+          ],
+          "material": null,
+          "shape": "Box",
+          "$refs": {
+            "material": "asset"
+          }
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1,
+            1,
+            1
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.5,
+          "bounciness": 0
+        },
+        "CNA.RigidBody": {
+          "mass": 1,
+          "gravityScale": 1,
+          "drag": 0,
+          "angularDrag": 0.05,
+          "velocity": [
+            0,
+            0,
+            0
+          ],
+          "angularVelocity": [
+            0,
+            0,
+            0
+          ],
+          "freezeRotation": false,
+          "continuous": false
+        }
+      }
+    },
+    {
+      "id": "36e3557f-8395-5ce3-a0b9-fc0870e43afc",
+      "name": "Crate 6",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            -1.5750000000000002,
+            1.5,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            214,
+            140,
+            72,
+            255
+          ],
+          "material": null,
+          "shape": "Box",
+          "$refs": {
+            "material": "asset"
+          }
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1,
+            1,
+            1
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.5,
+          "bounciness": 0
+        },
+        "CNA.RigidBody": {
+          "mass": 1,
+          "gravityScale": 1,
+          "drag": 0,
+          "angularDrag": 0.05,
+          "velocity": [
+            0,
+            0,
+            0
+          ],
+          "angularVelocity": [
+            0,
+            0,
+            0
+          ],
+          "freezeRotation": false,
+          "continuous": false
+        }
+      }
+    },
+    {
+      "id": "9e9976b6-b8db-537b-b6e7-c1f87769927b",
+      "name": "Crate 7",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            -0.5250000000000001,
+            1.5,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            196,
+            118,
+            58,
+            255
+          ],
+          "material": null,
+          "shape": "Box",
+          "$refs": {
+            "material": "asset"
+          }
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1,
+            1,
+            1
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.5,
+          "bounciness": 0
+        },
+        "CNA.RigidBody": {
+          "mass": 1,
+          "gravityScale": 1,
+          "drag": 0,
+          "angularDrag": 0.05,
+          "velocity": [
+            0,
+            0,
+            0
+          ],
+          "angularVelocity": [
+            0,
+            0,
+            0
+          ],
+          "freezeRotation": false,
+          "continuous": false
+        }
+      }
+    },
+    {
+      "id": "c2dfba77-7949-5312-ab14-e043a9f1ffb7",
+      "name": "Crate 8",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0.5249999999999999,
+            1.5,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            226,
+            160,
+            96,
+            255
+          ],
+          "material": null,
+          "shape": "Box",
+          "$refs": {
+            "material": "asset"
+          }
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1,
+            1,
+            1
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.5,
+          "bounciness": 0
+        },
+        "CNA.RigidBody": {
+          "mass": 1,
+          "gravityScale": 1,
+          "drag": 0,
+          "angularDrag": 0.05,
+          "velocity": [
+            0,
+            0,
+            0
+          ],
+          "angularVelocity": [
+            0,
+            0,
+            0
+          ],
+          "freezeRotation": false,
+          "continuous": false
+        }
+      }
+    },
+    {
+      "id": "b6cbf313-0745-5e44-9f75-c5a7b56f496c",
+      "name": "Crate 9",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            1.5750000000000002,
+            1.5,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            214,
+            140,
+            72,
+            255
+          ],
+          "material": null,
+          "shape": "Box",
+          "$refs": {
+            "material": "asset"
+          }
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1,
+            1,
+            1
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.5,
+          "bounciness": 0
+        },
+        "CNA.RigidBody": {
+          "mass": 1,
+          "gravityScale": 1,
+          "drag": 0,
+          "angularDrag": 0.05,
+          "velocity": [
+            0,
+            0,
+            0
+          ],
+          "angularVelocity": [
+            0,
+            0,
+            0
+          ],
+          "freezeRotation": false,
+          "continuous": false
+        }
+      }
+    },
+    {
+      "id": "ae408e77-b95c-50e0-a0d9-9afc0aba6b9f",
+      "name": "Crate 10",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            -1.05,
+            2.5,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            196,
+            118,
+            58,
+            255
+          ],
+          "material": null,
+          "shape": "Box",
+          "$refs": {
+            "material": "asset"
+          }
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1,
+            1,
+            1
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.5,
+          "bounciness": 0
+        },
+        "CNA.RigidBody": {
+          "mass": 1,
+          "gravityScale": 1,
+          "drag": 0,
+          "angularDrag": 0.05,
+          "velocity": [
+            0,
+            0,
+            0
+          ],
+          "angularVelocity": [
+            0,
+            0,
+            0
+          ],
+          "freezeRotation": false,
+          "continuous": false
+        }
+      }
+    },
+    {
+      "id": "5a4b65bc-1d33-5854-a883-e5759598b86f",
+      "name": "Crate 11",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0.0,
+            2.5,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            226,
+            160,
+            96,
+            255
+          ],
+          "material": null,
+          "shape": "Box",
+          "$refs": {
+            "material": "asset"
+          }
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1,
+            1,
+            1
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.5,
+          "bounciness": 0
+        },
+        "CNA.RigidBody": {
+          "mass": 1,
+          "gravityScale": 1,
+          "drag": 0,
+          "angularDrag": 0.05,
+          "velocity": [
+            0,
+            0,
+            0
+          ],
+          "angularVelocity": [
+            0,
+            0,
+            0
+          ],
+          "freezeRotation": false,
+          "continuous": false
+        }
+      }
+    },
+    {
+      "id": "e8622d0c-a0e1-57f3-9412-87cf54bb3031",
+      "name": "Crate 12",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            1.05,
+            2.5,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            214,
+            140,
+            72,
+            255
+          ],
+          "material": null,
+          "shape": "Box",
+          "$refs": {
+            "material": "asset"
+          }
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1,
+            1,
+            1
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.5,
+          "bounciness": 0
+        },
+        "CNA.RigidBody": {
+          "mass": 1,
+          "gravityScale": 1,
+          "drag": 0,
+          "angularDrag": 0.05,
+          "velocity": [
+            0,
+            0,
+            0
+          ],
+          "angularVelocity": [
+            0,
+            0,
+            0
+          ],
+          "freezeRotation": false,
+          "continuous": false
+        }
+      }
+    },
+    {
+      "id": "c402e7c7-5c76-50ed-8ed1-15166f933672",
+      "name": "Crate 13",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            -0.5249999999999999,
+            3.5,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            196,
+            118,
+            58,
+            255
+          ],
+          "material": null,
+          "shape": "Box",
+          "$refs": {
+            "material": "asset"
+          }
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1,
+            1,
+            1
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.5,
+          "bounciness": 0
+        },
+        "CNA.RigidBody": {
+          "mass": 1,
+          "gravityScale": 1,
+          "drag": 0,
+          "angularDrag": 0.05,
+          "velocity": [
+            0,
+            0,
+            0
+          ],
+          "angularVelocity": [
+            0,
+            0,
+            0
+          ],
+          "freezeRotation": false,
+          "continuous": false
+        }
+      }
+    },
+    {
+      "id": "d8770964-3cf1-59c8-bd84-0efad3ce9dcb",
+      "name": "Crate 14",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0.5250000000000001,
+            3.5,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            226,
+            160,
+            96,
+            255
+          ],
+          "material": null,
+          "shape": "Box",
+          "$refs": {
+            "material": "asset"
+          }
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1,
+            1,
+            1
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.5,
+          "bounciness": 0
+        },
+        "CNA.RigidBody": {
+          "mass": 1,
+          "gravityScale": 1,
+          "drag": 0,
+          "angularDrag": 0.05,
+          "velocity": [
+            0,
+            0,
+            0
+          ],
+          "angularVelocity": [
+            0,
+            0,
+            0
+          ],
+          "freezeRotation": false,
+          "continuous": false
+        }
+      }
+    },
+    {
+      "id": "d896b25d-7c8d-5f79-9e57-a65faa168353",
+      "name": "Crate 15",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0.0,
+            4.5,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            214,
+            140,
+            72,
+            255
+          ],
+          "material": null,
+          "shape": "Box",
+          "$refs": {
+            "material": "asset"
+          }
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1,
+            1,
+            1
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.5,
+          "bounciness": 0
+        },
+        "CNA.RigidBody": {
+          "mass": 1,
+          "gravityScale": 1,
+          "drag": 0,
+          "angularDrag": 0.05,
+          "velocity": [
+            0,
+            0,
+            0
+          ],
+          "angularVelocity": [
+            0,
+            0,
+            0
+          ],
+          "freezeRotation": false,
+          "continuous": false
+        }
+      }
+    },
+    {
+      "id": "7e53d31b-7096-530e-bf6d-e3409c303305",
+      "name": "Thrower",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0,
+            1.5,
+            9
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "Crates.Thrower": {
+          "speed": 16,
+          "mass": 4
+        }
+      }
+    }
+  ],
+  "environment": {
+    "ambientColor": [
+      96,
+      106,
+      120,
+      255
+    ],
+    "fogEnabled": false,
+    "fogColor": [
+      120,
+      130,
+      145,
+      255
+    ],
+    "fogStart": 400,
+    "fogEnd": 1600,
+    "environmentIntensity": 1,
+    "environmentYaw": 0,
+    "showSky": true,
+    "lightFromEnvironment": true
+  }
+}

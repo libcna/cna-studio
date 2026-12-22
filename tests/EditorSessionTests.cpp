@@ -730,3 +730,35 @@ CNA_STUDIO_TEST(AViewShowsSpriteAnimationsAndLeavesTheSceneAlone)
     CNA_STUDIO_EXPECT_EQ(frame, std::size_t{1});
     CNA_STUDIO_EXPECT_EQ(edit.session.revision(), before);
 }
+
+CNA_STUDIO_TEST(ACollidersSizeIsThatOfWhatIsSeen)
+{
+    Editing edit{SceneCoordinates::YUp};
+    edit.session.extentOf = [&](const Uuid& entity) { return edit.view.extentOf(entity); };
+    const auto value = [&](const Uuid& id, const char* type, const char* property) {
+        return edit.session.scene().findEntity(id)->findComponent(type)->getPropertyOrDefault(property, edit.session.studio().getComponentRegistry().find(type));
+    };
+    const Uuid box = edit.add("mesh.box", {2, 3, 0});
+    edit.session.setProperty(box, BuiltinComponentIds::kTransform, "scale", PropertyValue{StudioVector3{4, 1, 1}});
+    edit.view.refresh();
+    // A body without a shape would fall through everything, so it gets one, in the same step of the history.
+    CNA_STUDIO_EXPECT(edit.session.addComponent(box, BuiltinComponentIds::kRigidBody));
+    CNA_STUDIO_EXPECT(near(value(box, BuiltinComponentIds::kBoxCollider, "size").get<StudioVector3>(), {1, 1, 1}, 1e-4f));
+    edit.view.refresh();
+    const std::size_t with = edit.view.guides().size();
+    edit.session.undo();
+    edit.view.refresh();
+    CNA_STUDIO_EXPECT(edit.session.scene().findEntity(box)->findComponent(BuiltinComponentIds::kBoxCollider) == nullptr);
+    CNA_STUDIO_EXPECT(edit.session.scene().findEntity(box)->findComponent(BuiltinComponentIds::kRigidBody) == nullptr);
+    CNA_STUDIO_EXPECT_EQ(edit.view.guides().size() + 12, with);  // The edges of the collider.
+
+    const Uuid ball = edit.add("mesh.sphere", {0, 0, 0});
+    CNA_STUDIO_EXPECT(edit.session.addComponent(ball, BuiltinComponentIds::kRigidBody));
+    CNA_STUDIO_EXPECT(near(value(ball, BuiltinComponentIds::kSphereCollider, "radius").get<float>(), 0.5f, 0.01f));
+
+    const Uuid floor = edit.add("mesh.plane", {0, 0, 0});  // It has one from the beginning.
+    CNA_STUDIO_EXPECT(edit.session.removeComponent(floor, BuiltinComponentIds::kBoxCollider));
+    CNA_STUDIO_EXPECT(edit.session.addComponent(floor, BuiltinComponentIds::kBoxCollider));
+    CNA_STUDIO_EXPECT(near(value(floor, BuiltinComponentIds::kBoxCollider, "size").get<StudioVector3>(), {1, 0.1f, 1}, 1e-4f));
+    CNA_STUDIO_EXPECT(near(value(floor, BuiltinComponentIds::kBoxCollider, "center").get<StudioVector3>(), {0, -0.05f, 0}, 1e-4f));
+}

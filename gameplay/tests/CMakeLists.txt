@@ -2,6 +2,7 @@
 add_executable(cna-gameplay-tests
     ../../tests/TestMain.cpp
     WorldTests.cpp
+    PhysicsTests.cpp
     ComponentTests.cpp
     SceneInstanceTests.cpp
     PlaySessionTests.cpp

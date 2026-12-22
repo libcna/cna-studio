@@ -13,7 +13,8 @@
 #     cna-game.json                           where the executable and that file are
 #
 # `cmake --install <build> --prefix <dir> --strip` writes a directory that runs without Studio and without
-# the SDK: the executable, the CNA runtime, the project file, its scenes, assets and settings.
+# the SDK: the executable, the CNA runtime, the project file, its scenes, assets and settings, and
+# the licences of the libraries in it.
 # A program with a main() of its own does not need this function: link
 # CnaGameplay::Gameplay and call CNA::Gameplay::runGame.
 
@@ -98,6 +99,9 @@ int main(int argc, char** argv)
     if(EXISTS "${_root}/Settings/Input.json")
         install(FILES "${_root}/Settings/Input.json" DESTINATION Settings)
     endif()
+    # What the game is made of asks for no more than this.
+    install(DIRECTORY "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../share/licenses/" DESTINATION Licenses
+        PATTERN "stb" EXCLUDE)  # In the public domain.
     foreach(_runtime IN ITEMS CNA::Shared SDL3::SDL3-shared SDL3_mixer::SDL3_mixer-shared)
         if(TARGET ${_runtime})
             get_target_property(_imported ${_runtime} IMPORTED)

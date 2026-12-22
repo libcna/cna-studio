@@ -98,7 +98,13 @@ namespace CNA::Studio::Editor
         bool rename(const Uuid& entity, const std::string& name);
         /** @brief Moves an entity in the hierarchy, leaving it where it is seen. */
         bool reparent(const Uuid& entity, const Uuid& parent);
+        /**
+         * @brief Adds a component, ready to use: a text gets a font, a collider the size of what is seen,
+         *        and a rigid body without any collider gets one.
+         */
         bool addComponent(const Uuid& entity, const std::string& typeId);
+        /** @brief How large an entity's picture is, from one corner to the other, before its own transform. Set by the view. */
+        std::function<std::optional<std::pair<StudioVector3, StudioVector3>>(const Uuid&)> extentOf;
         bool removeComponent(const Uuid& entity, const std::string& typeId);
         void setProperty(const Uuid& entity, const std::string& component, const std::string& property,
                          const PropertyValue& value, bool interaction = false);
@@ -220,6 +226,8 @@ namespace CNA::Studio::Editor
         void poll();
 
     private:
+        /** @brief Adds to @p plan what adding the component takes. @return False when it is there already. */
+        bool planComponent(CompositeCommand& plan, const Uuid& entity, const std::string& typeId);
         void changed() { ++revision_; }
         void mirror(const StudioCommand* command);
         /** @brief Runs a command that says itself whether it can. */

@@ -369,19 +369,65 @@ namespace CNA::Studio::Editor
         return true;
     }
 
-    bool EditorSession::addComponent(const Uuid& entity, const std::string& typeId)
+    namespace
+    {
+        bool isCollider(const std::string& typeId)
+        {
+            return typeId == BuiltinComponentIds::kBoxCollider || typeId == BuiltinComponentIds::kSphereCollider || typeId == BuiltinComponentIds::kCapsuleCollider;
+        }
+        bool hasCollider(const SceneDocument& scene, const Uuid& entity)
+        {
+            const StudioEntity* found = scene.findEntity(entity);
+            if (found == nullptr) { return false; }
+            for (const char* type : {BuiltinComponentIds::kBoxCollider, BuiltinComponentIds::kSphereCollider, BuiltinComponentIds::kCapsuleCollider})
+            {
+                if (found->findComponent(type) != nullptr) { return true; }
+            }
+            return std::ranges::any_of(scene.getChildren(entity), [&](const Uuid& child) { return hasCollider(scene, child); });
+        }
+    }
+
+    bool EditorSession::planComponent(CompositeCommand& plan, const Uuid& entity, const std::string& typeId)
     {
         auto command = std::make_unique<AddComponentCommand>(studio_.getScene(), studio_.getComponentRegistry(), entity, typeId);
         if (!command->isValid()) { return false; }
-        if (typeId == BuiltinComponentIds::kText)
+        plan.add(std::move(command));
+        const auto set = [&](const char* property, PropertyValue value) {
+            plan.add(std::make_unique<SetPropertyCommand>(studio_.getScene(), entity, typeId, property, std::move(value)));
+        };
+        if (typeId == BuiltinComponentIds::kText) { set("font", PropertyValue{PropertyValue::AssetReference{defaultFont()}}); }
+        if (typeId == BuiltinComponentIds::kRigidBody && !hasCollider(scene(), entity))
         {
-            auto both = std::make_unique<CompositeCommand>(command->getDescription());
-            both->add(std::move(command));
-            both->add(std::make_unique<SetPropertyCommand>(studio_.getScene(), entity, typeId, "font", PropertyValue{PropertyValue::AssetReference{defaultFont()}}));
-            execute(std::move(both));
-            return true;
+            const StudioComponent* mesh = scene().findEntity(entity)->findComponent(BuiltinComponentIds::kMeshRenderer);
+            const bool round = mesh != nullptr && mesh->getPropertyOrDefault("shape", studio_.getComponentRegistry().find(BuiltinComponentIds::kMeshRenderer)).get<PropertyValue::EnumValue>().name == "Sphere";
+            (void)planComponent(plan, entity, round ? BuiltinComponentIds::kSphereCollider : BuiltinComponentIds::kBoxCollider);
         }
-        execute(std::move(command));
+        const auto extent = isCollider(typeId) && extentOf ? extentOf(entity) : std::nullopt;
+        if (!extent) { return true; }
+        auto [low, high] = *extent;
+        const bool flat = scene().getCoordinates() == SceneCoordinates::YDown;
+        // A sheet lies on its collider; without thickness things would fall through it.
+        if (!flat && high.y - low.y < 0.001f) { low.y -= 0.1f; }
+        StudioVector3 size{high.x - low.x, high.y - low.y, high.z - low.z};
+        if (size.x < 0.001f) { size.x = 0.1f; }
+        if (size.z < 0.001f) { size.z = flat ? 1.0f : 0.1f; }
+        const StudioVector3 center{(low.x + high.x) * 0.5f, (low.y + high.y) * 0.5f, (low.z + high.z) * 0.5f};
+        if (std::fabs(center.x) + std::fabs(center.y) + std::fabs(center.z) > 1.0e-4f) { set("center", PropertyValue{center}); }
+        if (typeId == BuiltinComponentIds::kBoxCollider) { set("size", PropertyValue{size}); }
+        else if (typeId == BuiltinComponentIds::kSphereCollider) { set("radius", PropertyValue{std::max({size.x, size.y, flat ? 0.0f : size.z}) * 0.5f}); }
+        else
+        {
+            set("radius", PropertyValue{std::max(size.x, flat ? 0.0f : size.z) * 0.5f});
+            set("height", PropertyValue{size.y});
+        }
+        return true;
+    }
+
+    bool EditorSession::addComponent(const Uuid& entity, const std::string& typeId)
+    {
+        auto plan = std::make_unique<CompositeCommand>("Add " + typeId);
+        if (!planComponent(*plan, entity, typeId)) { return false; }
+        execute(std::move(plan));
         return true;
     }
 
@@ -510,16 +556,7 @@ namespace CNA::Studio::Editor
     bool EditorSession::addComponentToSelected(const std::string& typeId)
     {
         auto all = std::make_unique<CompositeCommand>("Add " + typeId);
-        for (const Uuid& id : studio_.getSelection())
-        {
-            auto one = std::make_unique<AddComponentCommand>(studio_.getScene(), studio_.getComponentRegistry(), id, typeId);
-            if (!one->isValid()) { continue; }
-            all->add(std::move(one));
-            if (typeId == BuiltinComponentIds::kText)
-            {
-                all->add(std::make_unique<SetPropertyCommand>(studio_.getScene(), id, typeId, "font", PropertyValue{PropertyValue::AssetReference{defaultFont()}}));
-            }
-        }
+        for (const Uuid& id : studio_.getSelection()) { (void)planComponent(*all, id, typeId); }
         if (all->isEmpty()) { return false; }
         execute(std::move(all));
         return true;

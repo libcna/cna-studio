@@ -53,10 +53,11 @@ cmake --build build --target cna-game-sdk     # what games are built against
 build/cna-studio-editor
 ```
 
-Without `CNA_STUDIO_WITH_CNA` nothing is needed but a compiler. That builds the documents, the editor's logic and
+Without `CNA_STUDIO_WITH_CNA` nothing is needed but a compiler and the physics library, which the script gets. That builds the documents, the editor's logic and
 their tests, and the command-line tool, but nothing that draws:
 
 ```bash
+tools/fetch-dependencies.sh jolt
 cmake -S . -B build && cmake --build build --parallel 3 && ctest --test-dir build
 ```
 

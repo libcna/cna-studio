@@ -48,6 +48,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Physics library
+        shell: bash
+        run: tools/fetch-dependencies.sh jolt
+
       - name: Configure
         # Warnings are errors here even though the option defaults to OFF locally: a warning that
         # only ever appears on somebody's machine is a warning nobody fixes.
@@ -78,6 +82,10 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      - name: Physics library
+        shell: bash
+        run: tools/fetch-dependencies.sh jolt
 
       - name: Configure
         # The same standalone configuration as above, under the two sanitizers that find what a

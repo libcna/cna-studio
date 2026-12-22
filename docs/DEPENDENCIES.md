@@ -9,6 +9,7 @@
 | CNA Engine | MIT | runtime: forward renderer, PBR materials, shadows, audio voices, key names | sibling checkout, last tested `d151220` |
 | Sharp Runtime, easy-gl, meta-gl | see each repository | CNA | sibling checkouts, last tested `6f59d393`, `6fde799`, `9027351` |
 | SDL3, SDL3_mixer | zlib | CNA | CNA's submodules |
+| Jolt Physics | MIT | runtime: bodies, collisions, rays | `e77f175595e6`, the v5.6.0 release; also needed by a build without CNA |
 | cgltf, stb_image | MIT, public domain | model and image import | in `third_party/` |
 | CNAUI | MIT | the new editor only, never a game | `008e9b05ec4d` |
 
@@ -39,6 +40,13 @@ Reproduced by compiling, then resolved in Studio:
 |---|---|
 | CNA Engine `d151220`: `MeshData::ComputeTangents` points the bitangent down the picture, along v. glTF's normal maps have green up the picture | `SceneRenderer.cpp` turns the tangent's W round after the call. When the engine changes this, `CnaGameplayPictures` fails and the line goes |
 | CNA 0.3.0: the software renderer leaves fog out of physically based materials | The game reports it. Nothing is drawn in its place |
+
+## Jolt Physics
+
+Chosen over a solver of our own, which takes years to become stable, and over Box2D, because one library does both
+kinds of game: a body can be held to the plane of a 2D scene. It is hidden: `gameplay/src/Physics.cpp` alone sees its
+headers, and the SDK installs none. It is compiled for SSE 4.2 and nothing newer, on one thread, without debug
+information. `tools/fetch-dependencies.sh jolt` links the shared checkout in `~/deps`, or clones the pinned revision.
 
 ## What a game needs
 

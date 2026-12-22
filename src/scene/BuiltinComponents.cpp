@@ -273,17 +273,83 @@ namespace CNA::Studio
             return descriptor;
         }
 
+        /** @brief @p shape and what all colliders have. */
+        std::vector<PropertyDescriptor> colliderProperties(std::vector<PropertyDescriptor> shape)
+        {
+            shape.push_back(makeProperty("center", "Center", PropertyType::Vector3, PropertyValue{StudioVector3{}},
+                                         "Offset from the entity's position."));
+            shape.push_back(makeProperty("trigger", "Trigger", PropertyType::Boolean, PropertyValue{false},
+                                         "Only reports what touches it and stops nothing."));
+            PropertyDescriptor friction = makeProperty("friction", "Friction", PropertyType::Float, PropertyValue{0.5f}, "0 slides as on ice.");
+            friction.minimum = 0.0;
+            shape.push_back(std::move(friction));
+            PropertyDescriptor bounciness = makeProperty("bounciness", "Bounciness", PropertyType::Float, PropertyValue{0.0f}, "1 bounces back as fast as it came.");
+            bounciness.minimum = 0.0;
+            bounciness.maximum = 1.0;
+            shape.push_back(std::move(bounciness));
+            return shape;
+        }
+
         ComponentDescriptor makeBoxCollider()
         {
             ComponentDescriptor descriptor;
             descriptor.typeId = BuiltinComponentIds::kBoxCollider;
             descriptor.displayName = "Box Collider";
             descriptor.category = "Physics";
-            descriptor.properties = {
+            descriptor.properties = colliderProperties({
                 makeProperty("size", "Size", PropertyType::Vector3,
                              PropertyValue{StudioVector3{1.0f, 1.0f, 1.0f}}, "Before the Transform's scale."),
-                makeProperty("center", "Center", PropertyType::Vector3, PropertyValue{StudioVector3{}},
-                             "Offset from the entity's position."),
+            });
+            return descriptor;
+        }
+
+        ComponentDescriptor makeSphereCollider()
+        {
+            ComponentDescriptor descriptor;
+            descriptor.typeId = BuiltinComponentIds::kSphereCollider;
+            descriptor.displayName = "Sphere Collider";
+            descriptor.category = "Physics";
+            PropertyDescriptor radius = makeProperty("radius", "Radius", PropertyType::Float, PropertyValue{0.5f}, "Before the Transform's scale.");
+            radius.minimum = 0.0;
+            descriptor.properties = colliderProperties({std::move(radius)});
+            return descriptor;
+        }
+
+        ComponentDescriptor makeCapsuleCollider()
+        {
+            ComponentDescriptor descriptor;
+            descriptor.typeId = BuiltinComponentIds::kCapsuleCollider;
+            descriptor.displayName = "Capsule Collider";
+            descriptor.category = "Physics";
+            PropertyDescriptor radius = makeProperty("radius", "Radius", PropertyType::Float, PropertyValue{0.5f}, "Before the Transform's scale.");
+            radius.minimum = 0.0;
+            PropertyDescriptor height = makeProperty("height", "Height", PropertyType::Float, PropertyValue{2.0f}, "Along Y, with both round ends.");
+            height.minimum = 0.0;
+            descriptor.properties = colliderProperties({std::move(radius), std::move(height)});
+            return descriptor;
+        }
+
+        ComponentDescriptor makeRigidBody()
+        {
+            ComponentDescriptor descriptor;
+            descriptor.typeId = BuiltinComponentIds::kRigidBody;
+            descriptor.displayName = "Rigid Body";
+            descriptor.category = "Physics";
+            PropertyDescriptor mass = makeProperty("mass", "Mass", PropertyType::Float, PropertyValue{1.0f}, "In kilograms, whatever its size.");
+            mass.minimum = 0.0;
+            PropertyDescriptor drag = makeProperty("drag", "Drag", PropertyType::Float, PropertyValue{0.0f}, "How much the air slows it.");
+            drag.minimum = 0.0;
+            PropertyDescriptor angularDrag = makeProperty("angularDrag", "Angular Drag", PropertyType::Float, PropertyValue{0.05f}, "How much the air slows its turning.");
+            angularDrag.minimum = 0.0;
+            descriptor.properties = {
+                std::move(mass),
+                makeProperty("gravityScale", "Gravity Scale", PropertyType::Float, PropertyValue{1.0f}, "0 floats, -1 falls upwards."),
+                std::move(drag),
+                std::move(angularDrag),
+                makeProperty("velocity", "Velocity", PropertyType::Vector3, PropertyValue{StudioVector3{}}, "Units per second. Here, what it begins with."),
+                makeProperty("angularVelocity", "Angular Velocity", PropertyType::Vector3, PropertyValue{StudioVector3{}}, "Radians per second about each axis."),
+                makeProperty("freezeRotation", "Freeze Rotation", PropertyType::Boolean, PropertyValue{false}, "It moves but never turns, as a walking figure."),
+                makeProperty("continuous", "Continuous", PropertyType::Boolean, PropertyValue{false}, "For small, fast things that would pass through walls."),
             };
             return descriptor;
         }
@@ -535,6 +601,9 @@ namespace CNA::Studio
         registry.registerComponent(makeModelRenderer());
         registry.registerComponent(makeMeshRenderer());
         registry.registerComponent(makeBoxCollider());
+        registry.registerComponent(makeSphereCollider());
+        registry.registerComponent(makeCapsuleCollider());
+        registry.registerComponent(makeRigidBody());
         registry.registerComponent(makeLight());
         registry.registerComponent(makeTags());
         registry.registerComponent(makeTilemap());

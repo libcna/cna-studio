@@ -99,6 +99,9 @@ namespace CNA::Studio
          */
         bool lightFromEnvironment = true;
 
+        /** @brief Of the gravity a scene has by itself: 9.81 units/s², or 981 where units are pixels. */
+        float gravityScale = 1.0f;
+
         /** @brief True when this is exactly the default, so a scene need not write it. */
         [[nodiscard]] bool isDefault() const
         {
@@ -108,7 +111,7 @@ namespace CNA::Studio
                    && fogEnd == fresh.fogEnd && environmentMap == fresh.environmentMap
                    && environmentIntensity == fresh.environmentIntensity
                    && environmentYaw == fresh.environmentYaw && showSky == fresh.showSky
-                   && lightFromEnvironment == fresh.lightFromEnvironment;
+                   && lightFromEnvironment == fresh.lightFromEnvironment && gravityScale == fresh.gravityScale;
         }
     };
 }

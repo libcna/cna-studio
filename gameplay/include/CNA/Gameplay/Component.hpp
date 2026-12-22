@@ -12,7 +12,7 @@
  *     onStart        once, before the first update it takes part in
  *     every frame:
  *       onFixedUpdate   zero or more times, always with the same step
- *         onCollisionEnter / onCollisionExit   after each fixed step
+ *         bodies move, then onCollisionEnter / onCollisionExit
  *       onUpdate        once
  *       onLateUpdate    once, after every onUpdate
  *     onDisable      whenever it stops being active, and before onDestroy
@@ -67,10 +67,13 @@ namespace CNA::Gameplay
         bool destroyed_ = false;
     };
 
-    /** @brief What a collision callback is told. */
+    /** @brief What a collision callback is told. Of an end, where they touched when it was last told. */
     struct Collision
     {
-        Entity& other;
+        Entity& other;  ///< The one with the `RigidBody`, or with the collider where there is none.
+        Vector3 point;
+        Vector3 normal;  ///< From the other to this one.
+        bool trigger = false;  ///< One of the two only reports.
     };
 
     class Behaviour : public Component

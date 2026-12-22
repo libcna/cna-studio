@@ -37,6 +37,10 @@ namespace CNA::Studio
         /** @brief A box, sphere, cylinder or plane that needs no model asset. */
         inline constexpr const char* kMeshRenderer = "CNA.MeshRenderer";
         inline constexpr const char* kBoxCollider = "CNA.BoxCollider";
+        inline constexpr const char* kSphereCollider = "CNA.SphereCollider";
+        inline constexpr const char* kCapsuleCollider = "CNA.CapsuleCollider";
+        /** @brief What makes an entity fall, and be pushed by others. */
+        inline constexpr const char* kRigidBody = "CNA.RigidBody";
     }
 
     /**

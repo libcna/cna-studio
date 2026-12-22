@@ -24,7 +24,10 @@ menu entry.
 | Read and write 1.0 projects, scenes, prefabs, assets byte for byte | Tested | `CnaStudioTests`, `SceneInstanceTests` |
 | Unknown components, properties and fields survive | Tested | same, `GameplayProjectTests` |
 | +Y up scenes; a 1.0 scene converts only on request, with undo | Tested | `SceneViewTests`, `SceneCoordinatesTests` |
-| Entities, transforms, behaviours, lifecycle, fixed steps, collisions of boxes | Tested | `CnaGameplayTests` |
+| Entities, transforms, behaviours, lifecycle, fixed steps | Tested | `CnaGameplayTests` |
+| Bodies that fall, push, roll, bounce and rest, in 2D and 3D; triggers, rays, moving platforms; the same steps give the same result. 300 crates in a heap take 0.7 ms a step | Tested; from a scene made with Studio to the finished game too | `CnaGameplayTests`, `CnaStudioGameWorkflow` |
+| Colliders get the size of what is seen, and are drawn | Tested | `EditorSessionTests` |
+| The licences of the libraries go with a finished game, in `Licenses` | Looked at | |
 | Named input actions; keyboard, mouse, gamepad | Tested: a real mouse pointer under Xvfb, and a gamepad that SDL makes up, unplugged too. No real gamepad was held | `CnaGameplayTests`, `CnaGameplayDevices` |
 | Meshes, imported models, textured PBR materials, directional, point and spot lights, shadows of a directional light, on OPENGLES3 and SOFTWARE | Tested by picture, in both kinds of scene. So are base, normal, emissive, roughness and metalness maps and fog; SOFTWARE draws no fog, and the game says so | `CnaGameplayPictures`, `CnaGameRunsWithoutStudio` |
 | Sprites | Tested, by picture too | `SceneViewTests`, `CnaGameplayPictures` |
@@ -177,5 +180,6 @@ Completion and checking need clangd and the first build, which writes the compil
 1. Trying the package on another distribution. It needs CMake,
    Ninja and a C++23 compiler there, as for any game project, and the C++ library it was built with or a newer one.
 2. CI is written for the editor and has run nowhere: there is no remote.
-3. Collisions that push back: bodies with velocity and mass, moved by a small solver or by a library whose licence
-   allows it, and shown in the editor as the boxes are now.
+3. Physics: colliders of models and tilemaps, joints, and choosing by layer what collides with what. A picture between
+   two fixed steps, for screens faster than 60 Hz.
+4. Skeletal animation, particles, a profiler in the editor.

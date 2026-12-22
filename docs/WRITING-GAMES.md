@@ -69,6 +69,34 @@ switches off that behaviour only.
 `input().axis("MoveX")`, `MoveY`, and the actions `Jump` and `Fire` exist without any setup (WASD,
 arrows, gamepad). `Settings/Input.json` replaces them; see `Input.hpp` for the names.
 
+## Bodies
+
+A `RigidBody` is moved by the physics after each `onFixedUpdate`, and its transform is written then. A behaviour steers
+it by its velocity, or pushes it:
+
+```cpp
+#include "CNA/Gameplay/Collision.hpp"
+#include "CNA/Gameplay/Components.hpp"
+
+void Walker::onUpdate(float)
+{
+    RigidBody& body = *entity().get<RigidBody>();
+    body.velocity.x = input().axis("MoveX") * speed;
+    if (input().wasPressed("Jump") && body.onGround()) { body.addImpulse(transform().up() * jump * body.mass); }
+}
+
+void Walker::onCollisionEnter(const Collision& hit)
+{
+    if (hit.trigger && hit.other.name() == "Goal") { world().loadScene("Scenes/Won.cnascene"); }
+}
+```
+
+`Collision` also says where the two touched and which way the other pushes. `raycast(world(), from, direction, 100.0f,
+&entity())` finds the first collider on a line. `examples/Crates` throws balls at a pile of crates.
+
+A collider without a body stays where its transform is. When a behaviour moves it, it carries and pushes bodies; that
+is how a lift is made. Move it in `onFixedUpdate`; `addForce` belongs there too. Two colliders without bodies stop nothing, but both are told.
+
 ## Text and what lies on the window
 
 A **Text** shows words in a TrueType or OpenType font of the project. **On Screen** beside it, or on an entity

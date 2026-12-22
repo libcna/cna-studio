@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MS-PL
 #include "CNA/Gameplay/World.hpp"
 
-#include "CNA/Gameplay/Collision.hpp"
+#include "Physics.hpp"
 #include "CNA/Gameplay/Components.hpp"
 
 #include <algorithm>
@@ -304,7 +304,7 @@ namespace CNA::Gameplay
             accumulator_ -= step;
             ++steps;
             runPhase("onFixedUpdate", &Behaviour::onFixedUpdate, fixedStep_);
-            detectCollisions();
+            simulate();
             ++fixedSteps_;
         }
         if (steps == kMaximumStepsPerFrame) { accumulator_ = std::min(accumulator_, 0.0); }
@@ -317,13 +317,21 @@ namespace CNA::Gameplay
         ++frames_;
     }
 
-    void World::detectCollisions()
+    void World::simulate()
     {
-        const std::set<Pair> now = overlappingEntities(*this);
+        bool bodies = physics_ != nullptr;
+        if (!bodies) { each<RigidBody>([&](RigidBody&) { bodies = true; }); }
+        Touches now;
+        if (bodies)
+        {
+            physics().step(fixedStep_);
+            now = physics().touches();
+        }
+        findOverlaps(*this, now);
         if (now.empty() && touching_.empty()) { return; }
 
-        const auto tell = [&](const Pair& pair, bool enter) {
-            const auto one = [&](const Uuid& self, const Uuid& other) {
+        const auto tell = [&](const Pair& pair, const Touch& touch, bool enter) {
+            const auto one = [&](const Uuid& self, const Uuid& other, const Vector3& normal) {
                 Entity* entity = find(self);
                 Entity* met = find(other);
                 if (entity == nullptr || met == nullptr) { return; }
@@ -331,19 +339,19 @@ namespace CNA::Gameplay
                 {
                     auto* behaviour = dynamic_cast<Behaviour*>(entity->components_[i].get());
                     if (behaviour == nullptr || !behaviour->initialized_ || !behaviour->isActive()) { continue; }
-                    const Collision collision{*met};
+                    const Collision collision{*met, touch.point, normal, touch.trigger};
                     if (enter) { guarded(*behaviour, "onCollisionEnter", [&] { behaviour->onCollisionEnter(collision); }); }
                     else { guarded(*behaviour, "onCollisionExit", [&] { behaviour->onCollisionExit(collision); }); }
                 }
             };
-            one(pair.first, pair.second);
-            one(pair.second, pair.first);
+            one(pair.first, pair.second, touch.normal);
+            one(pair.second, pair.first, -touch.normal);
         };
 
-        const std::set<Pair> before = std::exchange(touching_, now);
+        const Touches before = std::exchange(touching_, now);
         ++phaseDepth_;
-        for (const Pair& pair : before) { if (!now.contains(pair)) { tell(pair, false); } }
-        for (const Pair& pair : now) { if (!before.contains(pair)) { tell(pair, true); } }
+        for (const auto& [pair, touch] : before) { if (!now.contains(pair)) { tell(pair, touch, false); } }
+        for (const auto& [pair, touch] : now) { if (!before.contains(pair)) { tell(pair, touch, true); } }
         --phaseDepth_;
         if (destructionPending_) { freeDestroyed(); }
     }

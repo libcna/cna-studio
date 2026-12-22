@@ -63,6 +63,8 @@ namespace CNA::Studio::Editor
         bool showNormals = false;
         /** @brief A box round every mesh, not only round the selected ones. */
         bool showBoxes = false;
+        /** @brief The colliders of all entities, not only of the selected ones. */
+        bool showColliders = false;
         /** @brief The gizmo of several entities is in their middle, not at the one selected last. */
         bool gizmoInMiddle = false;
         /** @brief Moving and turning go along the entity's own axes, not the world's. Scaling always does. */
@@ -94,6 +96,9 @@ namespace CNA::Studio::Editor
         [[nodiscard]] Gameplay::ViewCamera camera() const;
         /** @brief Grid, selection, icons of what has no picture, and the gizmo. Nothing in Game mode. */
         [[nodiscard]] std::vector<GuideLine> guides() const;
+
+        /** @brief How large an entity's meshes and pictures are together, from corner to corner, before its own transform. */
+        [[nodiscard]] std::optional<std::pair<StudioVector3, StudioVector3>> extentOf(const Uuid& entity) const;
 
         void press(PointerButton button, StudioVector2 at, Modifiers modifiers);
         void drag(StudioVector2 at, Modifiers modifiers);
@@ -154,6 +159,7 @@ namespace CNA::Studio::Editor
         [[nodiscard]] Gameplay::Vector3 onViewPlane(StudioVector2 at, Gameplay::Vector3 through) const;
         [[nodiscard]] Box boundsOf(const Gameplay::Entity& entity) const;
         void addOutline(const Gameplay::Entity& entity, std::vector<GuideLine>& lines) const;
+        void addColliders(const Gameplay::Entity& entity, std::vector<GuideLine>& lines) const;
         void addIcon(const Gameplay::Entity& entity, bool selected, std::vector<GuideLine>& lines) const;
         void addGrid(std::vector<GuideLine>& lines) const;
         void pan(StudioVector2 by);

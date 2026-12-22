@@ -296,6 +296,7 @@ namespace CNA::Studio::Editor
         add(describe("fogColor", "Fog Colour", PropertyType::Color, {}, "What they fade into."), &SceneEnvironment::fogColor);
         add(describe("fogStart", "Fog Start", PropertyType::Float, {}, "How far from the camera the fog begins."), &SceneEnvironment::fogStart);
         add(describe("fogEnd", "Fog End", PropertyType::Float, {}, "Where nothing else is seen any more."), &SceneEnvironment::fogEnd);
+        add(describe("gravityScale", "Gravity", PropertyType::Float, {}, "Of what a scene has by itself. 0 is space, 0.17 the Moon."), &SceneEnvironment::gravityScale);
     }
 
     void Inspector::buildPrefab(const StudioEntity& entity)

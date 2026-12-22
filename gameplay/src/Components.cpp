@@ -186,11 +186,51 @@ namespace CNA::Gameplay
     void Tags::describe(ComponentType<Tags>& type) { type.field("tags", &Tags::tags); }
     bool Tags::has(std::string_view tag) const { return std::ranges::find(tags, tag) != tags.end(); }
 
+    namespace
+    {
+        template <typename T>
+        void describeCollider(ComponentType<T>& type)
+        {
+            type.field("center", &T::center).tooltip("Offset from the entity's position.");
+            type.field("trigger", &T::trigger).tooltip("Only reports what touches it and stops nothing.");
+            type.field("friction", &T::friction).tooltip("0 slides as on ice.");
+            type.field("bounciness", &T::bounciness).range(0, 1).tooltip("1 bounces back as fast as it came.");
+        }
+    }
+
     void BoxCollider::describe(ComponentType<BoxCollider>& type)
     {
         type.label("Box Collider").category("Physics");
         type.field("size", &BoxCollider::size).tooltip("Before the Transform's scale.");
-        type.field("center", &BoxCollider::center).tooltip("Offset from the entity's position.");
+        describeCollider(type);
+    }
+
+    void SphereCollider::describe(ComponentType<SphereCollider>& type)
+    {
+        type.label("Sphere Collider").category("Physics");
+        type.field("radius", &SphereCollider::radius).tooltip("Before the Transform's scale.");
+        describeCollider(type);
+    }
+
+    void CapsuleCollider::describe(ComponentType<CapsuleCollider>& type)
+    {
+        type.label("Capsule Collider").category("Physics");
+        type.field("radius", &CapsuleCollider::radius).tooltip("Before the Transform's scale.");
+        type.field("height", &CapsuleCollider::height).tooltip("Along Y, with both round ends.");
+        describeCollider(type);
+    }
+
+    void RigidBody::describe(ComponentType<RigidBody>& type)
+    {
+        type.label("Rigid Body").category("Physics");
+        type.field("mass", &RigidBody::mass).tooltip("In kilograms, whatever its size.");
+        type.field("gravityScale", &RigidBody::gravityScale).tooltip("0 floats, -1 falls upwards.");
+        type.field("drag", &RigidBody::drag).tooltip("How much the air slows it.");
+        type.field("angularDrag", &RigidBody::angularDrag).tooltip("How much the air slows its turning.");
+        type.field("velocity", &RigidBody::velocity).tooltip("Units per second. Here, what it begins with.");
+        type.field("angularVelocity", &RigidBody::angularVelocity).tooltip("Radians per second about each axis.");
+        type.field("freezeRotation", &RigidBody::freezeRotation).tooltip("It moves but never turns, as a walking figure.");
+        type.field("continuous", &RigidBody::continuous).tooltip("For small, fast things that would pass through walls.");
     }
 
     void registerLibraryComponents(ComponentTypes& types)
@@ -208,6 +248,9 @@ namespace CNA::Gameplay
         types.add<AudioListener>(Ids::kAudioListener);
         types.add<Tags>(Ids::kTags);
         types.add<BoxCollider>(Ids::kBoxCollider);
+        types.add<SphereCollider>(Ids::kSphereCollider);
+        types.add<CapsuleCollider>(Ids::kCapsuleCollider);
+        types.add<RigidBody>(Ids::kRigidBody);
 
         // Which layers exist is the project's business, so no option list can be written here.
         ComponentTypeInfo layer;

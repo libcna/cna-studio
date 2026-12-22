@@ -15,11 +15,16 @@
 #include "CNA/Studio/Scene/SceneDocument.hpp"
 
 #include <functional>
-#include <set>
+#include <map>
+#include <memory>
+#include <optional>
 #include <unordered_map>
 
 namespace CNA::Gameplay
 {
+    class Physics;
+    struct RayHit;
+
     enum class WorldMode { Simulation, Preview };
     enum class LogLevel { Info, Warning, Error };
 
@@ -43,6 +48,8 @@ namespace CNA::Gameplay
         [[nodiscard]] bool isYUp() const { return coordinates_ == Studio::SceneCoordinates::YUp; }
         [[nodiscard]] const Studio::SceneEnvironment& environment() const { return environment_; }
         void setEnvironment(const Studio::SceneEnvironment& environment) { environment_ = environment; }
+        /** @brief What pulls each `RigidBody`, in units per second squared. */
+        [[nodiscard]] Vector3 gravity() const;
 
         // -- entities ---------------------------------------------------------------------------
         Entity& createEntity(std::string name, Entity* parent = nullptr, const Uuid& id = {});
@@ -113,9 +120,16 @@ namespace CNA::Gameplay
         [[nodiscard]] void* host() const { return host_; }
         void setHost(void* host) { host_ = host; }
 
+        /** @brief Two that touch, as the runtime keeps them; behaviours are told by `Collision`. The normal points at the first. */
+        struct Touch { Vector3 point; Vector3 normal; bool trigger = false; };
+        using Pair = std::pair<Uuid, Uuid>;
+        using Touches = std::map<Pair, Touch>;
+
     private:
         friend class Entity;
         friend class Component;
+        friend class Physics;
+        friend std::optional<RayHit> raycast(World&, const Vector3&, const Vector3&, float, const Entity*);
 
         struct Slot
         {
@@ -131,7 +145,8 @@ namespace CNA::Gameplay
         void startPending();
         void sortBehaviours();
         void runPhase(const char* name, void (Behaviour::*callback)(float), float seconds);
-        void detectCollisions();
+        void simulate();
+        [[nodiscard]] Physics& physics();
         void retire(Behaviour& behaviour);
         template <typename Call>
         void guarded(Behaviour& behaviour, const char* callback, Call&& call);
@@ -149,8 +164,8 @@ namespace CNA::Gameplay
         bool behavioursUnsorted_ = false;
         bool destructionPending_ = false;
         std::uint64_t nextSequence_ = 0;
-        using Pair = std::pair<Uuid, Uuid>;
-        std::set<Pair> touching_;
+        Touches touching_;
+        std::unique_ptr<Physics> physics_;
         PrefabFactory prefabFactory_;
         Input input_;
         bool started_ = false;

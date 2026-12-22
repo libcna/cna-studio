@@ -107,3 +107,9 @@ that has a font is not given another.
 ## Icons — none
 
 Studio vendors no icon set. The few signs in the editor are characters of its font or shapes made in code.
+
+## Jolt Physics
+
+Not in this repository: `tools/fetch-dependencies.sh` gets it. By Jorrit Rouwe, under the MIT License. It is compiled
+into the gameplay runtime and so into every game; its licence is installed with the SDK and copied beside a finished
+game. Why it was chosen is in `docs/DEPENDENCIES.md`.

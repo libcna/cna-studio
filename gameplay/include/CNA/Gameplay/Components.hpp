@@ -197,17 +197,77 @@ namespace CNA::Gameplay
     };
 
     /**
-     * @brief A box that reports touching other boxes. It moves nothing.
+     * @brief The shape of an entity, for collisions. What it stands for follows from the entity:
      *
-     * Overlap is tested between the world-axis-aligned bounds of the transformed boxes, after each
-     * fixed step.
+     * With a `RigidBody` on the entity or on one above it, it is part of that body. Without one it is a
+     * wall or a floor: it stays where the transform puts it, whatever hits it, and pushes bodies aside
+     * when the transform moves.
+     *
+     * `Behaviour::onCollisionEnter` and `onCollisionExit` are told what touches it, after each fixed step.
      */
-    class BoxCollider final : public Component
+    class Collider : public Component
+    {
+    public:
+        Vector3 center;
+        bool trigger = false;  ///< Reports, and stops nothing.
+        float friction = 0.5f;
+        float bounciness = 0.0f;
+    };
+
+    class BoxCollider final : public Collider
     {
     public:
         static void describe(ComponentType<BoxCollider>& type);
         Vector3 size{1.0f, 1.0f, 1.0f};
-        Vector3 center;
+    };
+
+    class SphereCollider final : public Collider
+    {
+    public:
+        static void describe(ComponentType<SphereCollider>& type);
+        float radius = 0.5f;
+    };
+
+    class CapsuleCollider final : public Collider
+    {
+    public:
+        static void describe(ComponentType<CapsuleCollider>& type);
+        float radius = 0.5f;
+        float height = 2.0f;  ///< Along Y, with both round ends.
+    };
+
+    /**
+     * @brief Makes the entity fall, and be stopped and pushed by the colliders of others.
+     *
+     * It needs a collider on the entity or below it. After each fixed step it writes the transform. A
+     * behaviour steers it by `velocity`, by a force or an impulse; setting the transform puts it
+     * elsewhere at once. In a scene whose Y points down, the kind 2D games use, bodies move in the
+     * plane of the picture and turn only within it.
+     */
+    class RigidBody final : public Component
+    {
+    public:
+        static void describe(ComponentType<RigidBody>& type);
+        float mass = 1.0f;  ///< Kilograms.
+        float gravityScale = 1.0f;
+        float drag = 0.0f;
+        float angularDrag = 0.05f;
+        Vector3 velocity;         ///< Units per second. Read it, or set it.
+        Vector3 angularVelocity;  ///< Radians per second about each axis.
+        bool freezeRotation = false;
+        bool continuous = false;
+
+        /** @brief Pushes during the next fixed step, in kilograms times units per second squared; for `onFixedUpdate`. */
+        void addForce(const Vector3& force) { force_ += force; }
+        /** @brief One blow, in kilograms times units per second. */
+        void addImpulse(const Vector3& impulse) { if (mass > 0.0f) { velocity += impulse * (1.0f / mass); } }
+        /** @brief Whether it stood on something when the last fixed step ended. */
+        [[nodiscard]] bool onGround() const { return onGround_; }
+
+    private:
+        friend class Physics;
+        Vector3 force_;
+        bool onGround_ = false;
     };
 
     void registerLibraryComponents(ComponentTypes& types);

@@ -35,6 +35,8 @@ namespace CNA::Studio::Editor
         constexpr Color kHovered{255, 255, 255, 255};
         constexpr Color kSelected{255, 170, 40, 255};
         constexpr Color kBox{92, 176, 168, 255};
+        constexpr Color kCollider{120, 230, 110, 255};
+        constexpr Color kTrigger{110, 210, 240, 255};
         constexpr Color kEdge{20, 24, 30, 255};
         constexpr Color kNormal{110, 190, 255, 255};
         constexpr Color kAlsoSelected{200, 130, 40, 255};
@@ -737,6 +739,81 @@ namespace CNA::Studio::Editor
         if (const ModelRenderer* model = entity.get<ModelRenderer>()) { if (const MeshData* mesh = meshes_(model->model.id)) { outline(*mesh, true); } }
     }
 
+    std::optional<std::pair<StudioVector3, StudioVector3>> SceneViewport::extentOf(const Uuid& id) const
+    {
+        const Entity* entity = world_->find(id);
+        if (entity == nullptr) { return std::nullopt; }
+        Box box;
+        const auto mirrored = [&](Vector3 p) { return world_->isYUp() ? p : Vector3{p.x, -p.y, p.z}; };
+        const auto addMesh = [&](const MeshData& mesh, bool imported) {
+            for (const MeshPart& part : mesh.parts)
+            {
+                for (const MeshVertex& vertex : part.vertices) { box.add(mirrored({vertex.position.x, imported ? -vertex.position.y : vertex.position.y, vertex.position.z})); }
+            }
+        };
+        if (const MeshRenderer* mesh = entity->get<MeshRenderer>()) { addMesh(primitiveMesh(mesh->shape), false); }
+        if (const ModelRenderer* model = entity->get<ModelRenderer>()) { if (const MeshData* mesh = meshes_ ? meshes_(model->model.id) : nullptr) { addMesh(*mesh, true); } }
+        const std::optional<Matrix> back = Studio::invert(Studio::toWorldMatrix(entity->transform().world()));
+        for (const SpriteQuad& quad : spriteQuads(*world_, textures_, texts_))
+        {
+            if (quad.entity != entity || quad.missing || !back) { continue; }
+            for (const Vector3& corner : quad.corners) { box.add(Studio::transformPosition(*back, mirrored(corner))); }
+        }
+        if (box.empty) { return std::nullopt; }
+        return std::pair{box.low, box.high};
+    }
+
+    void SceneViewport::addColliders(const Entity& entity, std::vector<GuideLine>& lines) const
+    {
+        const Studio::WorldTransform at = entity.transform().world();
+        const Vector3 scale{std::fabs(at.scale.x), std::fabs(at.scale.y), std::fabs(at.scale.z)};
+        const bool flat = !world_->isYUp();
+        for (const std::unique_ptr<Component>& component : entity.components())
+        {
+            // As gameplay/src/Physics.cpp makes the shapes: what is round stays round.
+            const auto* collider = dynamic_cast<const Collider*>(component.get());
+            if (collider == nullptr) { continue; }
+            const Color color = collider->trigger ? kTrigger : kCollider;
+            const Vector3 centre{collider->center.x * at.scale.x, collider->center.y * at.scale.y, collider->center.z * at.scale.z};
+            const auto place = [&](Vector3 p) { return toRender(*world_, at.position + rotate(at.rotation, centre + p)); };
+            if (const auto* box = dynamic_cast<const BoxCollider*>(collider))
+            {
+                const Vector3 half{box->size.x * scale.x * 0.5f, box->size.y * scale.y * 0.5f, box->size.z * scale.z * 0.5f};
+                std::array<Vector3, 8> corners;
+                for (std::size_t i = 0; i < 8; ++i) { corners[i] = place({(i & 1) != 0 ? half.x : -half.x, (i & 2) != 0 ? half.y : -half.y, (i & 4) != 0 ? half.z : -half.z}); }
+                addBox(lines, corners, color);
+                continue;
+            }
+            float radius = 0.0f;
+            float straight = 0.0f;  // Half of what is between the round ends.
+            if (const auto* sphere = dynamic_cast<const SphereCollider*>(collider)) { radius = sphere->radius * (flat ? std::max(scale.x, scale.y) : std::max({scale.x, scale.y, scale.z})); }
+            else if (const auto* capsule = dynamic_cast<const CapsuleCollider*>(collider))
+            {
+                radius = capsule->radius * (flat ? scale.x : std::max(scale.x, scale.z));
+                straight = std::max(0.0f, capsule->height * scale.y * 0.5f - radius);
+            }
+            // Three circles, two of them drawn apart along Y.
+            const auto ring = [&](Vector3 u, Vector3 v, float apart) {
+                const auto point = [&](int i) {
+                    const float angle = 2.0f * kPi * static_cast<float>(i) / kCircleSegments;
+                    const float side = std::sin(angle);
+                    return u * (radius * std::cos(angle)) + v * (radius * side) + Vector3{0, side > 1e-5f ? apart : side < -1e-5f ? -apart : 0.0f, 0};
+                };
+                for (int i = 0; i < kCircleSegments; ++i) { lines.push_back({place(point(i)), place(point(i + 1)), color, false}); }
+            };
+            ring({1, 0, 0}, {0, 1, 0}, straight);
+            ring({0, 0, 1}, {0, 1, 0}, straight);
+            for (const float end : straight > 0.0f ? std::vector<float>{-straight, straight} : std::vector<float>{0.0f})
+            {
+                for (int i = 0; i < kCircleSegments; ++i)
+                {
+                    const auto point = [&](int k) { const float angle = 2.0f * kPi * static_cast<float>(k) / kCircleSegments; return Vector3{radius * std::cos(angle), end, radius * std::sin(angle)}; };
+                    lines.push_back({place(point(i)), place(point(i + 1)), color, false});
+                }
+            }
+        }
+    }
+
     void SceneViewport::addIcon(const Entity& entity, bool selected, std::vector<GuideLine>& lines) const
     {
         const Vector3 at = toRender(*world_, entity.transform().worldPosition());
@@ -917,6 +994,7 @@ namespace CNA::Studio::Editor
         {
             const bool selected = session_.studio().isSelected(entity->id());
             if (selected || showBoxes) { addOutline(*entity, lines); }
+            if (selected || showColliders) { addColliders(*entity, lines); }
             if (onScreen(*entity) == nullptr) { addIcon(*entity, selected, lines); }
         }
         if (canPaint()) { addTileGuides(lines); }

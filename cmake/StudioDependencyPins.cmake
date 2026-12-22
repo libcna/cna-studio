@@ -14,3 +14,6 @@ set(CNA_STUDIO_PIN_CNA "81df8645124cc370e8232a4f874d95465f6da2ed")
 
 # CNAUI has no release yet and is under active development, so a snapshot is pinned.
 set(CNA_STUDIO_PIN_CNA_UI "008e9b05ec4d6b29f16d9188b458f45ed8e17abd")
+
+# Jolt Physics, the v5.6.0 release (MIT). Its headers are seen by gameplay/src/Physics.cpp alone.
+set(CNA_STUDIO_PIN_JOLT "e77f175595e64cb44218cc9d9d56fc365ad0e36a")

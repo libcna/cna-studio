@@ -8,6 +8,8 @@
 # A sibling clone is only ever read: objects are borrowed from it (git clone --shared) and its
 # submodule worktrees are linked. Without a sibling the public repository is cloned.
 #
+# `tools/fetch-dependencies.sh jolt` gets only what a build without CNA needs.
+#
 # Safe to run again: a checkout already at its pin is left alone, and one with local changes is
 # refused rather than reset.
 set -euo pipefail
@@ -65,6 +67,28 @@ sibling() { # <name>
     fi
 }
 
+# Jolt is no sibling. A shared checkout in ~/deps at the pinned revision is linked, not copied.
+jolt() {
+    local wanted shared="$HOME/deps/jolt" target="$deps/jolt"
+    wanted="$(pin CNA_STUDIO_PIN_JOLT)"
+    if [[ "$(git -C "$target" rev-parse HEAD 2>/dev/null)" == "$wanted" ]]; then
+        echo "jolt: already at ${wanted:0:12}"
+    elif [[ -e "$target" ]]; then
+        echo "jolt: .deps/jolt is another revision; remove it to get ${wanted:0:12}" >&2
+        exit 1
+    elif [[ "$(git -C "$shared" rev-parse HEAD 2>/dev/null)" == "$wanted" ]]; then
+        ln -sfn "$shared" "$target"
+        echo "jolt: linked from $shared"
+    else
+        git init --quiet "$target"
+        git -C "$target" fetch --quiet --depth 1 https://github.com/jrouwe/JoltPhysics.git "$wanted"
+        git -C "$target" checkout --quiet --detach FETCH_HEAD
+        echo "jolt: checked out ${wanted:0:12}"
+    fi
+}
+
+jolt
+[[ "${1:-}" == "jolt" ]] && exit 0
 sibling sharp-runtime
 sibling easy-gl
 sibling meta-gl

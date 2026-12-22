@@ -291,6 +291,11 @@ namespace CNA::Studio
             environmentJson.set("fogStart", JsonValue{static_cast<double>(environment_.fogStart)});
             environmentJson.set("fogEnd", JsonValue{static_cast<double>(environment_.fogEnd)});
 
+            if (environment_.gravityScale != 1.0f)
+            {
+                environmentJson.set("gravityScale", JsonValue{static_cast<double>(environment_.gravityScale)});
+            }
+
             // Additive at the same `formatVersion` (STUDIO-20005), which is what `isDefault`
             // above makes safe: a scene with no sky is still exactly the default, so it still
             // writes no `environment` object at all and still comes back byte for byte.
@@ -410,6 +415,8 @@ namespace CNA::Studio
             environment_.showSky = environmentJson["showSky"].asBoolean(defaults.showSky);
             environment_.lightFromEnvironment =
                 environmentJson["lightFromEnvironment"].asBoolean(defaults.lightFromEnvironment);
+            environment_.gravityScale =
+                static_cast<float>(environmentJson["gravityScale"].asNumber(static_cast<double>(defaults.gravityScale)));
         }
 
         for (const JsonValue& entityJson : document["entities"].getElements())

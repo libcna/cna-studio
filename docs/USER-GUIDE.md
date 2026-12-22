@@ -67,6 +67,18 @@ The project's files, with completion, errors as you type and go to definition by
 Ctrl+Shift+F searches the project. Ctrl+Shift+E opens the project or the file in your own editor, set in Edit >
 Preferences. Changes made there are noticed.
 
+## Falling, pushing, touching
+
+**Add Component > Physics > Rigid Body** makes a thing fall and be pushed. It needs a shape: Studio adds a box or
+a sphere of the size of what is seen. A collider without a Rigid Body is a wall or a floor. New floors have one; to an
+older floor add a **Box Collider**. The shape of what is selected is drawn green, that of a trigger blue; **View > All
+Colliders** shows every one.
+
+**Trigger** makes a collider only report what touches it: a coin, a goal. Friction and bounciness belong to the
+collider, mass and drag to the body. **Freeze Rotation** keeps a walking figure upright. How strong gravity is belongs
+to the scene: click where nothing is. In a 2D scene everything stays in the plane of the picture, and a hundred pixels
+fall like a metre.
+
 ## Finding a mistake
 
 A click on a line's number, or F9, sets a breakpoint. **Debug** (Ctrl+F5) builds the game for a debugger, beside the
@@ -115,4 +127,5 @@ The keys of the menu's commands can be changed in Edit > Shortcuts.
 ## What it does not do
 
 No profiler, no visual scripting, no shader graph, no terrain, no particles, no skeletal animation.
-Collisions are between boxes; there is no physics. A sky is a picture of 8 bits a colour: no HDR files.
+Physics has boxes, spheres and capsules: no collider of a model's or tilemap's own shape, no joints, and everything
+collides with everything. A sky is a picture of 8 bits a colour: no HDR files.

@@ -32,6 +32,7 @@ option(CNA_STUDIO_WITH_CNA "Build what draws: the editor, the gameplay runtime a
 option(CNA_STUDIO_BUILD_EDITOR "Build the CNAUI editor, cna-studio-editor (needs CNA_STUDIO_WITH_CNA)" ON)
 set(CNA_STUDIO_CNAUI_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.deps/cna-ui" CACHE PATH "CNAUI source checkout")
 option(CNA_STUDIO_BUILD_TESTS "Build the cna-studio test suite" ON)
+set(CNA_STUDIO_JOLT_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.deps/jolt" CACHE PATH "Jolt Physics source checkout")
 
 option(CNA_STUDIO_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 
@@ -108,6 +109,7 @@ endif()
 # them. A shipped game links both, so neither may link anything below; see gameplay/CMakeLists.txt.
 # Before the first directory with tests: CTest does not see those added earlier.
 enable_testing()
+include(cmake/Jolt.cmake)
 add_subdirectory(gameplay)
 
 # cna-studio-core -- identity, JSON, reflection metadata, commands, undo.

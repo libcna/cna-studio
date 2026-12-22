@@ -63,6 +63,7 @@ add_library(cna-gameplay-core STATIC
     src/SceneInstance.cpp
     src/PrimitiveMesh.cpp
     src/Collision.cpp
+    src/Physics.cpp
     src/ComponentMetadata.cpp
     src/PlaySession.cpp
     src/SceneView.cpp
@@ -74,7 +75,7 @@ target_include_directories(cna-gameplay-core PUBLIC
 target_include_directories(cna-gameplay-core SYSTEM PRIVATE "${CNA_STUDIO_SOURCE_ROOT}/third_party/stb")
 target_link_libraries(cna-gameplay-core
     PUBLIC cna-scene-format
-    PRIVATE $<BUILD_INTERFACE:cna-studio-settings>)
+    PRIVATE Jolt $<BUILD_INTERFACE:cna-studio-settings>)
 set_target_properties(cna-gameplay-core PROPERTIES POSITION_INDEPENDENT_CODE ON EXPORT_NAME GameplayCore)
 
 if(CNA_STUDIO_WITH_CNA)
@@ -125,7 +126,7 @@ if(CNA_STUDIO_WITH_CNA)
             DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/${_directory}")
     endforeach()
     install(DIRECTORY include/CNA/Gameplay DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/CNA")
-    install(TARGETS cna-scene-format cna-gameplay-core cna-gameplay EXPORT CnaGameplayTargets
+    install(TARGETS Jolt cna-scene-format cna-gameplay-core cna-gameplay EXPORT CnaGameplayTargets
         ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
     install(EXPORT CnaGameplayTargets NAMESPACE CnaGameplay:: DESTINATION "${_cna_gameplay_package_dir}")
     configure_package_config_file(cmake/CnaGameplayConfig.cmake.in
@@ -139,6 +140,9 @@ if(CNA_STUDIO_WITH_CNA)
         cmake/CnaGameplayGame.cmake
         DESTINATION "${_cna_gameplay_package_dir}")
     install(FILES "${CNA_STUDIO_SOURCE_ROOT}/LICENSE" DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/CnaGameplay")
+    install(FILES "${CNA_STUDIO_JOLT_ROOT}/LICENSE" DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/Jolt")
+    install(FILES "${CNA_STUDIO_ENGINE_ROOT}/LICENSE" DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/CnaEngine")
+    install(FILES "${CNA_STUDIO_ENGINE_ROOT}/../sharp-runtime/LICENSE" DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/SharpRuntime")
 
     set(CNA_STUDIO_SDK_DIR "${CMAKE_BINARY_DIR}/sdk" CACHE PATH "Where cna-game-sdk installs the SDK")
     add_custom_target(cna-game-sdk

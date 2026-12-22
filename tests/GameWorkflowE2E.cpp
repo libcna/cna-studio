@@ -85,6 +85,17 @@ namespace
         return id;
     }
 
+    /** @brief Where an entity was when the game that @ref playAlone ran ended, along X, Y or Z. */
+    double placeOf(const fs::path& world, const char* name, std::size_t axis)
+    {
+        const JsonParseResult parsed = Json::parse(read(world));
+        for (const JsonValue& entity : parsed.value["entities"].getElements())
+        {
+            if (entity["name"].asString() == name) { return entity["position"].getElements().at(axis).asNumber(); }
+        }
+        fail(std::string{"the game has no "} + name);
+    }
+
     /** @brief Runs the built game the way a player would, without Studio, and returns the cube's x. */
     double playAlone(const std::string& executable, const fs::path& work, const std::string& name)
     {
@@ -95,12 +106,7 @@ namespace
                                   + (work / "keys.txt").string() + "\" \"--dump-world=" + world.string() + "\" > \""
                                   + (work / (name + ".log")).string() + "\" 2>&1";
         if (std::system(command.c_str()) != 0) { fail("the game failed on its own:\n" + read(work / (name + ".log"))); }
-        const JsonParseResult parsed = Json::parse(read(world));
-        for (const JsonValue& entity : parsed.value["entities"].getElements())
-        {
-            if (entity["name"].asString() == "Cube") { return entity["position"].getElements().at(0).asNumber(); }
-        }
-        fail("the game has no cube");
+        return placeOf(world, "Cube", 0);
     }
 }
 
@@ -135,6 +141,11 @@ int main(int argc, char** argv)
     // --- Its world ---------------------------------------------------------------------------------
     create(studio, "mesh.plane", "Floor", {0, 0, 0}, {12, 1, 12});
     const Uuid cube = create(studio, "mesh.box", "Cube", {0, 0.5f, 0}, {1, 1, 1});
+    const Uuid crate = create(studio, "mesh.box", "Crate", {4, 3, 0}, {1, 1, 1});
+    for (const char* part : {BuiltinComponentIds::kBoxCollider, BuiltinComponentIds::kRigidBody})
+    {
+        studio.execute(std::make_unique<AddComponentCommand>(studio.getScene(), studio.getComponentRegistry(), crate, part));
+    }
 
     // --- Its code, first wrong, then right ---------------------------------------------------------
     GameWorkflow game{studio};
@@ -156,7 +167,7 @@ int main(int argc, char** argv)
                               && entry.file == "Source/Mover.cpp");
     }
     expect(located, "the error names the file, as the project knows it, and the line");
-    expect(studio.saveScene() && studio.getScene().getEntityCount() == 4, "the editor goes on: the scene saves");
+    expect(studio.saveScene() && studio.getScene().getEntityCount() == 5, "the editor goes on: the scene saves");
 
     write(source, good);
     expect(game.build() && waitFor(game, 180, [&] { return game.state() != GameWorkflow::State::Building; })
@@ -189,6 +200,7 @@ int main(int argc, char** argv)
     const std::string executable = studio.getLanguage()->builtGame(studio.getProject()).executable;
     const auto builtAt = fs::last_write_time(executable);
     expect(std::fabs(playAlone(executable, work, "speed-6") - 6.0) < 0.01, "60 steps at speed 6 move the cube by 6");
+    expect(std::fabs(placeOf(work / "speed-6.json", "Crate", 1) - 0.5) < 0.02, "and a crate with a body has fallen on the floor");
     studio.execute(std::make_unique<SetPropertyCommand>(studio.getScene(), cube, behaviour.componentId, "speed", PropertyValue{2.0f}));
     expect(studio.saveScene() && std::fabs(playAlone(executable, work, "speed-2") - 2.0) < 0.01 && fs::last_write_time(executable) == builtAt,
            "another speed needs no build");
