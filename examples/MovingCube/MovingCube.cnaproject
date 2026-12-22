@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "name": "MovingCube",
-  "kind": "CnaNative",
+  "kind": "CnaGameplay",
   "startupScene": "Scenes/Main.cnascene",
   "assetDirectory": "Assets",
   "sceneDirectory": "Scenes",

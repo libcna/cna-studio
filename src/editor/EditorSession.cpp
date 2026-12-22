@@ -1,0 +1,267 @@
+// SPDX-License-Identifier: MS-PL
+#include "CNA/Studio/Editor/EditorSession.hpp"
+
+#include <algorithm>
+#include <filesystem>
+
+#include "CNA/Studio/Project/ProjectCreation.hpp"
+#include "CNA/Studio/Project/ProjectTemplate.hpp"
+#include "CNA/Studio/Scene/BuiltinComponents.hpp"
+#include "CNA/Studio/Scene/EntityArchetypes.hpp"
+#include "CNA/Studio/Scene/SceneCommands.hpp"
+#include "CNA/Studio/Scene/SceneCoordinates.hpp"
+#include "CNA/Studio/Scene/SceneLock.hpp"
+
+namespace CNA::Studio::Editor
+{
+    EditorSession::EditorSession()
+    {
+        studio_.setLogSink([this](LogSeverity severity, const std::string& text) {
+            const bool fromGame = text.starts_with("[game] ");
+            log_.append(severity, fromGame ? LogSource::Game : LogSource::Studio, fromGame ? text.substr(7) : text);
+        });
+    }
+
+    bool EditorSession::openProject(const std::string& path)
+    {
+        game_.stop();
+        std::string problem;
+        const bool opened = studio_.openProject(path, &problem);
+        if (!opened) { studio_.log(LogSeverity::Error, "Cannot open '" + path + "': " + problem); }
+        ++sceneRevision_;
+        changed();
+        return opened;
+    }
+
+    std::string EditorSession::createProject(const std::string& name, const std::string& directory, const std::string& templateId)
+    {
+        StudioTemplateCatalogue templates;
+        for (const std::string& path : studioTemplateSearchPaths({})) { (void)templates.addSearchPath(path); }
+        const StudioNewProjectResult made = createStudioProject({name, directory, templateId, {}}, templates, studio_.getLanguages());
+        if (!made.succeeded()) { return made.problems.empty() ? "the project was not created" : made.problems.front().message; }
+        for (const std::string& warning : made.warnings) { studio_.log(LogSeverity::Warning, warning); }
+        return openProject(made.projectFilePath) ? std::string{} : "the project was created and could not be opened";
+    }
+
+    bool EditorSession::openScene(const std::string& path)
+    {
+        std::string problem;
+        const bool opened = studio_.openScene(path, &problem);
+        if (!opened) { studio_.log(LogSeverity::Error, "Cannot open '" + path + "': " + problem); }
+        ++sceneRevision_;
+        changed();
+        return opened;
+    }
+
+    void EditorSession::newScene(const std::string& name, SceneCoordinates coordinates)
+    {
+        studio_.newScene(name, coordinates);
+        ++sceneRevision_;
+        changed();
+    }
+
+    bool EditorSession::save(const std::string& path)
+    {
+        if (path.empty() && studio_.getScenePath().empty()) { return false; }
+        const bool saved = studio_.saveScene(path);
+        if (saved) { studio_.log(LogSeverity::Info, "Saved " + studio_.getScenePath()); }
+        changed();
+        return saved;
+    }
+
+    std::string EditorSession::title() const
+    {
+        if (!studio_.hasProject()) { return "CNA Studio"; }
+        const std::string scene = studio_.getScenePath().empty() ? studio_.getScene().getName()
+                                                                 : std::filesystem::path{studio_.getScenePath()}.filename().string();
+        return scene + (isModified() ? "* - " : " - ") + studio_.getProject().getName() + " - CNA Studio";
+    }
+
+    void EditorSession::execute(std::unique_ptr<StudioCommand> command, bool interaction)
+    {
+        if (command == nullptr) { return; }
+        CommandHistory& history = studio_.getHistory();
+        studio_.execute(std::move(command), interaction ? MergePolicy::MergeWithPrevious : MergePolicy::NewEntry);
+        // A command that continued the one before was merged into it; either way it is the last one.
+        if (history.getCursor() > 0) { mirror(history.getCommandAt(history.getCursor() - 1)); }
+        changed();
+    }
+
+    void EditorSession::mirror(const StudioCommand* command)
+    {
+        const auto send = [this](const Uuid& entity, const std::string& component, const std::string& property) {
+            const StudioEntity* found = scene().findEntity(entity);
+            const StudioComponent* holder = found != nullptr ? found->findComponent(component) : nullptr;
+            if (holder != nullptr && holder->hasProperty(property)) { (void)game_.mirrorEdit(entity, component, property, holder->getProperty(property)); }
+        };
+        if (const auto* set = dynamic_cast<const SetPropertyCommand*>(command)) { send(set->getEntityId(), set->getComponentTypeId(), set->getPropertyName()); }
+        else if (const auto* moved = dynamic_cast<const TransformEntitiesCommand*>(command))
+        {
+            for (const EntityTransformEdit& edit : moved->getEdits())
+            {
+                for (const char* property : {"position", "rotation", "scale"}) { send(edit.entityId, BuiltinComponentIds::kTransform, property); }
+            }
+        }
+    }
+
+    bool EditorSession::undo()
+    {
+        CommandHistory& history = studio_.getHistory();
+        if (!history.undo()) { return false; }
+        mirror(history.getCommandAt(history.getCursor()));
+        studio_.pruneSelection();
+        changed();
+        return true;
+    }
+
+    bool EditorSession::redo()
+    {
+        CommandHistory& history = studio_.getHistory();
+        if (!history.redo()) { return false; }
+        mirror(history.getCommandAt(history.getCursor() - 1));
+        studio_.pruneSelection();
+        changed();
+        return true;
+    }
+
+    void EditorSession::select(const Uuid& entity, bool toggle)
+    {
+        if (!entity.isValid()) { if (!toggle) { studio_.clearSelection(); } }
+        else if (toggle) { studio_.toggleSelection(entity); }
+        else { studio_.select(entity); }
+        changed();
+    }
+
+    void EditorSession::setSelection(std::vector<Uuid> entities)
+    {
+        if (entities == studio_.getSelection()) { return; }
+        studio_.setSelection(std::move(entities));
+        changed();
+    }
+
+    std::vector<Uuid> EditorSession::selectedRoots() const
+    {
+        const std::vector<Uuid> chosen = withoutLocked(scene(), studio_.getSelection());
+        std::vector<Uuid> roots;
+        for (const Uuid& id : chosen)
+        {
+            if (scene().findEntity(id) != nullptr
+                && std::none_of(chosen.begin(), chosen.end(), [&](const Uuid& other) { return other != id && scene().isAncestorOf(other, id); }))
+            {
+                roots.push_back(id);
+            }
+        }
+        return roots;
+    }
+
+    Uuid EditorSession::create(const std::string& archetype, const Uuid& parent, const std::optional<StudioVector3>& position)
+    {
+        const StudioEntityArchetype* found = studioFindEntityArchetype(archetype);
+        if (found == nullptr) { return {}; }
+        StudioEntity entity = studioMakeArchetypeEntity(*found, studio_.getComponentRegistry());
+        entity.setParentId(parent);
+        if (scene().getCoordinates() == SceneCoordinates::YUp) { studioPrepareFor3D(entity); }
+        if (StudioComponent* transform = entity.findComponent(BuiltinComponentIds::kTransform); transform != nullptr && position)
+        {
+            transform->setProperty("position", *position);
+        }
+        const Uuid id = entity.getId();
+        execute(std::make_unique<CreateEntityCommand>(studio_.getScene(), std::move(entity)));
+        select(id);
+        return id;
+    }
+
+    void EditorSession::deleteSelection()
+    {
+        const std::vector<Uuid> roots = selectedRoots();
+        if (roots.empty()) { return; }
+        auto all = std::make_unique<CompositeCommand>(roots.size() == 1 ? "Delete entity" : "Delete entities");
+        for (const Uuid& id : roots) { all->add(std::make_unique<DeleteEntityCommand>(studio_.getScene(), id)); }
+        execute(std::move(all));
+        studio_.pruneSelection();
+    }
+
+    void EditorSession::duplicateSelection()
+    {
+        std::vector<Uuid> made;
+        auto all = std::make_unique<CompositeCommand>("Duplicate");
+        for (const Uuid& id : selectedRoots())
+        {
+            auto copy = std::make_unique<DuplicateEntityCommand>(studio_.getScene(), id);
+            if (!copy->isValid()) { continue; }
+            made.push_back(copy->getEntityId());
+            all->add(std::move(copy));
+        }
+        if (all->isEmpty()) { return; }
+        execute(std::move(all));
+        studio_.setSelection(made);
+        changed();
+    }
+
+    bool EditorSession::rename(const Uuid& entity, const std::string& name)
+    {
+        const StudioEntity* found = scene().findEntity(entity);
+        if (found == nullptr || name.empty() || found->getName() == name) { return false; }
+        execute(std::make_unique<RenameEntityCommand>(studio_.getScene(), entity, name));
+        return true;
+    }
+
+    bool EditorSession::reparent(const Uuid& entity, const Uuid& parent)
+    {
+        const StudioEntity* found = scene().findEntity(entity);
+        if (found == nullptr || entity == parent || found->getParentId() == parent || scene().isAncestorOf(entity, parent)) { return false; }
+        execute(std::make_unique<ReparentEntityCommand>(studio_.getScene(), entity, parent));
+        return true;
+    }
+
+    bool EditorSession::addComponent(const Uuid& entity, const std::string& typeId)
+    {
+        auto command = std::make_unique<AddComponentCommand>(studio_.getScene(), studio_.getComponentRegistry(), entity, typeId);
+        if (!command->isValid()) { return false; }
+        execute(std::move(command));
+        return true;
+    }
+
+    bool EditorSession::removeComponent(const Uuid& entity, const std::string& typeId)
+    {
+        auto command = std::make_unique<RemoveComponentCommand>(studio_.getScene(), studio_.getComponentRegistry(), entity, typeId);
+        if (!command->isValid()) { return false; }
+        execute(std::move(command));
+        return true;
+    }
+
+    void EditorSession::setProperty(const Uuid& entity, const std::string& component, const std::string& property,
+                                    const PropertyValue& value, bool interaction)
+    {
+        const StudioEntity* found = scene().findEntity(entity);
+        const StudioComponent* holder = found != nullptr ? found->findComponent(component) : nullptr;
+        if (holder == nullptr || (holder->hasProperty(property) && holder->getProperty(property) == value)) { return; }
+        execute(std::make_unique<SetPropertyCommand>(studio_.getScene(), entity, component, property, value), interaction);
+    }
+
+    StudioNewBehaviourResult EditorSession::createBehaviour(const std::string& name, const Uuid& entity)
+    {
+        StudioNewBehaviourResult result = game_.createBehaviour(name, entity);
+        changed();
+        return result;
+    }
+
+    bool EditorSession::convertToYUp()
+    {
+        if (scene().getCoordinates() == SceneCoordinates::YUp) { return false; }
+        auto command = std::make_unique<ConvertSceneCoordinatesCommand>(studio_.getScene());
+        const std::vector<std::string> warnings = command->getWarnings();
+        execute(std::move(command));
+        for (const std::string& warning : warnings) { studio_.log(LogSeverity::Warning, warning); }
+        ++sceneRevision_;
+        return true;
+    }
+
+    void EditorSession::poll()
+    {
+        const GameWorkflow::State before = game_.state();
+        game_.poll();
+        // A finished build may have brought other component types.
+        if (before == GameWorkflow::State::Building && game_.state() != before) { changed(); }
+    }
+}

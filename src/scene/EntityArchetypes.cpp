@@ -2,6 +2,7 @@
 #include "CNA/Studio/Scene/EntityArchetypes.hpp"
 
 #include "CNA/Studio/Scene/BuiltinComponents.hpp"
+#include "CNA/Studio/Scene/SceneTransform.hpp"
 
 #include <algorithm>
 
@@ -89,5 +90,20 @@ namespace CNA::Studio
         }
 
         return entity;
+    }
+
+    void studioPrepareFor3D(StudioEntity& entity)
+    {
+        StudioComponent* transform = entity.findComponent(BuiltinComponentIds::kTransform);
+        if (transform == nullptr) { return; }
+        if (StudioComponent* camera = entity.findComponent(BuiltinComponentIds::kCamera))
+        {
+            camera->setProperty("projection", PropertyValue::EnumValue{"Perspective"});
+            transform->setProperty("rotation", quaternionFromEulerDegrees({-26.0f, 0.0f, 0.0f}));
+        }
+        else if (entity.findComponent(BuiltinComponentIds::kLight) != nullptr)
+        {
+            transform->setProperty("rotation", quaternionFromEulerDegrees({-50.0f, 35.0f, 0.0f}));
+        }
     }
 }

@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: MS-PL
+#include "ViewPainter.hpp"
+
+#include <algorithm>
+
+#include "CNA/Gameplay/CnaAccess.hpp"
+#include "CNA/Studio/Assets/AssetDatabase.hpp"
+#include "Microsoft/Xna/Framework/Graphics/BasicEffect.hpp"
+#include "Microsoft/Xna/Framework/Graphics/BlendState.hpp"
+#include "Microsoft/Xna/Framework/Graphics/DepthStencilState.hpp"
+#include "Microsoft/Xna/Framework/Graphics/GraphicsDevice.hpp"
+#include "Microsoft/Xna/Framework/Graphics/PrimitiveType.hpp"
+#include "Microsoft/Xna/Framework/Graphics/RasterizerState.hpp"
+#include "Microsoft/Xna/Framework/Graphics/RenderTarget2D.hpp"
+#include "Microsoft/Xna/Framework/Graphics/SpriteBatch.hpp"
+#include "Microsoft/Xna/Framework/Graphics/VertexPositionColor.hpp"
+
+namespace CNA::Studio::Editor
+{
+    namespace xna = Microsoft::Xna::Framework;
+    namespace gfx = Microsoft::Xna::Framework::Graphics;
+    using Gameplay::toXna;
+
+    namespace
+    {
+        /**
+         * @brief Cuts a line to what the camera sees. @return False when nothing of it is left.
+         *
+         * The device would do it, but Mesa's software rasterizer fills whole tiles for a multisampled
+         * line that reaches behind the camera.
+         */
+        bool cut(const StudioMatrix& toClip, StudioVector3& from, StudioVector3& to)
+        {
+            float w0 = 1.0f, w1 = 1.0f;
+            const auto clipped = [&toClip](const StudioVector3& p, float& w) {
+                w = p.x * toClip.m14 + p.y * toClip.m24 + p.z * toClip.m34 + toClip.m44;
+                return StudioVector3{p.x * toClip.m11 + p.y * toClip.m21 + p.z * toClip.m31 + toClip.m41,
+                                     p.x * toClip.m12 + p.y * toClip.m22 + p.z * toClip.m32 + toClip.m42,
+                                     p.x * toClip.m13 + p.y * toClip.m23 + p.z * toClip.m33 + toClip.m43};
+            };
+            const StudioVector3 a = clipped(from, w0), b = clipped(to, w1);
+            float start = 0.0f, end = 1.0f;
+            for (const auto& [d0, d1] : {std::pair{w0 + a.x, w1 + b.x}, std::pair{w0 - a.x, w1 - b.x}, std::pair{w0 + a.y, w1 + b.y}, std::pair{w0 - a.y, w1 - b.y},
+                                         std::pair{a.z, b.z}, std::pair{w0 - a.z, w1 - b.z}})
+            {
+                if (d0 < 0.0f && d1 < 0.0f) { return false; }
+                if (d0 < 0.0f) { start = std::max(start, d0 / (d0 - d1)); }
+                else if (d1 < 0.0f) { end = std::min(end, d0 / (d0 - d1)); }
+            }
+            if (start >= end) { return false; }
+            const StudioVector3 along = subtract(to, from);
+            to = add(from, scale(along, end));
+            from = add(from, scale(along, start));
+            return true;
+        }
+    }
+
+    ViewPainter::ViewPainter(gfx::GraphicsDevice& device, const AssetDatabase& assets)
+        : device_(device), scene_(device, assets), lines_(std::make_unique<gfx::BasicEffect>(device)), batch_(std::make_unique<gfx::SpriteBatch>(device))
+    {
+        lines_->setVertexColorEnabledProperty(true);
+        lines_->setLightingEnabledProperty(false);
+    }
+    ViewPainter::~ViewPainter() = default;
+
+    void ViewPainter::render(const SceneViewport& view, float pixelsPerUnit)
+    {
+        const int width = std::max(static_cast<int>(view.size().x * pixelsPerUnit), 1);
+        const int height = std::max(static_cast<int>(view.size().y * pixelsPerUnit), 1);
+        if (target_ == nullptr || target_->getWidthProperty() != width || target_->getHeightProperty() != height)
+        {
+            target_ = std::make_unique<gfx::RenderTarget2D>(device_, width, height, false, gfx::SurfaceFormat::Color, gfx::DepthFormat::Depth24Stencil8, 4);
+        }
+        const Gameplay::ViewCamera camera = view.camera();
+        scene_.prepare(view.world(), camera);
+        device_.SetRenderTarget(target_.get());
+        device_.Clear(toXna(camera.clearColor));
+        stats_ = scene_.draw(view.world(), camera);
+        drawGuides(view, camera);
+        device_.SetRenderTarget(static_cast<gfx::RenderTarget2D*>(nullptr));
+    }
+
+    void ViewPainter::drawGuides(const SceneViewport& view, const Gameplay::ViewCamera& camera)
+    {
+        std::vector<gfx::VertexPositionColor> behind, inFront;
+        const StudioMatrix toClip = multiply(camera.view, camera.projection);
+        for (GuideLine line : view.guides())
+        {
+            if (!cut(toClip, line.from, line.to)) { continue; }
+            std::vector<gfx::VertexPositionColor>& into = line.inFront ? inFront : behind;
+            const xna::Color color = toXna(line.color);
+            into.emplace_back(toXna(line.from), color);
+            into.emplace_back(toXna(line.to), color);
+        }
+        lines_->setWorldProperty(xna::Matrix::getIdentityProperty());
+        lines_->setViewProperty(toXna(camera.view));
+        lines_->setProjectionProperty(toXna(camera.projection));
+        device_.setBlendStateProperty(gfx::BlendState::NonPremultiplied);
+        device_.setRasterizerStateProperty(gfx::RasterizerState::CullNone);
+        for (const auto* part : {&behind, &inFront})
+        {
+            if (part->empty()) { continue; }
+            // Only reads the depth: a line hides nothing.
+            device_.setDepthStencilStateProperty(part == &behind ? gfx::DepthStencilState::DepthRead : gfx::DepthStencilState::None);
+            for (auto& pass : lines_->getCurrentTechniqueProperty()->getPassesProperty())
+            {
+                pass.Apply();
+                device_.DrawUserPrimitives(gfx::PrimitiveType::LineList, part->data(), 0, static_cast<int>(part->size() / 2));
+            }
+        }
+    }
+
+    void ViewPainter::show(int x, int y)
+    {
+        if (target_ == nullptr) { return; }
+        batch_->Begin(gfx::SpriteSortMode::Deferred, gfx::BlendState::Opaque);
+        batch_->Draw(*target_, xna::Vector2(static_cast<float>(x), static_cast<float>(y)), xna::Color::White);
+        batch_->End();
+    }
+}

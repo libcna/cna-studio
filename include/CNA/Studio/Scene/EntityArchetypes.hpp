@@ -128,4 +128,7 @@ namespace CNA::Studio
      */
     [[nodiscard]] StudioEntity studioMakeArchetypeEntity(const StudioEntityArchetype& archetype,
                                                          const ComponentRegistry& registry);
+
+    /** @brief Gives a new camera a perspective lens, and a camera or light a direction that shows something, in a +Y up scene. */
+    void studioPrepareFor3D(StudioEntity& entity);
 }

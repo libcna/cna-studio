@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: MS-PL
+#include "Style.hpp"
+
+namespace CNA::Studio::Editor
+{
+    std::string styleSheet()
+    {
+        constexpr const char* kStyle = R"css(
+.root {
+    -fx-base: #3a3f47;
+    -fx-background: #25282d;
+    -fx-control-inner-background: #1d2024;
+    -fx-control-inner-background-alt: #202328;
+    -fx-accent: #3f7fbf;
+    -fx-default-button: #35618c;
+    -fx-focus-color: #4f93d6;
+    -fx-faint-focus-color: #4f93d630;
+    -fx-selection-bar-non-focused: #3b4654;
+    -fx-font-size: 12px;
+}
+.split-pane, .split-pane > * { -fx-background-color: transparent; }
+.split-pane-divider { -fx-background-color: #17191c; -fx-padding: 0 2 0 2; }
+.panel, .tab-pane, .scroll-pane, .menu-bar, .toolbar, .status-bar { -fx-background-color: -fx-background; }
+.toolbar { -fx-padding: 4 8 4 8; -fx-border-color: transparent transparent #17191c transparent; }
+.status-bar { -fx-padding: 3 8 3 8; -fx-border-color: #17191c transparent transparent transparent; }
+.status-bar .label:problem { -fx-text-fill: #ff8a80; }
+.panel-head { -fx-padding: 4 6 4 8; }
+.panel-title, .component-title { -fx-font-weight: bold; }
+.tree-view, .list-view { -fx-background-color: -fx-control-inner-background; -fx-border-width: 0; }
+.tree-cell:off { -fx-opacity: 0.5; }
+.tree-cell:drop { -fx-background-color: #35618c; }
+.inspector { -fx-padding: 8; -fx-background-color: -fx-background; }
+.component-header { -fx-background-color: #31353c; -fx-background-radius: 3; -fx-padding: 3 4 3 8; }
+.component-body { -fx-padding: 2 0 6 4; }
+.property-name { -fx-text-fill: #b8bec8; }
+.grip { -fx-text-fill: #8a93a0; }
+.hint { -fx-text-fill: #8a93a0; }
+.problem { -fx-text-fill: #ffb070; }
+.button.flat { -fx-background-color: transparent; -fx-padding: 1 5 1 5; -fx-text-fill: #9aa3b0; }
+.button.flat:hover { -fx-background-color: #454b55; -fx-background-radius: 3; }
+.toggle-button:selected { -fx-color: #3f7fbf; }
+.start-title { -fx-font-size: 28px; -fx-font-weight: bold; }
+)css";
+        std::string address = "data:text/css,";
+        for (const char* c = kStyle; *c != '\0'; ++c) { if (*c == '%') { address += "%25"; } else { address += *c; } }
+        return address;
+    }
+}

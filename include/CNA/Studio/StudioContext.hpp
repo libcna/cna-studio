@@ -185,8 +185,8 @@ namespace CNA::Studio
         /** @brief Saves the open scene back to getScenePath(), or to @p path when supplied. */
         bool saveScene(const std::string& path = {});
 
-        /** @brief Replaces the open scene with an empty one holding a single camera entity. */
-        void newScene(std::string name = "Untitled");
+        /** @brief Replaces the open scene with an empty one holding a camera, and in 3D a sun. */
+        void newScene(std::string name = "Untitled", SceneCoordinates coordinates = SceneCoordinates::YDown);
 
         /**
          * @brief Reads the component types the game's last build described and makes them editable.

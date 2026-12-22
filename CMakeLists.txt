@@ -29,6 +29,8 @@ endif()
 # GPU and no window. See ANALYSIS.md decision D-03.
 option(CNA_STUDIO_WITH_CNA "Build the CNA-backed viewport (requires a ../cna sibling checkout)" OFF)
 
+option(CNA_STUDIO_BUILD_EDITOR "Build the CNAUI editor, cna-studio-editor (needs CNA_STUDIO_WITH_CNA)" ON)
+set(CNA_STUDIO_CNAUI_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.deps/cna-ui" CACHE PATH "CNAUI source checkout")
 option(CNA_STUDIO_BUILD_TESTS "Build the cna-studio test suite" ON)
 
 # Empty by default, and expensive when it is not. Each entry is a *separate build of CNA*, because
@@ -102,6 +104,16 @@ if(CNA_STUDIO_WITH_CNA)
     set(CNA_ENGINE_WARNINGS_AS_ERRORS OFF CACHE BOOL "" FORCE)
     set(CNA_ENGINE_INSTALL ON CACHE BOOL "" FORCE)
     add_subdirectory("${CNA_STUDIO_ENGINE_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/cna-engine")
+
+    # CNAUI, which draws the editor. Only its library: its tests and examples are its own business.
+    if(CNA_STUDIO_BUILD_EDITOR)
+        if(NOT EXISTS "${CNA_STUDIO_CNAUI_ROOT}/CMakeLists.txt")
+            message(FATAL_ERROR "CNAUI was not found at '${CNA_STUDIO_CNAUI_ROOT}'. Run tools/fetch-dependencies.sh, or configure with -DCNA_STUDIO_BUILD_EDITOR=OFF.")
+        endif()
+        set(CNAUI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+        set(CNAUI_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+        add_subdirectory("${CNA_STUDIO_CNAUI_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/cna-ui" EXCLUDE_FROM_ALL SYSTEM)
+    endif()
 endif()
 
 # cna-scene-format -- the document formats, without the editor -- and the gameplay runtime that reads
@@ -480,6 +492,28 @@ add_library(cna-studio-shell-panels STATIC
 target_link_libraries(cna-studio-shell-panels PUBLIC cna-studio-ui-core cna-studio-context
                                                      cna-studio-project
                                                      cna-studio-runtime-bridge)
+
+# cna-studio-editor-core -- what the CNAUI editor does, without its window: the open project and
+# scene, the game's workflow, the cameras, picking and gizmos of the scene view.
+add_library(cna-studio-editor-core STATIC
+    src/editor/EditorSession.cpp
+    src/editor/SceneViewport.cpp)
+target_link_libraries(cna-studio-editor-core PUBLIC cna-studio-context cna-studio-code)
+
+# cna-studio-editor -- the editor itself: CNAUI's nodes round a picture that the gameplay runtime
+# draws. The window is a library of its own so that tests can hold it.
+if(CNA_STUDIO_WITH_CNA AND CNA_STUDIO_BUILD_EDITOR)
+    add_library(cna-studio-editor-window STATIC
+        src/editor/EditorGame.cpp
+        src/editor/EditorWindow.cpp
+        src/editor/Inspector.cpp
+        src/editor/Style.cpp
+        src/editor/ViewPainter.cpp)
+    target_include_directories(cna-studio-editor-window PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/editor")
+    target_link_libraries(cna-studio-editor-window PUBLIC cna-studio-editor-core cna-gameplay cnaui::cna cnaui::controls)
+    add_executable(cna-studio-editor src/editor/Main.cpp)
+    target_link_libraries(cna-studio-editor PRIVATE cna-studio-editor-window)
+endif()
 
 # ---------------------------------------------------------------------------------------------
 # Application

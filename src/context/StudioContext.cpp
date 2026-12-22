@@ -11,6 +11,7 @@
 #include "CNA/Gameplay/ComponentMetadata.hpp"
 #include "CNA/Studio/Scene/EntityJson.hpp"
 #include "CNA/Studio/Scene/BuiltinComponents.hpp"
+#include "CNA/Studio/Scene/EntityArchetypes.hpp"
 #include "CNA/Studio/Scene/SceneCommands.hpp"
 
 namespace CNA::Studio
@@ -171,10 +172,11 @@ namespace CNA::Studio
         return true;
     }
 
-    void StudioContext::newScene(std::string name)
+    void StudioContext::newScene(std::string name, SceneCoordinates coordinates)
     {
         scene_.clear();
         scene_.setName(std::move(name));
+        scene_.setCoordinates(coordinates);
         scenePath_.clear();
         history_.clear();
         clearSelection();
@@ -196,7 +198,21 @@ namespace CNA::Studio
         }
         camera.addComponent(std::move(cameraComponent));
 
+        const bool solid = coordinates == SceneCoordinates::YUp;
+        if (solid)
+        {
+            studioPrepareFor3D(camera);
+            camera.findComponent(BuiltinComponentIds::kTransform)->setProperty("position", StudioVector3{0.0f, 5.0f, 10.0f});
+        }
         scene_.addEntity(std::move(camera));
+        if (solid)
+        {
+            StudioEntity sun = studioMakeArchetypeEntity(*studioFindEntityArchetype("light.directional"), components_);
+            sun.setName("Sun");
+            studioPrepareFor3D(sun);
+            sun.findComponent(BuiltinComponentIds::kTransform)->setProperty("position", StudioVector3{4.0f, 8.0f, 4.0f});
+            scene_.addEntity(std::move(sun));
+        }
         log(LogSeverity::Info, "Created scene '" + scene_.getName() + "'");
     }
 

@@ -1,0 +1,744 @@
+// SPDX-License-Identifier: MS-PL
+#include "CNA/Studio/Editor/SceneViewport.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <string>
+
+#include "CNA/Gameplay/PrimitiveMesh.hpp"
+#include "CNA/Gameplay/SceneInstance.hpp"
+#include "CNA/Studio/Scene/SceneCommands.hpp"
+#include "CNA/Studio/Scene/SceneLock.hpp"
+
+namespace CNA::Studio::Editor
+{
+    using namespace Gameplay;
+
+    namespace
+    {
+        constexpr float kFieldOfView = 50.0f;
+        constexpr float kClickSlack = 4.0f;    ///< Pixels a click may wander.
+        constexpr float kGizmoPixels = 90.0f;
+        constexpr float kHandlePixels = 8.0f;
+        constexpr float kIconPixels = 12.0f;
+        constexpr float kMaximumPitch = 1.553f;
+        constexpr int kCircleSegments = 48;
+
+        constexpr Color kAxisX{226, 72, 72, 255};
+        constexpr Color kAxisY{104, 196, 92, 255};
+        constexpr Color kAxisZ{84, 140, 240, 255};
+        constexpr Color kFree{230, 224, 120, 255};
+        constexpr Color kHovered{255, 255, 255, 255};
+        constexpr Color kSelected{255, 170, 40, 255};
+        constexpr Color kAlsoSelected{200, 130, 40, 255};
+        constexpr Color kIcon{190, 200, 215, 255};
+        constexpr Color kGrid{96, 102, 112, 90};
+        constexpr Color kGridStrong{120, 128, 140, 170};
+
+        float distanceToSegment(Vector2 point, Vector2 a, Vector2 b)
+        {
+            const Vector2 along = b - a;
+            const float squared = along.x * along.x + along.y * along.y;
+            const Vector2 from = point - a;
+            const float t = squared > 0.0f ? std::clamp((from.x * along.x + from.y * along.y) / squared, 0.0f, 1.0f) : 0.0f;
+            return length(point - (a + along * t));
+        }
+
+        float snapped(float value, float step, bool snap) { return snap && step > 0.0f ? std::round(value / step) * step : value; }
+
+        /** @brief 1, 2 or 5 times a power of ten, at least @p wanted. */
+        float niceStep(float wanted)
+        {
+            const float power = std::pow(10.0f, std::floor(std::log10(std::max(wanted, 1e-6f))));
+            for (const float factor : {1.0f, 2.0f, 5.0f}) { if (power * factor >= wanted) { return power * factor; } }
+            return power * 10.0f;
+        }
+
+        /** @brief Two directions that stand upright on @p axis and on each other. */
+        std::pair<Vector3, Vector3> across(Vector3 axis)
+        {
+            const Vector3 first = normalize(cross(axis, std::fabs(axis.y) < 0.9f ? Vector3{0, 1, 0} : Vector3{1, 0, 0}));
+            return {first, cross(axis, first)};
+        }
+
+        void addCircle(std::vector<GuideLine>& lines, Vector3 centre, Vector3 axis, float radius, Color color, bool inFront)
+        {
+            const auto [u, v] = across(axis);
+            Vector3 before = centre + u * radius;
+            for (int i = 1; i <= kCircleSegments; ++i)
+            {
+                const float angle = 2.0f * kPi * static_cast<float>(i) / kCircleSegments;
+                const Vector3 next = centre + u * (radius * std::cos(angle)) + v * (radius * std::sin(angle));
+                lines.push_back({before, next, color, inFront});
+                before = next;
+            }
+        }
+
+        void addBox(std::vector<GuideLine>& lines, const std::array<Vector3, 8>& corners, Color color)
+        {
+            for (int i = 0; i < 8; ++i)
+            {
+                for (const int bit : {1, 2, 4})
+                {
+                    if ((i & bit) == 0) { lines.push_back({corners[static_cast<std::size_t>(i)], corners[static_cast<std::size_t>(i | bit)], color, false}); }
+                }
+            }
+        }
+
+        std::array<Vector3, 8> cornersOf(const Matrix& matrix, Vector3 low, Vector3 high)
+        {
+            std::array<Vector3, 8> corners;
+            for (int i = 0; i < 8; ++i)
+            {
+                corners[static_cast<std::size_t>(i)] = Studio::transformPosition(
+                    matrix, {(i & 1) != 0 ? high.x : low.x, (i & 2) != 0 ? high.y : low.y, (i & 4) != 0 ? high.z : low.z});
+            }
+            return corners;
+        }
+    }
+
+    void SceneViewport::Box::add(Vector3 p)
+    {
+        if (empty) { low = high = p; empty = false; return; }
+        low = {std::min(low.x, p.x), std::min(low.y, p.y), std::min(low.z, p.z)};
+        high = {std::max(high.x, p.x), std::max(high.y, p.y), std::max(high.z, p.z)};
+    }
+
+    SceneViewport::SceneViewport(EditorSession& session)
+        : session_(session), types_(std::make_shared<ComponentTypes>()), meshes_([](const Uuid&) { return nullptr; }),
+          textures_([](const Uuid&) { return Vector2{}; })
+    {
+        refresh();
+    }
+
+    void SceneViewport::setAssets(MeshProvider meshes, TextureSizeProvider textures)
+    {
+        meshes_ = std::move(meshes);
+        textures_ = std::move(textures);
+    }
+
+    void SceneViewport::setMode(ViewMode mode)
+    {
+        (void)cancelDrag();
+        mode_ = mode;
+        hovered_ = Handle::None;
+    }
+
+    void SceneViewport::setTool(Tool tool)
+    {
+        (void)cancelDrag();
+        tool_ = tool;
+        hovered_ = Handle::None;
+    }
+
+    void SceneViewport::refresh()
+    {
+        if (world_ != nullptr && seenRevision_ == session_.revision()) { return; }
+        const bool otherScene = seenScene_ != session_.sceneRevision();
+        seenRevision_ = session_.revision();
+        seenScene_ = session_.sceneRevision();
+        world_ = std::make_unique<World>(types_, session_.scene().getCoordinates(), WorldMode::Preview);
+        world_->setPrefabFactory(prefabFactoryFor(session_.studio().getAssets()));
+        // Types that only the game has are missing here by design; the Problems panel reports others.
+        (void)instantiateScene(*world_, session_.scene());
+        if (!otherScene) { return; }
+        (void)cancelDrag();
+        // A 2D scene opens as it is played; a 3D one where most of it can be seen.
+        mode_ = session_.scene().getCoordinates() == SceneCoordinates::YUp ? ViewMode::ThreeD : ViewMode::TwoD;
+        const ViewCamera game = gameView(*world_, 1.0f);
+        height_ = 720.0f;
+        centre_ = {};
+        world_->each<Camera>([&](Camera& camera) {
+            if (camera.projection != ProjectionKind::Orthographic || !camera.isPrimary) { return; }
+            height_ = std::max(camera.orthographicSize, 0.01f) * 1.1f;
+            centre_ = game.position;
+        });
+        pivot_ = centre_;
+        distance_ = mode_ == ViewMode::ThreeD ? 12.0f : height_;
+        yaw_ = mode_ == ViewMode::ThreeD ? 0.6f : 0.0f;
+        pitch_ = mode_ == ViewMode::ThreeD ? -0.45f : 0.0f;
+    }
+
+    Vector3 SceneViewport::forward() const
+    {
+        return {-std::sin(yaw_) * std::cos(pitch_), std::sin(pitch_), -std::cos(yaw_) * std::cos(pitch_)};
+    }
+
+    ViewCamera SceneViewport::camera() const
+    {
+        const float aspect = size_.y > 0.0f ? size_.x / size_.y : 1.0f;
+        if (mode_ == ViewMode::Game) { return gameView(*world_, aspect); }
+        ViewCamera camera;
+        camera.clearColor = {58, 62, 70, 255};
+        if (mode_ == ViewMode::TwoD)
+        {
+            // A 2D scene may put its layers at any depth.
+            const float reach = std::max(10000.0f, height_ * 10.0f);
+            camera.position = centre_;
+            camera.view = lookAlong(centre_, {0.0f, 0.0f, -1.0f}, {0.0f, 1.0f, 0.0f});
+            camera.projection = createOrthographic(height_ * aspect, height_, -reach, reach);
+            camera.orthographic = true;
+            return camera;
+        }
+        camera.position = pivot_ - forward() * distance_;
+        camera.view = lookAlong(camera.position, forward(), {0.0f, 1.0f, 0.0f});
+        camera.projection = createPerspectiveFieldOfView(degreesToRadians(kFieldOfView), aspect, std::max(distance_ * 0.01f, 0.01f),
+                                                         std::max(distance_ * 100.0f, 1000.0f));
+        return camera;
+    }
+
+    Ray SceneViewport::ray(StudioVector2 at) const { return pointerRay(camera(), at, size_); }
+
+    float SceneViewport::unitsPerPixel(Vector3 at) const
+    {
+        const float pixels = std::max(size_.y, 1.0f);
+        if (mode_ == ViewMode::TwoD) { return height_ / pixels; }
+        const float depth = std::max(dot(at - camera().position, forward()), 0.01f);
+        return 2.0f * depth * std::tan(degreesToRadians(kFieldOfView) * 0.5f) / pixels;
+    }
+
+    Uuid SceneViewport::pick(StudioVector2 at) const
+    {
+        const ViewCamera view = camera();
+        const SceneDocument& scene = session_.scene();
+        // Icons first: they lie over the picture, and nothing else can be clicked to reach their entity.
+        if (mode_ != ViewMode::Game)
+        {
+            Uuid nearest;
+            float best = kIconPixels;
+            for (const Entity* entity : world_->entities())
+            {
+                if (entity->get<Light>() == nullptr && entity->get<Camera>() == nullptr) { continue; }
+                const auto pixel = project(view, toRender(*world_, entity->transform().worldPosition()), size_);
+                if (pixel && length(*pixel - at) < best && !isEntityLocked(scene, entity->id())) { best = length(*pixel - at); nearest = entity->id(); }
+            }
+            if (nearest.isValid()) { return nearest; }
+        }
+        for (const PickHit& hit : Gameplay::pick(*world_, view, ray(at), meshes_, textures_))
+        {
+            // What a prefab brought along is not in the document; its nearest ancestor there is.
+            const Entity* entity = hit.entity;
+            while (entity != nullptr && scene.findEntity(entity->id()) == nullptr) { entity = entity->parent(); }
+            if (entity != nullptr && !isEntityLocked(scene, entity->id())) { return entity->id(); }
+        }
+        return {};
+    }
+
+    // --- the pointer ------------------------------------------------------------------------------
+
+    void SceneViewport::press(PointerButton button, StudioVector2 at, Modifiers modifiers)
+    {
+        if (action_ != Action::None || mode_ == ViewMode::Game) { return; }
+        refresh();
+        button_ = button;
+        pressedAt_ = last_ = at;
+        edited_ = false;
+        if (button == PointerButton::Middle) { action_ = Action::Pan; return; }
+        if (button == PointerButton::Right) { action_ = mode_ == ViewMode::TwoD ? Action::Pan : Action::Look; return; }
+        if (modifiers.alt && mode_ == ViewMode::ThreeD) { action_ = Action::Orbit; return; }
+        if (const Handle handle = handleAt(at); handle != Handle::None) { beginGizmo(handle, at); return; }
+        action_ = Action::Click;
+    }
+
+    void SceneViewport::drag(StudioVector2 at, Modifiers modifiers)
+    {
+        const StudioVector2 by = at - last_;
+        last_ = at;
+        constexpr float kTurn = 0.005f;
+        switch (action_)
+        {
+            case Action::Look:
+            {
+                // The eye stays, the pivot swings round it.
+                const Vector3 eye = pivot_ - forward() * distance_;
+                yaw_ -= by.x * kTurn;
+                pitch_ = std::clamp(pitch_ - by.y * kTurn, -kMaximumPitch, kMaximumPitch);
+                pivot_ = eye + forward() * distance_;
+                break;
+            }
+            case Action::Orbit:
+                yaw_ -= by.x * kTurn;
+                pitch_ = std::clamp(pitch_ - by.y * kTurn, -kMaximumPitch, kMaximumPitch);
+                break;
+            case Action::Pan: pan(by); break;
+            case Action::Gizmo: dragGizmo(at, snapping != modifiers.control); break;
+            case Action::Click:
+            case Action::None: break;
+        }
+    }
+
+    void SceneViewport::release(PointerButton button, StudioVector2 at, Modifiers modifiers)
+    {
+        if (action_ == Action::None || button != button_) { return; }
+        const Action action = std::exchange(action_, Action::None);
+        if (action == Action::Click && length(at - pressedAt_) <= kClickSlack)
+        {
+            session_.select(pick(at), modifiers.control || modifiers.shift);
+        }
+        if (action == Action::Gizmo)
+        {
+            session_.endInteraction();
+            handle_ = Handle::None;
+            starts_.clear();
+        }
+    }
+
+    void SceneViewport::hover(StudioVector2 at)
+    {
+        if (action_ == Action::None) { hovered_ = mode_ == ViewMode::Game ? Handle::None : handleAt(at); }
+    }
+
+    void SceneViewport::wheel(StudioVector2 at, float notches)
+    {
+        const float factor = std::pow(0.85f, notches);
+        if (mode_ == ViewMode::TwoD)
+        {
+            // What is under the pointer stays there.
+            const Vector3 before = onViewPlane(at, centre_);
+            height_ = std::clamp(height_ * factor, 0.001f, 1e7f);
+            centre_ += before - onViewPlane(at, centre_);
+        }
+        else if (mode_ == ViewMode::ThreeD) { distance_ = std::clamp(distance_ * factor, 0.05f, 1e6f); }
+    }
+
+    bool SceneViewport::cancelDrag()
+    {
+        const Action action = std::exchange(action_, Action::None);
+        if (action == Action::Gizmo)
+        {
+            session_.endInteraction();
+            handle_ = Handle::None;
+            starts_.clear();
+            if (std::exchange(edited_, false)) { (void)session_.undo(); }
+        }
+        return action != Action::None;
+    }
+
+    void SceneViewport::fly(float seconds, const std::set<char>& keys, bool fast)
+    {
+        if (action_ != Action::Look || keys.empty()) { return; }
+        const Vector3 right{std::cos(yaw_), 0.0f, -std::sin(yaw_)};
+        Vector3 way;
+        const auto held = [&keys](char key) { return keys.contains(key) ? 1.0f : 0.0f; };
+        way += forward() * (held('W') - held('S'));
+        way += right * (held('D') - held('A'));
+        way += Vector3{0.0f, 1.0f, 0.0f} * (held('E') - held('Q'));
+        pivot_ += normalize(way) * (distance_ * (fast ? 2.5f : 0.8f) * seconds);
+    }
+
+    void SceneViewport::pan(StudioVector2 by)
+    {
+        if (mode_ == ViewMode::TwoD)
+        {
+            const float unit = unitsPerPixel(centre_);
+            centre_ += Vector3{-by.x * unit, by.y * unit, 0.0f};
+            return;
+        }
+        const Vector3 right{std::cos(yaw_), 0.0f, -std::sin(yaw_)};
+        const Vector3 up = cross(right, forward());
+        const float unit = unitsPerPixel(pivot_);
+        pivot_ += right * (-by.x * unit) + up * (by.y * unit);
+    }
+
+    Vector3 SceneViewport::onViewPlane(StudioVector2 at, Vector3 through) const
+    {
+        const Ray from = ray(at);
+        const Vector3 normal = mode_ == ViewMode::TwoD ? Vector3{0.0f, 0.0f, -1.0f} : forward();
+        const float slope = dot(from.direction, normal);
+        return std::fabs(slope) < 1e-6f ? through : from.origin + from.direction * (dot(through - from.origin, normal) / slope);
+    }
+
+    // --- the gizmo --------------------------------------------------------------------------------
+
+    std::optional<Vector3> SceneViewport::gizmoOrigin() const
+    {
+        if (mode_ == ViewMode::Game || tool_ == Tool::Select || session_.selectedRoots().empty()) { return std::nullopt; }
+        const Entity* entity = world_->find(session_.studio().getPrimarySelection());
+        if (entity == nullptr || isEntityLocked(session_.scene(), entity->id())) { entity = world_->find(session_.selectedRoots().front()); }
+        if (entity == nullptr) { return std::nullopt; }
+        return toRender(*world_, entity->transform().worldPosition());
+    }
+
+    std::vector<SceneViewport::Handle> SceneViewport::handles() const
+    {
+        const bool flat = mode_ == ViewMode::TwoD;
+        if (tool_ == Tool::Rotate) { return flat ? std::vector{Handle::Z} : std::vector{Handle::X, Handle::Y, Handle::Z}; }
+        return flat ? std::vector{Handle::Free, Handle::X, Handle::Y} : std::vector{Handle::Free, Handle::X, Handle::Y, Handle::Z};
+    }
+
+    Vector3 SceneViewport::axisOf(Handle handle) const
+    {
+        const Vector3 axis = handle == Handle::X ? Vector3{1, 0, 0} : handle == Handle::Y ? Vector3{0, 1, 0} : Vector3{0, 0, 1};
+        // An entity is scaled along axes of its own; it is moved and turned along those of the world.
+        if (tool_ != Tool::Scale) { return axis; }
+        const Entity* entity = world_->find(session_.studio().getPrimarySelection());
+        return entity == nullptr ? axis : rotate(toRender(*world_, entity->transform().world().rotation), axis);
+    }
+
+    std::vector<GuideLine> SceneViewport::handleLines(Handle handle) const
+    {
+        std::vector<GuideLine> lines;
+        const std::optional<Vector3> origin = gizmoOrigin();
+        if (!origin) { return lines; }
+        const float unit = unitsPerPixel(*origin);
+        const float reach = kGizmoPixels * unit;
+        const bool lit = handle == (action_ == Action::Gizmo ? handle_ : hovered_);
+        if (handle == Handle::Free)
+        {
+            const Vector3 right = mode_ == ViewMode::TwoD ? Vector3{1, 0, 0} : Vector3{std::cos(yaw_), 0.0f, -std::sin(yaw_)};
+            const Vector3 up = mode_ == ViewMode::TwoD ? Vector3{0, 1, 0} : cross(right, forward());
+            const float half = 9.0f * unit;
+            const Color color = lit ? kHovered : kFree;
+            const std::array<Vector3, 4> corners{*origin - right * half - up * half, *origin + right * half - up * half,
+                                                 *origin + right * half + up * half, *origin - right * half + up * half};
+            for (std::size_t i = 0; i < 4; ++i) { lines.push_back({corners[i], corners[(i + 1) % 4], color, true}); }
+            return lines;
+        }
+        const Vector3 axis = axisOf(handle);
+        const Color color = lit ? kHovered : handle == Handle::X ? kAxisX : handle == Handle::Y ? kAxisY : kAxisZ;
+        if (tool_ == Tool::Rotate) { addCircle(lines, *origin, axis, reach, color, true); return lines; }
+        const Vector3 tip = *origin + axis * reach;
+        const float head = 7.0f * unit;
+        const auto [u, v] = across(axis);
+        lines.push_back({*origin + axis * (12.0f * unit), tip, color, true});
+        if (tool_ == Tool::Move)
+        {
+            for (const Vector3 side : {u, v, -u, -v}) { lines.push_back({tip + axis * (2.0f * head), tip + side * (head * 0.7f), color, true}); }
+            for (const auto& [a, b] : {std::pair{u, v}, std::pair{v, -u}, std::pair{-u, -v}, std::pair{-v, u}})
+            {
+                lines.push_back({tip + a * (head * 0.7f), tip + b * (head * 0.7f), color, true});
+            }
+        }
+        else
+        {
+            for (const float end : {-1.0f, 1.0f})
+            {
+                const Vector3 at = tip + axis * (end * head * 0.6f);
+                const std::array<Vector3, 4> square{at + (u + v) * (head * 0.6f), at + (v - u) * (head * 0.6f), at - (u + v) * (head * 0.6f), at + (u - v) * (head * 0.6f)};
+                for (std::size_t i = 0; i < 4; ++i) { lines.push_back({square[i], square[(i + 1) % 4], color, true}); }
+            }
+        }
+        return lines;
+    }
+
+    SceneViewport::Handle SceneViewport::handleAt(StudioVector2 at) const
+    {
+        const ViewCamera view = camera();
+        Handle found = Handle::None;
+        float best = kHandlePixels;
+        for (const Handle handle : handles())
+        {
+            for (const GuideLine& line : handleLines(handle))
+            {
+                const auto a = project(view, line.from, size_);
+                const auto b = project(view, line.to, size_);
+                if (!a || !b) { continue; }
+                const float away = distanceToSegment(at, *a, *b);
+                if (away < best) { best = away; found = handle; }
+            }
+            // Its inside counts too, and it is offered before the axes that begin there.
+            if (handle == Handle::Free)
+            {
+                const auto middle = gizmoOrigin() ? project(view, *gizmoOrigin(), size_) : std::nullopt;
+                if (middle && length(at - *middle) < 11.0f) { return Handle::Free; }
+            }
+        }
+        return found;
+    }
+
+    float SceneViewport::alongAxis(StudioVector2 at) const
+    {
+        // Where the axis comes nearest to the line of sight through the pointer.
+        const Ray sight = ray(at);
+        const Vector3 between = sight.origin - dragOrigin_;
+        const float slant = dot(dragAxis_, sight.direction);
+        const float spread = 1.0f - slant * slant;
+        if (spread < 1e-4f) { return dragStart_; }
+        return (dot(between, dragAxis_) - slant * dot(between, sight.direction)) / spread;
+    }
+
+    float SceneViewport::angleAt(StudioVector2 at) const
+    {
+        const Ray sight = ray(at);
+        const float facing = dot(sight.direction, dragAxis_);
+        const auto [u, v] = across(dragAxis_);
+        if (std::fabs(facing) > 0.12f)
+        {
+            const Vector3 arm = sight.origin + sight.direction * (dot(dragOrigin_ - sight.origin, dragAxis_) / facing) - dragOrigin_;
+            return std::atan2(dot(arm, v), dot(arm, u));
+        }
+        // Seen from the side the ring is a line, and the way along it is the angle.
+        const ViewCamera view = camera();
+        const auto centre = project(view, dragOrigin_, size_);
+        const Vector3 along = cross(dragAxis_, mode_ == ViewMode::TwoD ? Vector3{0, 0, 1} : -forward());
+        const auto end = project(view, dragOrigin_ + along * (unitsPerPixel(dragOrigin_) * kGizmoPixels), size_);
+        if (!centre || !end) { return 0.0f; }
+        const Vector2 way = normalize(*end - *centre);
+        const Vector2 moved = at - pressedAt_;
+        return (moved.x * way.x + moved.y * way.y) / kGizmoPixels;
+    }
+
+    void SceneViewport::beginGizmo(Handle handle, StudioVector2 at)
+    {
+        const std::optional<Vector3> origin = gizmoOrigin();
+        if (!origin) { return; }
+        starts_.clear();
+        for (const Uuid& id : session_.selectedRoots())
+        {
+            const Entity* entity = world_->find(id);
+            if (entity == nullptr) { continue; }
+            const Studio::WorldTransform world = entity->transform().world();
+            Start start{id, toRender(*world_, world.position), toRender(*world_, world.rotation), entity->transform().scale, {}, false};
+            if (entity->parent() != nullptr) { start.parent = entity->parent()->transform().world(); start.hasParent = true; }
+            starts_.push_back(start);
+        }
+        action_ = Action::Gizmo;
+        handle_ = handle;
+        dragOrigin_ = *origin;
+        dragAxis_ = axisOf(handle);
+        dragStart_ = 0.0f;
+        dragFrom_ = onViewPlane(at, dragOrigin_);
+        dragStart_ = tool_ == Tool::Rotate ? angleAt(at) : handle == Handle::Free ? 0.0f : alongAxis(at);
+        ++dragCount_;
+    }
+
+    void SceneViewport::dragGizmo(StudioVector2 at, bool snap)
+    {
+        // Always from where the drag began, never from the last step: rounding does not add up, and
+        // going back to the start restores it.
+        std::vector<EntityTransformEdit> edits;
+        const auto local = [this](const Start& start, Vector3 position, const Quaternion& rotation) {
+            Studio::WorldTransform world{toRender(*world_, position), toRender(*world_, rotation), {1.0f, 1.0f, 1.0f}};
+            return start.hasParent ? localTransformUnder(world, start.parent) : world;
+        };
+        if (tool_ == Tool::Move)
+        {
+            Vector3 by;
+            if (handle_ == Handle::Free)
+            {
+                by = onViewPlane(at, dragOrigin_) - dragFrom_;
+                by = {snapped(by.x, moveStep, snap), snapped(by.y, moveStep, snap), snapped(by.z, moveStep, snap)};
+            }
+            else { by = dragAxis_ * snapped(alongAxis(at) - dragStart_, moveStep, snap); }
+            for (const Start& start : starts_) { edits.push_back({start.entity, local(start, start.position + by, start.rotation).position, {}, {}}); }
+        }
+        else if (tool_ == Tool::Rotate)
+        {
+            const float angle = snapped(angleAt(at) - dragStart_, degreesToRadians(turnStep), snap);
+            const Quaternion turn = axisAngle(dragAxis_, angle);
+            for (const Start& start : starts_)
+            {
+                const Vector3 position = dragOrigin_ + rotate(turn, start.position - dragOrigin_);
+                const Studio::WorldTransform there = local(start, position, normalizeRotation(combine(start.rotation, turn)));
+                EntityTransformEdit edit{start.entity, {}, normalizeRotation(there.rotation), {}};
+                if (starts_.size() > 1) { edit.position = there.position; }
+                edits.push_back(edit);
+            }
+        }
+        else if (tool_ == Tool::Scale)
+        {
+            const float moved = handle_ == Handle::Free ? (at.x - pressedAt_.x - (at.y - pressedAt_.y)) / kGizmoPixels
+                                                        : (std::fabs(dragStart_) > 1e-6f ? alongAxis(at) / dragStart_ - 1.0f : 0.0f);
+            const float factor = std::max(1.0f + snapped(moved, scaleStep, snap), 0.001f);
+            for (const Start& start : starts_)
+            {
+                StudioVector3 size = start.localScale;
+                if (handle_ == Handle::X || handle_ == Handle::Free) { size.x *= factor; }
+                if (handle_ == Handle::Y || handle_ == Handle::Free) { size.y *= factor; }
+                if (handle_ == Handle::Z || (handle_ == Handle::Free && mode_ != ViewMode::TwoD)) { size.z *= factor; }
+                edits.push_back({start.entity, {}, {}, size});
+            }
+        }
+        auto command = std::make_unique<TransformEntitiesCommand>(session_.studio().getScene(), std::move(edits), "gizmo-" + std::to_string(dragCount_));
+        if (!command->isValid()) { return; }
+        session_.execute(std::move(command), true);
+        edited_ = true;
+        refresh();
+    }
+
+    // --- what is drawn over the scene -------------------------------------------------------------
+
+    SceneViewport::Box SceneViewport::boundsOf(const Entity& entity) const
+    {
+        Box box;
+        const Matrix matrix = renderMatrix(entity);
+        const auto addMesh = [&](const MeshData& mesh, bool imported) {
+            for (const MeshPart& part : mesh.parts)
+            {
+                for (const MeshVertex& vertex : part.vertices)
+                {
+                    box.add(Studio::transformPosition(matrix, {vertex.position.x, imported ? -vertex.position.y : vertex.position.y, vertex.position.z}));
+                }
+            }
+        };
+        if (const MeshRenderer* mesh = entity.get<MeshRenderer>()) { addMesh(primitiveMesh(mesh->shape), false); }
+        if (const ModelRenderer* model = entity.get<ModelRenderer>()) { if (const MeshData* mesh = meshes_(model->model.id)) { addMesh(*mesh, true); } }
+        return box;
+    }
+
+    void SceneViewport::addOutline(const Entity& entity, std::vector<GuideLine>& lines) const
+    {
+        const Color color = entity.id() == session_.studio().getPrimarySelection() ? kSelected : kAlsoSelected;
+        const Matrix matrix = renderMatrix(entity);
+        const auto outline = [&](const MeshData& mesh, bool imported) {
+            Box box;
+            for (const MeshPart& part : mesh.parts)
+            {
+                for (const MeshVertex& vertex : part.vertices) { box.add({vertex.position.x, imported ? -vertex.position.y : vertex.position.y, vertex.position.z}); }
+            }
+            if (!box.empty) { addBox(lines, cornersOf(matrix, box.low, box.high), color); }
+        };
+        if (const MeshRenderer* mesh = entity.get<MeshRenderer>()) { outline(primitiveMesh(mesh->shape), false); }
+        if (const ModelRenderer* model = entity.get<ModelRenderer>()) { if (const MeshData* mesh = meshes_(model->model.id)) { outline(*mesh, true); } }
+    }
+
+    void SceneViewport::addIcon(const Entity& entity, bool selected, std::vector<GuideLine>& lines) const
+    {
+        const Vector3 at = toRender(*world_, entity.transform().worldPosition());
+        const float unit = unitsPerPixel(at);
+        const float size = kIconPixels * unit;
+        const Quaternion turn = toRender(*world_, entity.transform().world().rotation);
+        const Vector3 along = rotate(turn, {0.0f, 0.0f, world_->isYUp() ? -1.0f : 1.0f});
+        const Color color = selected ? kSelected : kIcon;
+        const Vector3 facing = mode_ == ViewMode::TwoD ? Vector3{0, 0, 1} : forward();
+        if (const Light* light = entity.get<Light>())
+        {
+            const Color shown = selected ? kSelected : Color{light->color.r, light->color.g, light->color.b, 255};
+            addCircle(lines, at, facing, size * 0.6f, shown, true);
+            if (light->kind == LightKind::Point)
+            {
+                if (selected) { for (const Vector3 axis : {Vector3{1, 0, 0}, Vector3{0, 1, 0}, Vector3{0, 0, 1}}) { addCircle(lines, at, axis, light->range, kAlsoSelected, false); } }
+                return;
+            }
+            lines.push_back({at, at + along * (size * 3.0f), shown, true});
+            if (light->kind == LightKind::Spot && selected)
+            {
+                const float radius = light->range * std::tan(degreesToRadians(std::clamp(light->outerAngle, 0.1f, 85.0f)));
+                const Vector3 end = at + along * light->range;
+                const auto [u, v] = across(along);
+                addCircle(lines, end, along, radius, kAlsoSelected, false);
+                for (const Vector3 side : {u, v, -u, -v}) { lines.push_back({at, end + side * radius, kAlsoSelected, false}); }
+            }
+            return;
+        }
+        if (const Camera* camera = entity.get<Camera>())
+        {
+            // What it will show, as far as it sees or as far as is useful to draw.
+            const float aspect = 16.0f / 9.0f;
+            const ViewCamera view = viewFrom(*camera, aspect);
+            const std::optional<Matrix> back = Studio::invert(Studio::multiply(view.view, view.projection));
+            addCircle(lines, at, facing, size * 0.6f, color, true);
+            if (!back) { return; }
+            const float reach = selected ? distance_ * 0.5f : size * 2.5f;
+            std::array<Vector3, 4> far;
+            for (std::size_t i = 0; i < 4; ++i)
+            {
+                const float x = i == 0 || i == 3 ? -1.0f : 1.0f;
+                const float y = i < 2 ? -1.0f : 1.0f;
+                float w = 1.0f;
+                const Vector3 nearPoint = Studio::transformWithPerspective(*back, {x, y, 0.0f}, w);
+                const Vector3 farPoint = Studio::transformWithPerspective(*back, {x, y, 1.0f}, w);
+                if (view.orthographic) { far[i] = Vector3{nearPoint.x, nearPoint.y, at.z}; continue; }
+                far[i] = at + normalize(farPoint - nearPoint) * reach;
+                lines.push_back({at, far[i], color, false});
+            }
+            if (view.orthographic && !selected) { return; }
+            for (std::size_t i = 0; i < 4; ++i) { lines.push_back({far[i], far[(i + 1) % 4], color, false}); }
+            return;
+        }
+        if (selected)
+        {
+            for (const Vector3 axis : {Vector3{1, 0, 0}, Vector3{0, 1, 0}, Vector3{0, 0, 1}}) { lines.push_back({at - axis * size, at + axis * size, color, true}); }
+        }
+    }
+
+    void SceneViewport::addGrid(std::vector<GuideLine>& lines) const
+    {
+        const bool flat = mode_ == ViewMode::TwoD;
+        const float across = flat ? height_ * std::max(size_.x / std::max(size_.y, 1.0f), 1.0f) : distance_ * 6.0f;
+        const float step = niceStep((flat ? height_ : distance_ * 1.5f) / 24.0f);
+        const Vector3 middle = flat ? centre_ : pivot_;
+        const int half = static_cast<int>(std::ceil(across * 0.5f / step)) + 1;
+        const float x0 = std::round(middle.x / step) * step;
+        const float y0 = std::round((flat ? middle.y : middle.z) / step) * step;
+        const float extent = static_cast<float>(half) * step;
+        const auto point = [flat](float a, float b) { return flat ? Vector3{a, b, 0.0f} : Vector3{a, 0.0f, b}; };
+        for (int i = -half; i <= half; ++i)
+        {
+            const float x = x0 + static_cast<float>(i) * step;
+            const float y = y0 + static_cast<float>(i) * step;
+            const auto colorOf = [step](float at, Color axis) {
+                const long line = std::lround(at / step);
+                return line == 0 ? axis : line % 10 == 0 ? kGridStrong : kGrid;
+            };
+            lines.push_back({point(x, y0 - extent), point(x, y0 + extent), colorOf(x, flat ? kAxisY : kAxisZ), false});
+            lines.push_back({point(x0 - extent, y), point(x0 + extent, y), colorOf(y, kAxisX), false});
+        }
+    }
+
+    std::vector<GuideLine> SceneViewport::guides() const
+    {
+        std::vector<GuideLine> lines;
+        if (mode_ == ViewMode::Game) { return lines; }
+        addGrid(lines);
+        for (const SpriteQuad& quad : spriteQuads(*world_, textures_))
+        {
+            if (quad.entity == nullptr || !session_.studio().isSelected(quad.entity->id())) { continue; }
+            for (std::size_t i = 0; i < 4; ++i) { lines.push_back({quad.corners[i], quad.corners[(i + 1) % 4], kSelected, true}); }
+        }
+        for (const Entity* entity : world_->entities())
+        {
+            const bool selected = session_.studio().isSelected(entity->id());
+            if (selected) { addOutline(*entity, lines); }
+            addIcon(*entity, selected, lines);
+        }
+        if (gizmoOrigin())
+        {
+            for (const Handle handle : handles())
+            {
+                const std::vector<GuideLine> part = handleLines(handle);
+                lines.insert(lines.end(), part.begin(), part.end());
+            }
+        }
+        return lines;
+    }
+
+    void SceneViewport::focus()
+    {
+        refresh();
+        Box box;
+        const auto include = [&](const Entity& entity, const auto& self) -> void {
+            const Box own = boundsOf(entity);
+            if (!own.empty) { box.add(own.low); box.add(own.high); }
+            else { box.add(toRender(*world_, entity.transform().worldPosition())); }
+            for (const Entity* child : entity.children()) { self(*child, self); }
+        };
+        const std::vector<Uuid>& chosen = session_.studio().getSelection();
+        for (const Entity* entity : world_->entities())
+        {
+            if (chosen.empty() ? entity->parent() == nullptr : session_.studio().isSelected(entity->id())) { include(*entity, include); }
+        }
+        for (const SpriteQuad& quad : spriteQuads(*world_, textures_))
+        {
+            if (quad.entity == nullptr || (!chosen.empty() && !session_.studio().isSelected(quad.entity->id()))) { continue; }
+            for (const Vector3& corner : quad.corners) { box.add(corner); }
+        }
+        if (box.empty) { return; }
+        const float radius = std::max(length(box.high - box.low) * 0.5f, 0.0f);
+        const bool flat = mode_ == ViewMode::TwoD;
+        pivot_ = centre_ = (box.low + box.high) * 0.5f;
+        if (radius <= 1e-4f) { return; }  // A single point: only turn to it.
+        if (flat) { height_ = std::max(radius * 2.6f, 0.01f); }
+        else { distance_ = std::max(radius / std::sin(degreesToRadians(kFieldOfView) * 0.5f) * 1.1f, 0.1f); }
+    }
+
+    StudioVector3 SceneViewport::placeForNew() const
+    {
+        const bool flat = mode_ == ViewMode::TwoD;
+        const Vector3 at = flat ? Vector3{centre_.x, centre_.y, 0.0f} : Vector3{pivot_.x, std::max(pivot_.y, 0.0f), pivot_.z};
+        const auto round = [](float value) { return std::round(value * 2.0f) / 2.0f + 0.0f; };
+        const Vector3 placed = toRender(*world_, Vector3{round(at.x), round(at.y), round(at.z)});
+        return {placed.x + 0.0f, placed.y + 0.0f, placed.z + 0.0f};
+    }
+}

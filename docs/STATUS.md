@@ -11,7 +11,7 @@ menu entry.
 | | State |
 |---|---|
 | 0 Restore the baseline | Core and CNA-enabled builds work on Linux, and their tests run. The 1.0 desktop starts on CNA 0.3.0 without shadows and sky |
-| 1 New CNAUI shell | **Not started.** Waits for the owner's decision whether CNAUI may be compiled as a dependency here |
+| 1 New CNAUI shell | **Partly.** `cna-studio-editor` opens a project, shows its scene in 3D and 2D, selects from the picture or the tree, edits in the Inspector, undoes and saves; checked by hand under Xvfb and, without the window, by `EditorSessionTests.cpp`. Missing: a test that drives the window, dialogs tried out, resizing, and the shadows that the game shows and the view does not |
 | 2 Gameplay, the moving cube | Works through Studio's services, the command line and the shipped game. The step that is missing is the user interface for it |
 | 3 Editor workflows | Not started in the new shell. 1.0's workflows still work in the old one |
 | 4 C++ editing | The model works without a user interface: text, undo, search, colours, clangd |
@@ -85,5 +85,5 @@ This is the model and the colouring, without drawing.
 
 ## Next
 
-1. The owner's answer about CNAUI, then the shell of milestone 1: scene tree, viewport, Inspector.
+1. The new editor: find why its view shows no shadows, then a test that drives the window (select, edit, undo, save, reopen, resize), then the dialogs, New C++ Behaviour and Play in it. CNAUI is compiled as a dependency inside this project's build directory, as the owner allowed; its own checkout is never built in.
 2. Check by picture: normal, emissive and roughness maps, fog, tilemaps.

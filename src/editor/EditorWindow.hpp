@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: MS-PL
+#pragma once
+
+#include <functional>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <unordered_map>
+
+#include <CNAUI/scene/Scene.hpp>
+#include <CNAUI/scene/control/Alert.hpp>
+#include <CNAUI/scene/control/Button.hpp>
+#include <CNAUI/scene/control/Label.hpp>
+#include <CNAUI/scene/control/ListView.hpp>
+#include <CNAUI/scene/control/Menu.hpp>
+#include <CNAUI/scene/control/TabPane.hpp>
+#include <CNAUI/scene/control/ToggleButton.hpp>
+#include <CNAUI/scene/control/TreeView.hpp>
+#include <CNAUI/scene/layout/BorderPane.hpp>
+#include <CNAUI/scene/layout/Pane.hpp>
+#include <CNAUI/stage/FileChooser.hpp>
+#include <CNAUI/stage/Stage.hpp>
+
+#include "Inspector.hpp"
+#include "CNA/Studio/Editor/SceneViewport.hpp"
+
+namespace CNA::Studio::Editor
+{
+    /** @brief A row of the scene tree. */
+    struct EntityRow
+    {
+        Uuid id;
+        std::string name;
+        bool enabled = true;
+        [[nodiscard]] std::string toString() const { return name; }
+        friend bool operator==(const EntityRow&, const EntityRow&) = default;
+    };
+
+    /**
+     * @brief The editor's window, made of CNAUI's nodes.
+     *
+     * It only shows the session and calls it; whatever it does can be done, and is tested, without
+     * it. The scene's picture is not a node: a region without a background is left open in the
+     * middle, viewArea() says where, and the game that hosts the window draws there. Input for the
+     * picture does come through that region, so that it obeys the same focus and capture as the rest.
+     */
+    class EditorWindow
+    {
+    public:
+        EditorWindow(EditorSession& session, SceneViewport& view, cnaui::stage::Stage& stage);
+        ~EditorWindow();
+
+        [[nodiscard]] const std::shared_ptr<cnaui::scene::Scene>& scene() const { return scene_; }
+        /** @brief Shows what changed since the last frame. */
+        void update(float seconds);
+        /** @brief Where the scene's picture belongs, in the interface's units; empty when it is not shown. */
+        [[nodiscard]] cnaui::geometry::Bounds viewArea() const;
+        /** @brief Puts a line under the picture, such as what was drawn. */
+        void setViewStatus(const std::string& text);
+
+        /** @brief Asks about unsaved changes, then calls @p go unless the user cancels. */
+        void whenSaved(std::function<void()> go);
+        std::function<void()> onQuit;
+
+    private:
+        using TreeItemPtr = std::shared_ptr<cnaui::scene::control::TreeItem<EntityRow>>;
+
+        [[nodiscard]] std::shared_ptr<cnaui::scene::Node> buildMenus();
+        [[nodiscard]] std::shared_ptr<cnaui::scene::Node> buildToolbar();
+        [[nodiscard]] std::shared_ptr<cnaui::scene::Node> buildTree();
+        [[nodiscard]] std::shared_ptr<cnaui::scene::Node> buildView();
+        [[nodiscard]] std::shared_ptr<cnaui::scene::Node> buildPanels();
+        [[nodiscard]] std::shared_ptr<cnaui::scene::Node> buildStart();
+        [[nodiscard]] std::vector<std::shared_ptr<cnaui::scene::control::MenuItem>> createItems();
+
+        void refreshTree();
+        void refreshSelection();
+        void refreshToolbar();
+        void refreshAssets();
+        void refreshConsole();
+        void refreshProblems();
+
+        void openProject();
+        void newProject();
+        void openScene();
+        void saveAs(std::function<void()> then = {});
+        void save(std::function<void()> then = {});
+        void newBehaviour();
+        void playOrResume();
+        void tell(const std::string& title, const std::string& text);
+
+        EditorSession& session_;
+        SceneViewport& view_;
+        cnaui::stage::Stage& stage_;
+        Inspector inspector_;
+
+        std::shared_ptr<cnaui::scene::Scene> scene_;
+        std::shared_ptr<cnaui::scene::layout::BorderPane> root_, centre_;
+        std::shared_ptr<cnaui::scene::Node> workspace_, start_;
+        std::shared_ptr<cnaui::scene::layout::Pane> area_;
+        std::shared_ptr<cnaui::scene::control::TreeView<EntityRow>> tree_;
+        std::unordered_map<Uuid, TreeItemPtr> items_;
+        std::shared_ptr<cnaui::scene::control::TabPane> panels_;
+        std::shared_ptr<cnaui::scene::control::ListView<std::string>> assets_, console_, problems_, buildLog_;
+        std::shared_ptr<cnaui::scene::control::Tab> problemsTab_;
+        std::shared_ptr<cnaui::scene::control::Label> status_, viewStatus_;
+        std::shared_ptr<cnaui::scene::control::Button> undo_, redo_, play_, pause_, step_, stop_;
+        std::shared_ptr<cnaui::scene::control::MenuItem> undoItem_, redoItem_, convertItem_;
+        std::vector<std::pair<Tool, std::shared_ptr<cnaui::scene::control::ToggleButton>>> tools_;
+        std::vector<std::pair<ViewMode, std::shared_ptr<cnaui::scene::control::ToggleButton>>> modes_;
+        std::shared_ptr<cnaui::scene::control::ToggleButton> snap_;
+
+        // A dialog lives in the window that shows it and ends in a later frame, so it is kept here.
+        std::shared_ptr<cnaui::scene::control::DialogBase> dialog_;
+        /** @brief Does it in the next frame, as what follows a dialog must, for it may show another one. */
+        void later(std::function<void()> action) { later_.push_back(std::move(action)); }
+        std::vector<std::function<void()>> later_;
+        cnaui::stage::FileChooser chooser_;
+        std::vector<cnaui::util::ScopedSubscription> subscriptions_;
+
+        std::uint64_t seen_ = 0, seenScene_ = 0, seenLog_ = 0;
+        std::string seenTitle_;
+        std::string seenAssets_;
+        std::optional<GameWorkflow::State> seenGame_;
+        bool syncing_ = false;
+        std::set<char> flying_;
+    };
+}

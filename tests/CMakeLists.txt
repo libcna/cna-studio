@@ -9,6 +9,7 @@ add_executable(cna-studio-tests
     CoreTests.cpp
     GameplayProjectTests.cpp
     CodeEditingTests.cpp
+    EditorSessionTests.cpp
     NumberTextTests.cpp
     SceneTests.cpp
     CommandTests.cpp
@@ -150,6 +151,7 @@ target_compile_definitions(cna-studio-tests PRIVATE
 target_include_directories(cna-studio-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(cna-studio-tests PRIVATE
     cna-studio-code
+    cna-studio-editor-core
     cna-studio-ui-core
     cna-studio-shell-panels
     cna-studio-context

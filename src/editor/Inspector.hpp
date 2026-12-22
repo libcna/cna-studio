@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: MS-PL
+#pragma once
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include <CNAUI/scene/control/ScrollPane.hpp>
+#include <CNAUI/scene/layout/VBox.hpp>
+
+#include "CNA/Studio/Editor/EditorSession.hpp"
+
+namespace CNA::Studio::Editor
+{
+    /**
+     * @brief The selected entity's components, drawn from their descriptors.
+     *
+     * Knows no component by name: a behaviour written a minute ago is edited like a built-in one.
+     * Nodes are made only when the entity or its set of components changes. Otherwise the values are
+     * shown anew in the nodes there are, so that a field keeps the keyboard while something moves.
+     *
+     * Every node has an identifier, `component/property` or `component/property/x`, by which tests
+     * and style sheets find it.
+     */
+    class Inspector
+    {
+    public:
+        explicit Inspector(EditorSession& session);
+
+        [[nodiscard]] const std::shared_ptr<cnaui::scene::control::ScrollPane>& node() const { return scroll_; }
+        /** @brief Shows what changed. Once per frame, outside event handlers. */
+        void refresh();
+        /** @brief Asks for a name and creates a behaviour; the window has the dialog. */
+        std::function<void()> onNewBehaviour;
+
+    private:
+        /** @param interaction More changes of the same gesture follow. */
+        using Commit = std::function<void(PropertyValue value, bool interaction)>;
+        struct ValueEditor
+        {
+            std::shared_ptr<cnaui::scene::Node> node;
+            std::function<void(const PropertyValue&)> show;
+        };
+
+        [[nodiscard]] std::string signature() const;
+        void rebuild();
+        void buildEntity(const StudioEntity& entity);
+        void buildComponent(const StudioEntity& entity, const StudioComponent& component);
+        void buildAddButton(const StudioEntity& entity);
+        [[nodiscard]] ValueEditor makeEditor(const PropertyDescriptor& property, const std::string& id, Commit commit);
+        [[nodiscard]] ValueEditor makeNumbers(const std::vector<std::string>& names, const PropertyDescriptor& property, const std::string& id, bool whole,
+                                              std::function<std::vector<double>(const PropertyValue&)> split,
+                                              std::function<PropertyValue(const PropertyValue&, std::size_t, double)> join, Commit commit);
+        [[nodiscard]] ValueEditor makeChoice(const std::string& id, std::vector<std::pair<std::string, PropertyValue>> options, Commit commit);
+        [[nodiscard]] ValueEditor makeList(const PropertyDescriptor& property, const std::string& id, Commit commit);
+
+        EditorSession& session_;
+        std::shared_ptr<cnaui::scene::layout::VBox> content_;
+        std::shared_ptr<cnaui::scene::control::ScrollPane> scroll_;
+        std::vector<std::function<void()>> rows_;  ///< Each shows its value as it is now.
+        std::string built_;
+        std::uint64_t seen_ = 0;
+        std::shared_ptr<bool> showing_ = std::make_shared<bool>(false);  ///< Nodes are being told values; they must not commit them.
+    };
+}
