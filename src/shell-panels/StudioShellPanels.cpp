@@ -2065,7 +2065,7 @@ namespace CNA::Studio
         {
             StudioAction play = *found;
             play.isEnabled = [this] {
-                return context_.hasProject() && !play_.builds().empty() && !play_.isRunning();
+                return context_.hasProject() && play_.chooseBuild() != nullptr && !play_.isRunning();
             };
             play.run = [this] { play_.start(); };
             shell.actions().add(std::move(play));
@@ -2152,7 +2152,7 @@ namespace CNA::Studio
         {
             StudioAction restart = *found;
             restart.isEnabled = [this] {
-                return context_.hasProject() && !play_.builds().empty();
+                return context_.hasProject() && play_.chooseBuild() != nullptr;
             };
             restart.run = [this] { play_.restart(); };
             shell.actions().add(std::move(restart));

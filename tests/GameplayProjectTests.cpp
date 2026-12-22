@@ -8,6 +8,7 @@
 #include <fstream>
 #include <sstream>
 
+#include "CNA/Studio/ShellPanels/StudioPlayService.hpp"
 #include "CNA/Studio/GameWorkflow.hpp"
 #include "CNA/Studio/Project/Cpp/CppGameplayProject.hpp"
 #include "CNA/Studio/Project/Cpp/CppToolchain.hpp"
@@ -165,6 +166,22 @@ CNA_STUDIO_TEST(ABuildGivesTheScenesValuesTheirTypesAndLosingItLosesNothing)
     CNA_STUDIO_EXPECT(mover != nullptr && mover->getProperties().size() == 4);
     CNA_STUDIO_EXPECT(mover->getProperty("target").get<PropertyValue::EntityReference>().id == cube);
     CNA_STUDIO_EXPECT(!untyped.empty());
+}
+
+CNA_STUDIO_TEST(PlayRunsTheGamesOwnExecutableAndNoOtherPlayer)
+{
+    GameProject project;
+    StudioLog log;
+    StudioPlayService play{project.studio, log, {}};
+    play.setBuilds({{"OPENGLES3", "/a/player/without/the/behaviours"}});
+    CNA_STUDIO_EXPECT(play.chooseBuild() == nullptr);
+    play.start();
+    CNA_STUDIO_EXPECT(!play.isRunning() && log.entries().back().message.find("not been built") != std::string::npos);
+
+    project.pretendBuilt(kMover);
+    const PlayerBuild* game = play.chooseBuild();
+    CNA_STUDIO_EXPECT(game != nullptr && game->executablePath.ends_with("/game"));
+    CNA_STUDIO_EXPECT(game != nullptr && game->backend == project.studio.getProject().getDefaultGraphicsBackend());
 }
 
 CNA_STUDIO_TEST(AGameCannotTakeTheNameOfAComponentOfStudios)

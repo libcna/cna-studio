@@ -32,6 +32,7 @@ menu entry.
 | Audio | Written, compiles, **not exercised** | |
 | Sky and environment light | **Missing.** CNA retired what 1.0 used | [DEPENDENCIES](DEPENDENCIES.md) |
 | Create a project, a behaviour, build, find the error, play, crash, stop | Tested | `CnaStudioGameWorkflow` |
+| Build and Play in the 1.0 shell for a game with behaviours | The choice of the executable is tested; pressing the button in a window is not | `GameplayProjectTests` |
 | Fields in the Inspector from the build's metadata, undo, save, reopen, live edit | Tested, except that the live edit's effect is checked only inside the runtime | `CnaStudioGameWorkflow`, `PlaySessionTests` |
 | Text of a source file: byte-exact files, undo, UTF-8 and UTF-16 positions, tabs, search | Tested | `CodeEditingTests` |
 | clangd: completion, diagnostics, go to definition, hover | Tested against clangd 19 | `CodeEditingTests` |
@@ -68,6 +69,9 @@ Last results, 2026-12-22, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, CNA ena
 
 Tests that open windows do so on an Xvfb which CTest starts and stops. `CNA_STUDIO_TEST_DISPLAY` names
 another display; a build directory configured before 2026-12-22 may still name `:0`, your desktop.
+
+The `slow` label: 8 of 8 (every template built and run, the export, and `CnaStudioCoreWorkflow`, which
+compiles all of CNA and took 18 minutes with a cold cache).
 
 Editing text, RelWithDebInfo, 50 visible lines coloured after each key near the top of the file:
 
