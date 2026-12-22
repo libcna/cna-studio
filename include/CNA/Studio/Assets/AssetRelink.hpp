@@ -26,6 +26,7 @@
  * the commands refuse the case they are not for.
  */
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -108,7 +109,11 @@ namespace CNA::Studio
     class RelinkAssetFileCommand final : public StudioCommand
     {
     public:
-        RelinkAssetFileCommand(AssetDatabase& assets, Uuid assetId, std::string newRelativePath);
+        /**
+         * @param instead An asset that has the file now and gives it up: what a scan made of a file that
+         *        another program had moved. The caller has seen that nothing refers to it.
+         */
+        RelinkAssetFileCommand(AssetDatabase& assets, Uuid assetId, std::string newRelativePath, Uuid instead = {});
 
         void execute() override;
         void undo() override;
@@ -126,6 +131,7 @@ namespace CNA::Studio
         std::string oldPath_;
         std::string newPath_;
         std::string error_;
+        std::optional<AssetRecord> instead_;
         bool valid_ = false;
     };
 }

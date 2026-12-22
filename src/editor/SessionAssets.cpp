@@ -302,17 +302,17 @@ namespace CNA::Studio::Editor
     {
         // A file moved by another program is a new asset by the time anybody looks. As long as nothing
         // uses that one, the file goes back to the asset it was: that mends every scene, not only the open one.
+        Uuid other;
         if (const AssetRecord* now = studio_.getAssets().findByPath(candidate.path); now != nullptr && now->id != missing)
         {
-            const Uuid other = now->id;
+            other = now->id;
             const AssetRecord* lost = studio_.getAssets().find(missing);
             if (lost == nullptr || lost->sourcePresent || lost->type != now->type || !usesOf(other).empty()) { return replaceReferences(missing, other); }
             if (shortcuts_.isFavourite(other)) { toggleFavourite(other); }
             if (studio_.getSelectedAsset() == other) { selectAsset(missing); }
-            studio_.getAssets().removeRecord(other);
         }
         // No step of undo, as an import is none: the next look at the folder would find the file again.
-        RelinkAssetFileCommand command{studio_.getAssets(), missing, candidate.path};
+        RelinkAssetFileCommand command{studio_.getAssets(), missing, candidate.path, other};
         command.execute();
         if (!command.isValid()) { studio_.log(LogSeverity::Error, command.getError()); return false; }
         studio_.log(LogSeverity::Info, "Found '" + candidate.path + "' again.");

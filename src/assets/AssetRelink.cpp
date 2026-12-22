@@ -163,7 +163,7 @@ namespace CNA::Studio
     }
 
     RelinkAssetFileCommand::RelinkAssetFileCommand(AssetDatabase& assets, Uuid assetId,
-                                                   std::string newRelativePath)
+                                                   std::string newRelativePath, Uuid instead)
         : assets_(&assets), assetId_(assetId), newPath_(std::move(newRelativePath))
     {
         const AssetRecord* record = assets_->find(assetId_);
@@ -189,7 +189,9 @@ namespace CNA::Studio
             return;
         }
 
-        if (assets_->findByPath(newPath_) != nullptr)
+        const AssetRecord* occupant = assets_->findByPath(newPath_);
+        if (occupant != nullptr && instead.isValid() && occupant->id == instead) { instead_ = *occupant; }
+        else if (occupant != nullptr)
         {
             // Already tracked, so the repair is to relink the *references* to that asset rather
             // than to give one file two records.
@@ -210,6 +212,7 @@ namespace CNA::Studio
     void RelinkAssetFileCommand::execute()
     {
         if (!valid_) { return; }
+        if (instead_) { assets_->removeRecord(instead_->id); }
         if (!assets_->repointAsset(assetId_, newPath_, &error_)) { valid_ = false; }
     }
 
@@ -220,6 +223,11 @@ namespace CNA::Studio
         // Back to a path with nothing on it, which is exactly right: undoing a relink restores the
         // state the user had, and that state was an asset whose file was missing.
         assets_->repointAsset(assetId_, oldPath_, &error_);
+        if (instead_)
+        {
+            assets_->add(*instead_);
+            assets_->writeSidecar(instead_->id);
+        }
     }
 
     std::string RelinkAssetFileCommand::getDescription() const

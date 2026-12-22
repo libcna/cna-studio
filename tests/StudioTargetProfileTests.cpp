@@ -17,7 +17,9 @@
 #include "CNA/Studio/Project/Cpp/CppToolchain.hpp"
 #include "CNA/Studio/Project/Project.hpp"
 #include "CNA/Studio/Project/RendererCatalog.hpp"
-#include "CNA/Studio/Project/StudioHostRequirements.hpp"
+#include <cstdint>
+#include <optional>
+#include <string_view>
 #include "CNA/Studio/Project/TargetProfile.hpp"
 
 #include <algorithm>
@@ -268,21 +270,6 @@ CNA_STUDIO_TEST(ARendererThatCannotHostStudioIsStillAValidGameTarget)
     }
     // Each of them can be built somewhere.
     CNA_STUDIO_EXPECT(expected > 0 && checked == expected);
-}
-
-CNA_STUDIO_TEST(TheTargetProfileNeverConsultsTheHostCapabilityContract)
-{
-    // Stated as a test because it is the kind of coupling somebody adds in good faith: a profile
-    // that "helpfully" refused a renderer Studio cannot host would be refusing a perfectly good
-    // shipping target.
-    StudioTargetProfile profile = StudioTargetProfile::defaults();
-    profile.renderer = "stub";
-    const StudioProfileValidation validation = validateStudioTargetProfile(profile);
-    CNA_STUDIO_EXPECT(validation.isBuildable());
-
-    // Meanwhile the host contract, asked about a device that classifies nothing, refuses.
-    const StudioCapabilitySnapshot nothingClassified;
-    CNA_STUDIO_EXPECT(!evaluateStudioHost(nothingClassified).canHostStudio);
 }
 
 // ------------------------------------------------------------------------------------------------

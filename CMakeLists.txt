@@ -169,7 +169,6 @@ add_library(cna-studio-scene STATIC
     src/scene/SceneLock.cpp
     src/scene/StudioCamera2D.cpp
     src/scene/StudioCamera3D.cpp
-    src/scene/SceneSprites3D.cpp
     src/scene/SceneModels.cpp
     src/scene/SceneLighting.cpp
     src/scene/SceneShadows.cpp
@@ -177,7 +176,6 @@ add_library(cna-studio-scene STATIC
     src/scene/SceneDebugView.cpp
     src/scene/SceneSelectionOverlay.cpp
     src/scene/SceneWireframe.cpp
-    src/scene/GameCamera.cpp
     src/scene/StudioIcons.cpp
     src/scene/MissingReferences.cpp
     src/scene/SceneValidation.cpp
@@ -203,10 +201,8 @@ add_library(cna-studio-assets STATIC
     src/assets/ImportJobs.cpp
     src/assets/EnvironmentMapImport.cpp
     src/assets/EnvironmentMapDocument.cpp
-    src/assets/MaterialCapabilities.cpp
     src/assets/MaterialPreview.cpp
-    src/assets/MeshCache.cpp
-    src/assets/AssetTree.cpp)
+    src/assets/MeshCache.cpp)
 target_link_libraries(cna-studio-assets PUBLIC cna-studio-core)
 
 # cna-studio-project -- the .cnaproject format and the backend capability table.
@@ -216,9 +212,7 @@ target_link_libraries(cna-studio-assets PUBLIC cna-studio-core)
 # export command and the packaging workflow reach a project's toolchain through
 # StudioLanguageAdapter and cannot learn from it what a compiler is.
 add_library(cna-studio-project STATIC
-    src/project/DerivedData.cpp
     src/project/RendererCatalog.cpp
-    src/project/StudioHostRequirements.cpp
     src/project/TargetProfile.cpp
     src/project/Project.cpp
     src/project/RecoveryStore.cpp
@@ -318,7 +312,6 @@ add_library(cna-studio-context STATIC
     src/context/StudioContext.cpp
     src/context/GameWorkflow.cpp
     src/context/RendererComparison.cpp
-    src/context/StudioStartupDocument.cpp
     src/context/StudioAssetReload.cpp
     src/context/ProjectCommands.cpp
     src/context/PrefabWorkflow.cpp

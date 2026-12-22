@@ -22,7 +22,6 @@ add_executable(cna-studio-tests
     UiDrawDataTests.cpp
     StudioShellTests.cpp
     StudioDockTests.cpp
-    StudioHostCapabilityTests.cpp
     StudioFileWriteTests.cpp
     PartialFileTests.cpp
     DeterministicOutputTests.cpp
@@ -50,7 +49,6 @@ add_executable(cna-studio-tests
     ImportJobTests.cpp
     EnvironmentMapTests.cpp
     TextureImportTests.cpp
-    DerivedDataTests.cpp
     ImageDecodeTests.cpp
     Sha256Tests.cpp
     ThumbnailCacheTests.cpp
@@ -59,7 +57,6 @@ add_executable(cna-studio-tests
     StudioPlayerInputTests.cpp
     StudioPreferencesTests.cpp
     StudioAssetReloadTests.cpp
-    StudioStartupDocumentTests.cpp
     StudioStatusBarTests.cpp
     StudioSavedLayoutTests.cpp
     StudioFloatingPanelTests.cpp

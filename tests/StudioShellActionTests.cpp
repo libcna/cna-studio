@@ -31,13 +31,13 @@
 #include "CNA/Studio/Project/ProjectCreation.hpp"
 #include "CNA/Studio/Project/ProjectTemplate.hpp"
 #include "CNA/Studio/Project/RecentProjects.hpp"
-#include "CNA/Studio/Project/StudioHostRequirements.hpp"
+#include "CNA/Studio/Core/ComponentDescriptor.hpp"
+#include <array>
 #include "CNA/Studio/Project/TargetProfile.hpp"
 #include "CNA/Studio/RuntimeBridge/PlayerProcess.hpp"
 #include "CNA/Studio/Scene/SceneDebugView.hpp"
 #include "CNA/Studio/Scene/SceneModels.hpp"
 #include "CNA/Studio/Scene/SceneSky.hpp"
-#include "CNA/Studio/Scene/SceneSprites3D.hpp"
 #include "CNA/Studio/Scene/SceneValidation.hpp"
 #include "CNA/Studio/Scene/SceneWireframe.hpp"
 #include "CNA/Studio/Scene/SpriteAnimation.hpp"
@@ -80,7 +80,6 @@
 #include <vector>
 
 using namespace CNA::Studio;
-
 
 // ------------------------------------------------------------------------------------------------
 // Creating an entity (STUDIO-13013)

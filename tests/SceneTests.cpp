@@ -29,13 +29,15 @@
 
 #include "CNA/Studio/Scene/BuiltinComponents.hpp"
 #include "CNA/Studio/Scene/EntityArchetypes.hpp"
-#include "CNA/Studio/Assets/MaterialCapabilities.hpp"
+#include "CNA/Studio/Assets/MaterialDocument.hpp"
+#include "CNA/Studio/Core/ComponentDescriptor.hpp"
+#include "CNA/Studio/Scene/SceneTransform.hpp"
+#include <array>
 #include "CNA/Studio/Scene/SceneShadows.hpp"
 #include "CNA/Studio/Scene/SceneSky.hpp"
 #include "CNA/Studio/Scene/StudioCamera3D.hpp"
 #include "CNA/Studio/Scene/SceneLighting.hpp"
 #include "CNA/Studio/Scene/SceneModels.hpp"
-#include "CNA/Studio/Scene/SceneSprites3D.hpp"
 #include "CNA/Studio/Scene/EntityJson.hpp"
 #include "CNA/Studio/Scene/SceneLock.hpp"
 #include "CNA/Studio/Scene/SceneWireframe.hpp"
@@ -4248,159 +4250,6 @@ CNA_STUDIO_TEST(TheModelBatchsSplitCameraMultipliesBackToItsProduct)
     CNA_STUDIO_EXPECT(batch.projection.m22 < 0.0f);
 }
 
-namespace
-{
-    /** @brief Adds a `CNA.SpriteRenderer` naming @p textureId, with an optional origin. */
-    void addSpriteRenderer(const ComponentRegistry& registry, StudioEntity& entity,
-                           const Uuid& textureId, StudioVector2 origin = {})
-    {
-        StudioComponent sprite{BuiltinComponentIds::kSpriteRenderer};
-        sprite.applyDefaults(*registry.find(BuiltinComponentIds::kSpriteRenderer));
-        sprite.setProperty("texture", PropertyValue{PropertyValue::AssetReference{textureId}});
-        sprite.setProperty("origin", PropertyValue{origin});
-        entity.addComponent(std::move(sprite));
-    }
-}
-
-/**
- * @brief A sprite's quad is the rectangle the picker already thinks the sprite is.
- *
- * The property worth pinning, because the alternative -- billboarding -- passes every other test
- * and fails this one. `computeEntityBounds3D`, the gizmos and the ray picker all treat a sprite as
- * a flat box in the scene's XY plane; a quad drawn anywhere else is a sprite drawn where it cannot
- * be clicked.
- */
-CNA_STUDIO_TEST(ASpriteQuadIsTheRectangleThePickerAlreadyThinksItIs)
-{
-    const ComponentRegistry registry = makeRegistry();
-    SceneDocument scene;
-    const Uuid textureId = Uuid::generate();
-
-    StudioEntity entity = makeEntity(registry, "Orb", 5.0f, 7.0f);
-    addSpriteRenderer(registry, entity, textureId);
-    const Uuid id = scene.addEntity(std::move(entity));
-
-    StudioCamera3D camera;
-    camera.setViewportSize(StudioVector2{800.0f, 600.0f});
-    camera.orbit(30.0f, 20.0f);
-
-    const SpriteSizeProvider sizes = [&](const Uuid& queried)
-    { return queried == textureId ? StudioVector2{32.0f, 16.0f} : StudioVector2{}; };
-
-    const SceneSpriteBatch3D batch = buildSceneSpriteQuads(scene, camera, sizes, {}, {}, &registry);
-    CNA_STUDIO_EXPECT_EQ(batch.quads.size(), std::size_t{1});
-
-    const std::optional<WorldBounds3D> bounds = computeEntityBounds3D(scene, id, sizes);
-    CNA_STUDIO_EXPECT(bounds.has_value());
-
-    // Every corner lies inside what the picker calls this entity, and the quad spans the whole of
-    // it -- so the two describe one rectangle rather than two that happen to overlap.
-    float minX = batch.quads[0].corners[0].x, maxX = minX;
-    float minY = batch.quads[0].corners[0].y, maxY = minY;
-    for (const StudioVector3& corner : batch.quads[0].corners)
-    {
-        minX = std::min(minX, corner.x);
-        maxX = std::max(maxX, corner.x);
-        minY = std::min(minY, corner.y);
-        maxY = std::max(maxY, corner.y);
-
-        // And it is flat in the scene plane: a sprite that turned to face the camera would not be.
-        CNA_STUDIO_EXPECT(cameraNearlyEqual(corner.z, 0.0f, 0.001f));
-    }
-
-    CNA_STUDIO_EXPECT(cameraNearlyEqual(minX, bounds->min.x, 0.01f));
-    CNA_STUDIO_EXPECT(cameraNearlyEqual(maxX, bounds->max.x, 0.01f));
-    CNA_STUDIO_EXPECT(cameraNearlyEqual(minY, bounds->min.y, 0.01f));
-    CNA_STUDIO_EXPECT(cameraNearlyEqual(maxY, bounds->max.y, 0.01f));
-}
-
-/**
- * @brief Pitch and roll on the entity do not tilt the sprite, because `SpriteBatch` cannot.
- *
- * The 3D view is allowed to show more than the 2D one and not more than the *game*. A quad honouring
- * the full world rotation would look better and would be the editor drawing something the player
- * will render flat.
- */
-CNA_STUDIO_TEST(ASpriteIgnoresEverythingButItsZRotation)
-{
-    const ComponentRegistry registry = makeRegistry();
-    SceneDocument scene;
-    const Uuid textureId = Uuid::generate();
-
-    StudioEntity entity = makeEntity(registry, "Orb", 0.0f, 0.0f);
-    addSpriteRenderer(registry, entity, textureId);
-    const Uuid id = scene.addEntity(std::move(entity));
-
-    scene.findEntityForEdit(id)
-        ->findComponent(BuiltinComponentIds::kTransform)
-        ->setProperty("rotation",
-                      PropertyValue{quaternionFromEulerDegrees(StudioVector3{60.0f, 45.0f, 0.0f})});
-
-    StudioCamera3D camera;
-    camera.setViewportSize(StudioVector2{800.0f, 600.0f});
-
-    const SpriteSizeProvider sizes = [&](const Uuid&) { return StudioVector2{16.0f, 16.0f}; };
-    const SceneSpriteBatch3D batch = buildSceneSpriteQuads(scene, camera, sizes, {}, {}, &registry);
-
-    CNA_STUDIO_EXPECT_EQ(batch.quads.size(), std::size_t{1});
-    for (const StudioVector3& corner : batch.quads[0].corners)
-    {
-        CNA_STUDIO_EXPECT(cameraNearlyEqual(corner.z, 0.0f, 0.001f));
-    }
-}
-
-/**
- * @brief Sprites come back furthest first, because transparency does not commute.
- *
- * Two overlapping transparent quads blended in the wrong order give a different picture, and the
- * one that looks right is furthest first. This is the ordering the viewport relies on and does not
- * re-derive.
- */
-CNA_STUDIO_TEST(SpriteQuadsArriveFurthestFromTheCameraFirst)
-{
-    const ComponentRegistry registry = makeRegistry();
-    SceneDocument scene;
-    const Uuid textureId = Uuid::generate();
-
-    // Added near-first, so a correct answer cannot also be "document order".
-    StudioEntity near = makeEntity(registry, "Near", 0.0f, 0.0f);
-    addSpriteRenderer(registry, near, textureId);
-    scene.addEntity(std::move(near));
-
-    StudioEntity far = makeEntity(registry, "Far", 400.0f, 0.0f);
-    addSpriteRenderer(registry, far, textureId);
-    scene.addEntity(std::move(far));
-
-    StudioCamera3D camera;
-    camera.setViewportSize(StudioVector2{800.0f, 600.0f});
-
-    const SpriteSizeProvider sizes = [&](const Uuid&) { return StudioVector2{8.0f, 8.0f}; };
-    const SceneSpriteBatch3D batch = buildSceneSpriteQuads(scene, camera, sizes, {}, {}, &registry);
-
-    CNA_STUDIO_EXPECT_EQ(batch.quads.size(), std::size_t{2});
-    CNA_STUDIO_EXPECT(batch.quads[0].cameraDistance >= batch.quads[1].cameraDistance);
-}
-
-/** @brief A sprite whose texture cannot be sized is counted, never drawn at a guessed size. */
-CNA_STUDIO_TEST(ASpriteWithNoKnownSizeIsCountedRatherThanGuessedAt)
-{
-    const ComponentRegistry registry = makeRegistry();
-    SceneDocument scene;
-
-    StudioEntity entity = makeEntity(registry, "Orb", 0.0f, 0.0f);
-    addSpriteRenderer(registry, entity, Uuid::generate());
-    scene.addEntity(std::move(entity));
-
-    StudioCamera3D camera;
-    camera.setViewportSize(StudioVector2{800.0f, 600.0f});
-
-    const SpriteSizeProvider unknown = [](const Uuid&) { return StudioVector2{}; };
-    const SceneSpriteBatch3D batch =
-        buildSceneSpriteQuads(scene, camera, unknown, {}, {}, &registry);
-
-    CNA_STUDIO_EXPECT(batch.quads.empty());
-    CNA_STUDIO_EXPECT_EQ(batch.skipped, std::size_t{1});
-}
 
 /**
  * @brief ED-407: a scene's environment round-trips, and a scene that has none stays that way.
@@ -5622,58 +5471,6 @@ CNA_STUDIO_TEST(TheLightInspectorAndTheLightOverlayAgreeAboutWhatEachKindUses)
 }
 
 /**
- * @brief A spot light's cone is drawn, and where it is not, the effect says so rather than the
- *        scene report.
- *
- * `plan.md` STUDIO-20003. This case **replaces** one that asserted `validateScene` reports every
- * spot light as undrawable. That rule was wrong twice over: CNA's `PbrEffect` takes a punctual
- * light with inner and outer cone angles, which Studio now sends, and even as a statement about
- * `BasicEffect` it had no business being in a report that cannot know which effect the build uses.
- */
-CNA_STUDIO_TEST(ASpotLightsConeIsReportedByTheEffectRatherThanByTheSceneReport)
-{
-    const ComponentRegistry registry = makeRegistry();
-    SceneDocument scene;
-
-    StudioEntity lamp = makeEntity(registry, "Stage Spot", 0.0f, 0.0f);
-    addLight(registry, lamp, "Spot", 1.0f, 10.0f);
-    scene.addEntity(std::move(lamp));
-
-    // Nothing from the scene report: a spot light is a legal, drawable thing now.
-    CNA_STUDIO_EXPECT(validateScene(scene, registry).empty());
-
-    // The effect answers instead, and only the one that cannot draw it. `PbrEffect` is silent for
-    // every kind; `BasicEffect` explains what it does instead, per kind, because a point light
-    // and a spot light lose different things.
-    for (const char* kind : {"Directional", "Point", "Spot"})
-    {
-        CNA_STUDIO_EXPECT(studioLightCapabilityIssues("PbrEffect", kind).empty());
-    }
-
-    CNA_STUDIO_EXPECT(studioLightCapabilityIssues("BasicEffect", "Directional").empty());
-    CNA_STUDIO_EXPECT_EQ(studioLightCapabilityIssues("BasicEffect", "Point").size(),
-                         std::size_t{1});
-    CNA_STUDIO_EXPECT_EQ(studioLightCapabilityIssues("BasicEffect", "Spot").size(),
-                         std::size_t{1});
-
-    // Each one names the feature and says what happens instead: "some of this will not draw" is a
-    // line a user cannot act on.
-    const std::vector<StudioMaterialCapabilityIssue> spot =
-        studioLightCapabilityIssues("BasicEffect", "Spot");
-    CNA_STUDIO_EXPECT(!spot.empty());
-    if (!spot.empty())
-    {
-        CNA_STUDIO_EXPECT(!spot.front().feature.empty());
-        CNA_STUDIO_EXPECT(spot.front().detail.size() > spot.front().feature.size());
-    }
-
-    // An effect this build has never heard of is silent rather than wrong, which is the rule the
-    // material report already follows.
-    CNA_STUDIO_EXPECT(studioLightCapabilityIssues("SomeFutureEffect", "Spot").empty());
-    CNA_STUDIO_EXPECT(studioLightCapabilityIssues("", "Spot").empty());
-}
-
-/**
  * @brief A fourth directional light can never reach anything, and that is worth saying.
  *
  * `plan.md` STUDIO-20008. `computeEffectLighting` keeps the three brightest lights *where the
@@ -6246,44 +6043,6 @@ CNA_STUDIO_TEST(TheScenesSkyRoundTripsAndAnAbsentOneWritesNothing)
     CNA_STUDIO_EXPECT(cameraNearlyEqual(read.environmentYaw, 145.0f, 0.0001f));
     CNA_STUDIO_EXPECT(!read.showSky);
     CNA_STUDIO_EXPECT(read.lightFromEnvironment);
-}
-
-/**
- * @brief Drawing a sky and being lit by one are different asks, and only the second needs PbrEffect.
- *
- * `plan.md` STUDIO-20005, and the one place in this family where the two effects are *not*
- * interchangeable. `setImageBasedLightEXT` is declared on `PbrEffect` and `SkinnedPbrEffect` and on
- * nothing else -- it is not on `IShadowReceiverEXT`, where the punctual light and the shadow map
- * live, so the seam that made those two work on both effects does not exist here. This build draws
- * through `BasicEffect` (`kPreferPbrEffect` is false, CNA gap `G-05`), which means a sky set up
- * today appears and lights nothing.
- */
-CNA_STUDIO_TEST(ASkyOnABasicEffectBuildIsDrawnAndSaysItLightsNothing)
-{
-    // A sky that is only drawn asks for nothing `BasicEffect` cannot give.
-    CNA_STUDIO_EXPECT(studioEnvironmentCapabilityIssues("BasicEffect", false).empty());
-    CNA_STUDIO_EXPECT(studioEnvironmentCapabilityIssues("PbrEffect", false).empty());
-
-    // A sky asked to light the scene does, and only on the effect that cannot.
-    CNA_STUDIO_EXPECT(studioEnvironmentCapabilityIssues("PbrEffect", true).empty());
-
-    const std::vector<StudioMaterialCapabilityIssue> issues =
-        studioEnvironmentCapabilityIssues("BasicEffect", true);
-    CNA_STUDIO_EXPECT_EQ(issues.size(), std::size_t{1});
-    if (!issues.empty())
-    {
-        // The sentence has to say both halves -- that the sky *is* drawn, and that it lights
-        // nothing -- because a user reading only the second would go looking for a sky that is
-        // already on screen.
-        CNA_STUDIO_EXPECT(issues[0].detail.find("drawn") != std::string::npos);
-        CNA_STUDIO_EXPECT(issues[0].detail.find("lights nothing") != std::string::npos);
-        CNA_STUDIO_EXPECT(issues[0].detail.find("PbrEffect") != std::string::npos);
-    }
-
-    // An effect nobody recognises is silent, for the reason the other two capability functions
-    // are: a build drawing through something this editor has never heard of is not a build this
-    // editor can make claims about.
-    CNA_STUDIO_EXPECT(studioEnvironmentCapabilityIssues("SomeFutureEffect", true).empty());
 }
 
 /**

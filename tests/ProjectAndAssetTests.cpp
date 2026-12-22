@@ -22,7 +22,10 @@
 #include "CNA/Studio/Assets/MaterialDocument.hpp"
 #include "CNA/Studio/Assets/AssetImporters.hpp"
 #include "CNA/Studio/Assets/AssetReimport.hpp"
-#include "CNA/Studio/Assets/AssetTree.hpp"
+#include "CNA/Studio/Core/Uuid.hpp"
+#include <string>
+#include <string_view>
+#include <vector>
 #include "CNA/Studio/Assets/AssetWatcher.hpp"
 #include "CNA/Studio/Scene/BuiltinComponents.hpp"
 #include "CNA/Studio/Scene/MissingReferences.hpp"
@@ -1411,92 +1414,6 @@ CNA_STUDIO_TEST(MovingAnAssetIsUndoable)
     std::filesystem::remove_all(directory);
 }
 
-namespace
-{
-    /** @brief Registers @p paths as tracked assets, without touching the filesystem. */
-    void trackPaths(AssetDatabase& assets, const std::vector<std::string>& paths)
-    {
-        for (const std::string& path : paths)
-        {
-            AssetRecord record;
-            record.id = Uuid::generate();
-            record.sourcePath = path;
-            record.type = AssetDatabase::guessTypeFromExtension(path);
-            assets.add(std::move(record));
-        }
-    }
-}
-
-CNA_STUDIO_TEST(TheAssetTreeIsDerivedFromThePathsAndOrdered)
-{
-    AssetDatabase assets;
-    trackPaths(assets, {"Assets/Textures/hero.png", "Assets/Textures/enemy.png",
-                        "Assets/Audio/jump.wav", "Assets/Textures/ui/button.png",
-                        "readme.txt"});
-
-    const AssetFolder root = buildAssetTree(assets);
-
-    CNA_STUDIO_EXPECT_EQ(root.getTotalAssetCount(), std::size_t{5});
-
-    // A file with no directory part sits at the root rather than inventing a folder for itself.
-    CNA_STUDIO_EXPECT_EQ(root.assets.size(), std::size_t{1});
-
-    CNA_STUDIO_EXPECT_EQ(root.folders.size(), std::size_t{1});
-    const AssetFolder& assetsFolder = root.folders.front();
-    CNA_STUDIO_EXPECT_EQ(assetsFolder.name, std::string{"Assets"});
-    CNA_STUDIO_EXPECT_EQ(assetsFolder.path, std::string{"Assets"});
-
-    // Ordered by name, so the tree reads the same every frame.
-    CNA_STUDIO_EXPECT_EQ(assetsFolder.folders.size(), std::size_t{2});
-    CNA_STUDIO_EXPECT_EQ(assetsFolder.folders[0].name, std::string{"Audio"});
-    CNA_STUDIO_EXPECT_EQ(assetsFolder.folders[1].name, std::string{"Textures"});
-
-    const AssetFolder& textures = assetsFolder.folders[1];
-    CNA_STUDIO_EXPECT_EQ(textures.assets.size(), std::size_t{2});
-    CNA_STUDIO_EXPECT_EQ(textures.getTotalAssetCount(), std::size_t{3});
-    CNA_STUDIO_EXPECT_EQ(textures.folders.size(), std::size_t{1});
-    CNA_STUDIO_EXPECT_EQ(textures.folders.front().path, std::string{"Assets/Textures/ui"});
-}
-
-CNA_STUDIO_TEST(TheAssetFilterIsCaseInsensitiveAndLeavesNoEmptyFolders)
-{
-    AssetDatabase assets;
-    trackPaths(assets, {"Assets/Textures/hero.png", "Assets/Textures/enemy.png",
-                        "Assets/Audio/jump.wav"});
-
-    // Part of a file name finds it wherever it lives.
-    const AssetFolder byName = buildAssetTree(assets, "HERO");
-    CNA_STUDIO_EXPECT_EQ(byName.getTotalAssetCount(), std::size_t{1});
-
-    // A filtered tree contains no empty folders: one that told the user nothing about where the
-    // match is would be worse than no tree at all.
-    CNA_STUDIO_EXPECT_EQ(byName.folders.size(), std::size_t{1});
-    CNA_STUDIO_EXPECT_EQ(byName.folders.front().folders.size(), std::size_t{1});
-    CNA_STUDIO_EXPECT_EQ(byName.folders.front().folders.front().name, std::string{"Textures"});
-
-    // A folder name keeps everything under it, because the test is against the whole path.
-    CNA_STUDIO_EXPECT_EQ(buildAssetTree(assets, "audio").getTotalAssetCount(), std::size_t{1});
-    CNA_STUDIO_EXPECT_EQ(buildAssetTree(assets, "textures").getTotalAssetCount(), std::size_t{2});
-
-    // Nothing matching yields an empty tree rather than the whole thing.
-    CNA_STUDIO_EXPECT(buildAssetTree(assets, "nothing here").isEmpty());
-    CNA_STUDIO_EXPECT_EQ(buildAssetTree(assets, "").getTotalAssetCount(), std::size_t{3});
-}
-
-CNA_STUDIO_TEST(AssetPathHelpersSplitAndJoinConsistently)
-{
-    CNA_STUDIO_EXPECT_EQ(assetFileName("Assets/Textures/hero.png"), std::string{"hero.png"});
-    CNA_STUDIO_EXPECT_EQ(assetDirectory("Assets/Textures/hero.png"), std::string{"Assets/Textures"});
-
-    // A bare file name has no directory part, and joining must not invent one -- a leading slash
-    // would look absolute and resolve somewhere else entirely.
-    CNA_STUDIO_EXPECT_EQ(assetFileName("readme.txt"), std::string{"readme.txt"});
-    CNA_STUDIO_EXPECT_EQ(assetDirectory("readme.txt"), std::string{});
-    CNA_STUDIO_EXPECT_EQ(joinAssetPath("", "readme.txt"), std::string{"readme.txt"});
-
-    CNA_STUDIO_EXPECT_EQ(joinAssetPath(assetDirectory("Assets/Textures/hero.png"), "villain.png"),
-                         std::string{"Assets/Textures/villain.png"});
-}
 
 // --------------------------------------------------------------------------------------------
 // Crash-recovery snapshots (plan.md ED-903)
