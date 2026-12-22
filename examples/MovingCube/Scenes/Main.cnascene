@@ -3,6 +3,14 @@
   "coordinates": "yUp",
   "name": "Main",
   "sceneId": "6d0f0c1e-52d0-4c0a-9a58-8f3b7a1c2e40",
+  "environment": {
+    "ambientColor": [
+      96,
+      106,
+      120,
+      255
+    ]
+  },
   "entities": [
     {
       "id": "00000000-0000-4000-8000-000000000001",

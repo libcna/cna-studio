@@ -11,7 +11,7 @@
 #     cna-generated/<target>/Main.cpp         the entry point
 #     cna-generated/<target>/components.json  the game's component types, which Studio reads
 #
-# `cmake --install <build> --prefix <dir>` writes a directory that runs without Studio and without
+# `cmake --install <build> --prefix <dir> --strip` writes a directory that runs without Studio and without
 # the SDK: the executable, the CNA runtime, the project file, its scenes, assets and settings.
 # A program with a main() of its own does not need this function: link
 # CnaGameplay::Gameplay and call CNA::Gameplay::runGame.
@@ -94,11 +94,17 @@ int main(int argc, char** argv)
     if(EXISTS "${_root}/Settings/Input.json")
         install(FILES "${_root}/Settings/Input.json" DESTINATION Settings)
     endif()
-    foreach(_runtime IN ITEMS CNA::Shared)
+    foreach(_runtime IN ITEMS CNA::Shared SDL3::SDL3-shared SDL3_mixer::SDL3_mixer-shared)
         if(TARGET ${_runtime})
             get_target_property(_imported ${_runtime} IMPORTED)
             if(_imported)
                 install(IMPORTED_RUNTIME_ARTIFACTS ${_runtime} LIBRARY DESTINATION . RUNTIME DESTINATION .)
+                # `cmake --install --strip` leaves imported files as they are.
+                if(CMAKE_STRIP AND NOT WIN32)
+                    install(CODE "if(CMAKE_INSTALL_DO_STRIP)
+    execute_process(COMMAND \"${CMAKE_STRIP}\" --strip-unneeded \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/$<TARGET_FILE_NAME:${_runtime}>\")
+endif()")
+                endif()
             else()
                 install(FILES "$<TARGET_FILE:${_runtime}>" DESTINATION .)
             endif()

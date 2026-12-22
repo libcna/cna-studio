@@ -5,7 +5,7 @@ project(MovingCube LANGUAGES CXX)
 #
 #   cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH=<CnaGameplay SDK>
 #   cmake --build build
-#   cmake --install build --prefix dist     # a directory that runs on its own
+#   cmake --install build --prefix dist --strip   # a directory that runs on its own
 
 find_package(CnaGameplay 0.1 REQUIRED CONFIG)
 
