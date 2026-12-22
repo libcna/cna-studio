@@ -4,7 +4,7 @@
 # run four steps and fail on the first that does not work.
 #
 #   cmake -DSTUDIO=<cna-studio> -DTEMPLATE=<id> -DCNA_ROOT=<cna checkout> -DWORK_DIR=<empty dir>
-#         [-DRENDERER=SOFTWARE] [-DJOBS=N] [-DGENERATOR=...]
+#         [-DRENDERER=SOFTWARE] [-DJOBS=N] [-DGENERATOR=...] [-DGAME_SDK=<CnaGameplay SDK>]
 #         -P TemplateBuildTest.cmake
 #
 # Create a project from a template, configure it with nothing but CMake and a CNA checkout, compile
@@ -102,9 +102,14 @@ set(_generatorArguments "")
 if(DEFINED GENERATOR AND NOT GENERATOR STREQUAL "")
     set(_generatorArguments -G "${GENERATOR}")
 endif()
+file(READ "${_projectFile}" _projectJson)
+if(_projectJson MATCHES "\"kind\"[ \t]*:[ \t]*\"CnaGameplay\"")
+    set(_dependency "-DCMAKE_PREFIX_PATH=${GAME_SDK}")
+else()
+    set(_dependency "-DCNA_ROOT=${CNA_ROOT}" "-DCNA_GRAPHICS_RENDERER=${RENDERER}")
+endif()
 execute_process(
-    COMMAND "${CMAKE_COMMAND}" -S "${_project}" -B "${_build}" ${_generatorArguments}
-            "-DCNA_ROOT=${CNA_ROOT}" "-DCNA_GRAPHICS_RENDERER=${RENDERER}"
+    COMMAND "${CMAKE_COMMAND}" -S "${_project}" -B "${_build}" ${_generatorArguments} ${_dependency}
     RESULT_VARIABLE _result
     OUTPUT_VARIABLE _output
     ERROR_VARIABLE _error)
@@ -149,9 +154,14 @@ if(NOT EXISTS "${_game}")
     list(GET _configured 0 _game)
 endif()
 
+# Built outside the project's directory, a gameplay project's executable is told where the project is.
+set(_gameArguments "")
+if(_projectJson MATCHES "\"kind\"[ \t]*:[ \t]*\"CnaGameplay\"")
+    set(_gameArguments "--project=${_projectFile}")
+endif()
 message(STATUS "template-build: running ${_game}")
 execute_process(
-    COMMAND "${_game}" --frames=10
+    COMMAND "${_game}" --frames=10 ${_gameArguments}
     WORKING_DIRECTORY "${_build}"
     RESULT_VARIABLE _result
     OUTPUT_VARIABLE _output
@@ -164,8 +174,12 @@ endif()
 # that did its job. The claim depends on the project kind, and the kind is read from the project
 # Studio wrote rather than from a list here -- so a template added tomorrow is asserted correctly
 # without this script being edited, which is the same property STUDIO-08005 asks of the catalogue.
-file(READ "${_projectFile}" _projectJson)
-if(_projectJson MATCHES "\"kind\"[ \t]*:[ \t]*\"XnaCompatible\"")
+if(_projectJson MATCHES "\"kind\"[ \t]*:[ \t]*\"CnaGameplay\"")
+    if(NOT _output MATCHES "loaded scene '[^']+' with ([1-9][0-9]*) entities")
+        message(FATAL_ERROR
+            "the '${TEMPLATE}' game ran but did not report loading a scene:\n${_output}\n${_error}")
+    endif()
+elseif(_projectJson MATCHES "\"kind\"[ \t]*:[ \t]*\"XnaCompatible\"")
     # A hand-written game has no scene to load and no entity count to report. What it can say is
     # that its own Update ran, which is what separates it from a window that opened and closed.
     if(NOT _output MATCHES "ran ([1-9][0-9]*) frames")

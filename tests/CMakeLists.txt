@@ -619,7 +619,7 @@ if(CNA_STUDIO_WITH_CNA)
     # How many compile jobs the standalone export test gives the exported project's own build. It
     # builds CNA from source, so the default is generous; lower it on a machine where a second
     # full-throttle build alongside this one would thrash.
-    set(CNA_STUDIO_EXPORT_TEST_JOBS "8" CACHE STRING
+    set(CNA_STUDIO_EXPORT_TEST_JOBS "3" CACHE STRING
         "Parallel jobs for the standalone export test's build of the exported project")
 
     # Where the ctests that need a real graphics context find one. Declared here rather than
@@ -760,7 +760,17 @@ if(CNA_STUDIO_WITH_CNA)
                 "-DRENDERER=${CNA_GRAPHICS_RENDERER}"
                 "-DJOBS=${CNA_STUDIO_EXPORT_TEST_JOBS}"
                 "-DGENERATOR=${CMAKE_GENERATOR}"
+                "-DGAME_SDK=${CNA_STUDIO_SDK_DIR}"
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/../cmake/TemplateBuildTest.cmake")
+
+        # A game on the runtime compiles in seconds, because its SDK is already built.
+        file(READ "${_manifest}" _manifestText)
+        if(_manifestText MATCHES "CnaGameplay")
+            set_tests_properties(CnaStudioTemplateBuilds_${_templateId} PROPERTIES
+                FIXTURES_REQUIRED cna-game-sdk RESOURCE_LOCK cna-studio-heavy-build TIMEOUT 600
+                ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy")
+            continue()
+        endif()
 
         set_tests_properties(CnaStudioTemplateBuilds_${_templateId} PROPERTIES
             LABELS "slow"
