@@ -25,12 +25,12 @@ menu entry.
 | Unknown components, properties and fields survive | Tested | same, `GameplayProjectTests` |
 | +Y up scenes; a 1.0 scene converts only on request, with undo | Tested | `SceneViewTests`, `SceneCoordinatesTests` |
 | Entities, transforms, behaviours, lifecycle, fixed steps, collisions of boxes | Tested | `CnaGameplayTests` |
-| Named input actions; keyboard, mouse, gamepad | Keyboard tested; mouse and gamepad written, not exercised | `CnaGameplayTests` |
+| Named input actions; keyboard, mouse, gamepad | Tested: a real mouse pointer under Xvfb, and a gamepad that SDL makes up, unplugged too. No real gamepad was held | `CnaGameplayTests`, `CnaGameplayDevices` |
 | Meshes, imported models, textured PBR materials, directional, point and spot lights, shadows of a directional light, on OPENGLES3 and SOFTWARE | Tested by picture, in both kinds of scene. So are base, normal, emissive, roughness and metalness maps and fog; SOFTWARE draws no fog, and the game says so | `CnaGameplayPictures`, `CnaGameRunsWithoutStudio` |
 | Sprites | Tested, by picture too | `SceneViewTests`, `CnaGameplayPictures` |
 | Text in a font of the project, in the scene or on the window, written by a behaviour while the game runs. No wrapping, no shaping | Tested, by picture on both renderers, and in a finished game | `TextTests`, `CnaGameplayPictures`, `CnaStudioEditor_sprites` |
 | Tilemaps, sprite animation | Tested, by picture too, in both kinds of scene. | `SceneViewTests`, `CnaGameplayPictures` |
-| Audio | A sound starts and stops in the editor, on a sound card that is not there (`dummy`). **Nobody has listened to it**, and a game with sounds was not exercised | `CnaStudioEditor_upkeep` |
+| Audio | What a game sends to the sound card is measured: side, strength, import volume, loops, stopping, an entity that is gone. **Nobody has listened to it.** While Studio pauses a game its sounds are silent and go on: CNA Engine cannot hold them | `CnaGameplayDevices`, `CnaStudioEditor_upkeep` |
 | Sky and environment light | **Missing.** CNA retired what 1.0 used | [DEPENDENCIES](DEPENDENCIES.md) |
 | Create a project, a behaviour, build, find the error, play, crash, stop | Tested | `CnaStudioGameWorkflow` |
 | Fields in the Inspector from the build's metadata, undo, save, reopen, live edit | Tested, except that the live edit's effect is checked only inside the runtime | `CnaStudioGameWorkflow`, `PlaySessionTests` |
@@ -39,7 +39,7 @@ menu entry.
 | Materials and import settings in the Inspector | Tested | `EditorAssetTests`, `CnaStudioEditor_assets` |
 | Assets by kind, favourites, those used last, ordered by name, kind, age or size, large pictures; what uses an asset and what it uses | Tested; the orders only by use | `EditorAssetTests`, `CnaStudioEditor_upkeep` |
 | A file that went away is a problem with a remedy: another file of its name takes its place, in every scene when nothing uses that one, or the scene refers to nothing | Tested | same |
-| How a texture is read (wrap, filter, smaller copies) and how loud a sound is, from the import settings. 1.0 offered these and nothing obeyed them | Textures tested by picture on both renderers; loudness only by use of the code | `CnaGameplayPictures` |
+| How a texture is read (wrap, filter, smaller copies) and how loud a sound is, from the import settings. 1.0 offered these and nothing obeyed them | Textures tested by picture on both renderers; loudness measured in the sound | `CnaGameplayPictures` |
 | Searching the entities, locking, hiding; copying a value from one property to another | Tested | `EditorSessionTests`, `CnaStudioEditor_upkeep` |
 | What the game is built for: several choices of system, renderer, configuration | Tested to the project file, with undo. Only Linux with OPENGLES3 or SOFTWARE was ever built. Copying the build's commands: not tested | same |
 | Sprite animations play in the view | Tested without a window | `EditorSessionTests` |
@@ -172,8 +172,7 @@ Completion and checking need clangd and the first build, which writes the compil
 
 ## Next
 
-1. Audio, gamepad and mouse in a running game are written and not exercised.
-2. The sky and the light of the environment.
-3. Trying the package on another distribution. It needs CMake,
+1. The sky and the light of the environment.
+2. Trying the package on another distribution. It needs CMake,
    Ninja and a C++23 compiler there, as for any game project, and the C++ library it was built with or a newer one.
-4. `web/` still presents 1.0. CI is written for the editor and has run nowhere: there is no remote.
+3. `web/` still presents 1.0. CI is written for the editor and has run nowhere: there is no remote.

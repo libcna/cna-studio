@@ -29,4 +29,17 @@ if(CNA_STUDIO_WITH_CNA)
         set_tests_properties(CnaGameplayPictures_${_renderer} PROPERTIES TIMEOUT 300
             ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy")
     endforeach()
+
+    # Mouse, gamepad and sound of a running game. SDL and X11 are there because CNA needs them.
+    find_package(X11 QUIET)
+    find_package(SDL3 CONFIG QUIET)  # Where CNA found it: SDL3_DIR is in the cache.
+    find_program(CNA_STUDIO_XVFB_RUN xvfb-run)
+    if(X11_XTest_FOUND AND CNA_STUDIO_XVFB_RUN AND TARGET SDL3::SDL3)
+        add_executable(cna-gameplay-device-tests DeviceTests.cpp)
+        target_link_libraries(cna-gameplay-device-tests PRIVATE cna-gameplay SDL3::SDL3 X11::X11 X11::Xtst)
+        add_test(NAME CnaGameplayDevices
+            COMMAND "${CNA_STUDIO_XVFB_RUN}" -a -s "-screen 0 1024x768x24"
+                $<TARGET_FILE:cna-gameplay-device-tests> "${CMAKE_CURRENT_BINARY_DIR}/devices")
+        set_tests_properties(CnaGameplayDevices PROPERTIES TIMEOUT 120)
+    endif()
 endif()
