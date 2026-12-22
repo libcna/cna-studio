@@ -21,7 +21,15 @@
 #include "CNA/Studio/Project/ProjectTemplate.hpp"
 #include "CNA/Studio/Project/ProjectValidation.hpp"
 #include "CNA/Studio/Project/RecentProjects.hpp"
-#include "CNA/Studio/ShellPanels/StudioProjectHubPanel.hpp"
+#include "CNA/Studio/Core/StudioMath.hpp"
+#include "CNA/Studio/Ui/UiDrawData.hpp"
+#include "CNA/Studio/Ui/UiInputState.hpp"
+#include "CNA/Studio/UiCore/UiRect.hpp"
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <string_view>
+#include <unordered_map>
 
 #include <algorithm>
 #include <filesystem>
@@ -768,47 +776,6 @@ CNA_STUDIO_TEST(AProjectInAnUnknownLanguageOpensAndSaysWhatStudioCanStillDo)
 // ------------------------------------------------------------------------------------------------
 // The Hub's own form (STUDIO-08001)
 // ------------------------------------------------------------------------------------------------
-
-CNA_STUDIO_TEST(TheHubShowsWhereItWouldCreateBeforeAnythingIsCommittedTo)
-{
-    // Where it goes is visible before the user commits to it rather than discovered afterwards,
-    // and the rule that composes it is the same one the command line uses -- two spellings of
-    // `<location>/<name>` would be two chances to disagree about where a project went.
-    StudioProjectHubState state;
-    CNA_STUDIO_EXPECT(studioProjectHubTargetDirectory(state).empty());
-
-    state.name = "My Game";
-    CNA_STUDIO_EXPECT(studioProjectHubTargetDirectory(state).empty());
-
-    state.location = "/home/someone/Projects";
-    CNA_STUDIO_EXPECT_EQ(studioProjectHubTargetDirectory(state),
-                         std::string{"/home/someone/Projects/My Game"});
-
-    // A name that reduces to nothing has no directory, and the Hub says so rather than offering
-    // to create `/home/someone/Projects`.
-    state.name = "///";
-    CNA_STUDIO_EXPECT(studioProjectHubTargetDirectory(state).empty());
-}
-
-CNA_STUDIO_TEST(TheHubsFormBecomesTheRequestTheCommandLineWouldMake)
-{
-    const StudioLanguageRegistry languages = studioBuiltInLanguages();
-
-    StudioProjectHubState state;
-    state.name = "Hub Made";
-    state.location = "/tmp/projects";
-    state.templateId = "empty-3d";
-
-    const StudioNewProjectRequest request = studioProjectHubRequest(state, languages);
-    CNA_STUDIO_EXPECT_EQ(request.name, std::string{"Hub Made"});
-    CNA_STUDIO_EXPECT_EQ(request.directory, std::string{"/tmp/projects/Hub Made"});
-    CNA_STUDIO_EXPECT_EQ(request.templateId, std::string{"empty-3d"});
-
-    // An unset language resolves to the build's default rather than being left empty, so the
-    // project's `language` key is written rather than absent -- a project Studio created says
-    // what it is.
-    CNA_STUDIO_EXPECT_EQ(request.languageId, languages.defaultLanguageId());
-}
 
 CNA_STUDIO_TEST(ValidatingAPathWhoseParentsDoNotExistLeavesNoneOfThemBehind)
 {

@@ -178,7 +178,6 @@ CNA_STUDIO_TEST(NoThirdPartyLibraryIsReachedFromOutsideTheFilesAllowedToReachIt)
     static const std::set<std::string> kMayInclude{
         "src/assets/ImageDecode.cpp",       // stb_image
         "src/assets/ModelImport.cpp",       // cgltf, through cgltf_prefixed.h
-        "src/ui-core/StudioFontAtlas.cpp",  // stb_truetype
         "third_party/cgltf/cgltf_impl.cpp", // the one translation unit cgltf requires
     };
 

@@ -11,7 +11,19 @@
 #include "TestHarness.hpp"
 
 #include "CNA/Studio/UiCore/StudioDockTree.hpp"
-#include "CNA/Studio/UiCore/StudioShell.hpp"
+#include "CNA/Studio/Core/StudioMath.hpp"
+#include "CNA/Studio/Ui/StudioLog.hpp"
+#include "CNA/Studio/Ui/UiDrawData.hpp"
+#include "CNA/Studio/Ui/UiInputState.hpp"
+#include "CNA/Studio/UiCore/StudioActionRegistry.hpp"
+#include "CNA/Studio/UiCore/StudioWorkspaceStore.hpp"
+#include "CNA/Studio/UiCore/UiRect.hpp"
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string_view>
+#include <unordered_map>
 
 #include <string>
 #include <vector>
@@ -396,115 +408,6 @@ CNA_STUDIO_TEST(ADeeplyNestedLayoutIsRefusedRatherThanOverflowingTheStack)
 // ------------------------------------------------------------------------------------------------
 // The shell's workspace (STUDIO-05007, STUDIO-05009, STUDIO-05011, STUDIO-05012)
 // ------------------------------------------------------------------------------------------------
-
-CNA_STUDIO_TEST(TheShellsWorkspaceRoundTripsAndRestores)
-{
-    StudioShell shell;
-    UiInputState input;
-    input.displayWidth = 1600.0f;
-    input.displayHeight = 900.0f;
-    shell.renderFrame(input);
-
-    shell.closePanel("layers");
-    shell.renderFrame(input);
-    const JsonValue saved = shell.saveLayout();
-
-    shell.resetLayout();
-    shell.renderFrame(input);
-    CNA_STUDIO_EXPECT(shell.isPanelOpen("layers"));
-
-    std::string problem;
-    CNA_STUDIO_EXPECT(shell.loadLayout(saved, &problem));
-    CNA_STUDIO_EXPECT(problem.empty());
-    CNA_STUDIO_EXPECT(!shell.isPanelOpen("layers"));
-    CNA_STUDIO_EXPECT(shell.isPanelOpen("viewport"));
-}
-
-CNA_STUDIO_TEST(APanelThisBuildNoLongerHasIsDroppedAndNamed)
-{
-    StudioShell shell;
-    const JsonParseResult parsed = Json::parse(
-        R"({"version":1,"root":{"kind":"split","orientation":"horizontal","fraction":0.3,)"
-        R"("first":{"kind":"leaf","panels":["retired-panel"],"active":0},)"
-        R"("second":{"kind":"leaf","panels":["viewport"],"active":0}}})");
-
-    std::string problem;
-    CNA_STUDIO_EXPECT(!shell.loadLayout(parsed.value, &problem));
-    CNA_STUDIO_EXPECT(problem.find("retired-panel") != std::string::npos);
-    CNA_STUDIO_EXPECT(shell.isPanelOpen("viewport"));
-    CNA_STUDIO_EXPECT(shell.dockTree().isWellFormed());
-}
-
-CNA_STUDIO_TEST(APanelTheUserCannotCloseIsRestoredHoweverTheDocumentArrived)
-{
-    StudioShell shell;
-    const JsonParseResult parsed =
-        Json::parse(R"({"version":1,"root":{"kind":"leaf","panels":["outliner"],"active":0}})");
-
-    std::string problem;
-    CNA_STUDIO_EXPECT(!shell.loadLayout(parsed.value, &problem));
-    CNA_STUDIO_EXPECT(shell.isPanelOpen("viewport"));
-    CNA_STUDIO_EXPECT(problem.find("viewport") != std::string::npos);
-}
-
-CNA_STUDIO_TEST(TheViewportCannotBeClosed)
-{
-    StudioShell shell;
-    CNA_STUDIO_EXPECT(!shell.closePanel("viewport"));
-    CNA_STUDIO_EXPECT(shell.isPanelOpen("viewport"));
-}
-
-CNA_STUDIO_TEST(AClosedPanelReopensSomewhereVisible)
-{
-    StudioShell shell;
-    UiInputState input;
-    input.displayWidth = 1600.0f;
-    input.displayHeight = 900.0f;
-    shell.renderFrame(input);
-
-    CNA_STUDIO_EXPECT(shell.closePanel("problems"));
-    shell.renderFrame(input);
-    CNA_STUDIO_EXPECT(!shell.isPanelOpen("problems"));
-
-    CNA_STUDIO_EXPECT(shell.openPanel("problems"));
-    shell.renderFrame(input);
-    CNA_STUDIO_EXPECT(shell.isPanelOpen("problems"));
-    CNA_STUDIO_EXPECT(!shell.panelTabBounds("problems").isEmpty());
-}
-
-CNA_STUDIO_TEST(ResetLayoutIsReachableFromTheWindowMenu)
-{
-    StudioShell shell;
-    UiInputState input;
-    input.displayWidth = 1600.0f;
-    input.displayHeight = 900.0f;
-    shell.renderFrame(input);
-
-    shell.closePanel("layers");
-    shell.renderFrame(input);
-    CNA_STUDIO_EXPECT(!shell.isPanelOpen("layers"));
-
-    CNA_STUDIO_EXPECT(shell.actions().invoke("studio.window.resetLayout")
-                      == StudioActionResult::Invoked);
-    CNA_STUDIO_EXPECT(shell.isPanelOpen("layers"));
-}
-
-CNA_STUDIO_TEST(AWorkspaceThatIsNotSoundIsReplacedRatherThanDrawn)
-{
-    // A layout read from a file somebody edited by hand is not a layout this code wrote, so the
-    // shell checks before describing anything rather than drawing a broken workspace.
-    StudioShell shell;
-    shell.dockTree().node(shell.dockTree().root()).first = 9999;
-
-    UiInputState input;
-    input.displayWidth = 1600.0f;
-    input.displayHeight = 900.0f;
-    shell.renderFrame(input);
-
-    CNA_STUDIO_EXPECT(shell.dockTree().isWellFormed());
-    CNA_STUDIO_EXPECT(shell.isPanelOpen("viewport"));
-    CNA_STUDIO_EXPECT(!shell.refusedActions().empty());
-}
 
 // ------------------------------------------------------------------------------------------------
 // Resizing the window without losing the arrangement (STUDIO-04011)

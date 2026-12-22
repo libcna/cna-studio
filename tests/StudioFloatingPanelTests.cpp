@@ -11,8 +11,19 @@
 
 #include "TestHarness.hpp"
 
-#include "CNA/Studio/UiCore/StudioShell.hpp"
-#include "CNA/Studio/UiCore/StudioWidgets.hpp"
+#include "CNA/Studio/Core/StudioMath.hpp"
+#include "CNA/Studio/Ui/StudioLog.hpp"
+#include "CNA/Studio/Ui/UiDrawData.hpp"
+#include "CNA/Studio/Ui/UiInputState.hpp"
+#include "CNA/Studio/UiCore/StudioActionRegistry.hpp"
+#include "CNA/Studio/UiCore/StudioDockTree.hpp"
+#include "CNA/Studio/UiCore/StudioWorkspaceStore.hpp"
+#include "CNA/Studio/UiCore/UiRect.hpp"
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <string_view>
+#include <unordered_map>
 
 #include <cmath>
 #include <memory>
@@ -25,26 +36,6 @@ namespace
 {
     constexpr float kWidth = 1280.0f;
     constexpr float kHeight = 720.0f;
-
-    UiInputState at(float x, float y, bool leftDown = false)
-    {
-        UiInputState input;
-        input.displayWidth = kWidth;
-        input.displayHeight = kHeight;
-        input.mouseX = x;
-        input.mouseY = y;
-        input.mouseInWindow = true;
-        input.setMouseDown(UiMouseButton::Left, leftDown);
-        return input;
-    }
-
-    std::unique_ptr<StudioShell> defaultShell()
-    {
-        auto shell = std::make_unique<StudioShell>(StudioTheme::dark());
-        shell->resetLayout();
-        shell->renderFrame(at(-1.0f, -1.0f));
-        return shell;
-    }
 
     /** @brief A tree with two leaves, one holding two panels. */
     StudioDockTree twoLeaves()
@@ -59,13 +50,6 @@ namespace
         return tree;
     }
 
-    /** @brief A point in a float's title bar: right of its tabs, left of its close button. */
-    UiRect titleBarOf(const StudioShell& shell, std::size_t index)
-    {
-        const UiRect bounds = shell.dockTree().floating()[index].bounds;
-        const float strip = 24.0f;
-        return UiRect{bounds.right() - strip * 2.5f, bounds.top(), strip, strip};
-    }
 }
 
 // --- The model ---------------------------------------------------------------------------------
@@ -334,293 +318,7 @@ CNA_STUDIO_TEST(ALayoutFileClaimingAPanelInTwoPlacesIsRefusedRatherThanLoaded)
 
 // --- The shell ---------------------------------------------------------------------------------
 
-CNA_STUDIO_TEST(AFloatingPanelStillCountsAsOpen)
-{
-    // The Window menu's check marks read this, and a panel the user has just dragged into its own
-    // window showing as closed would be the menu contradicting the screen in front of them.
-    const std::unique_ptr<StudioShell> shell = defaultShell();
-    CNA_STUDIO_EXPECT(shell->floatPanel("details"));
-    shell->renderFrame(at(-1.0f, -1.0f));
-
-    CNA_STUDIO_EXPECT(shell->isPanelOpen("details"));
-    CNA_STUDIO_EXPECT(shell->actions().isChecked(StudioShell::panelActionId("details")));
-
-    // And Float is refused for a panel that already is one, rather than moving a window the user
-    // did not ask to move.
-    CNA_STUDIO_EXPECT(!shell->actions().isEnabled(StudioShell::floatPanelActionId("details")));
-}
-
-CNA_STUDIO_TEST(DraggingAFloatsTitleBarMovesItAndRaisesIt)
-{
-    const std::unique_ptr<StudioShell> shell = defaultShell();
-    CNA_STUDIO_EXPECT(shell->floatPanel("details"));
-    CNA_STUDIO_EXPECT(shell->floatPanel("history"));
-    shell->renderFrame(at(-1.0f, -1.0f));
-
-    // The one behind, so the drag must raise it as well as move it.
-    CNA_STUDIO_EXPECT_EQ(shell->dockTree().findFloatingPanel("details"), std::size_t{0});
-    const UiRect before = shell->dockTree().floating()[0].bounds;
-
-    const UiRect title = titleBarOf(*shell, 0);
-    shell->renderFrame(at(title.centerX(), title.centerY()));
-    shell->renderFrame(at(title.centerX(), title.centerY(), true));
-    shell->renderFrame(at(title.centerX() + 90.0f, title.centerY() + 60.0f, true));
-
-    CNA_STUDIO_EXPECT_EQ(shell->dockTree().findFloatingPanel("details"), std::size_t{1});
-    const UiRect after = shell->dockTree().floating()[1].bounds;
-    CNA_STUDIO_EXPECT(std::abs((after.left() - before.left()) - 90.0f) <= 1.0f);
-    CNA_STUDIO_EXPECT(std::abs((after.top() - before.top()) - 60.0f) <= 1.0f);
-
-    // And it stops when the button comes up rather than following the pointer for ever.
-    shell->renderFrame(at(title.centerX() + 90.0f, title.centerY() + 60.0f, false));
-    shell->renderFrame(at(title.centerX() + 400.0f, title.centerY() + 300.0f, false));
-    CNA_STUDIO_EXPECT_EQ(shell->dockTree().floating()[1].bounds.left(), after.left());
-}
-
-CNA_STUDIO_TEST(TheCornerGripResizesAndNeverBelowTheMinimum)
-{
-    const std::unique_ptr<StudioShell> shell = defaultShell();
-    CNA_STUDIO_EXPECT(shell->floatPanel("details"));
-    shell->renderFrame(at(-1.0f, -1.0f));
-
-    const UiRect before = shell->dockTree().floating()[0].bounds;
-    const float x = before.right() - 4.0f;
-    const float y = before.bottom() - 4.0f;
-
-    shell->renderFrame(at(x, y));
-    shell->renderFrame(at(x, y, true));
-    shell->renderFrame(at(x + 60.0f, y + 40.0f, true));
-
-    const UiRect grown = shell->dockTree().floating()[0].bounds;
-    CNA_STUDIO_EXPECT(std::abs((grown.width - before.width) - 60.0f) <= 1.0f);
-    CNA_STUDIO_EXPECT(std::abs((grown.height - before.height) - 40.0f) <= 1.0f);
-
-    // Dragged far past the corner it stops at a size that is still a window.
-    shell->renderFrame(at(x - 2000.0f, y - 2000.0f, true));
-    const UiRect shrunk = shell->dockTree().floating()[0].bounds;
-    CNA_STUDIO_EXPECT(shrunk.width >= kMinimumFloatingExtent);
-    CNA_STUDIO_EXPECT(shrunk.height >= kMinimumFloatingExtent);
-}
-
-CNA_STUDIO_TEST(AFloatBlocksThePanelBeneathItFromRespondingToThePointer)
-{
-    // The failure no screenshot can catch: a tab under a floating window lighting up as the
-    // pointer crosses the window that covers it.
-    const std::unique_ptr<StudioShell> shell = defaultShell();
-
-    const UiRect layers = shell->panelTabBounds("layers");
-    CNA_STUDIO_EXPECT(!layers.isEmpty());
-
-    // A window placed exactly over that tab.
-    CNA_STUDIO_EXPECT(shell->floatPanel("details"));
-    shell->dockTree().floatingAt(0).x = layers.centerX() - shell->layout().dockArea.left() - 40.0f;
-    shell->dockTree().floatingAt(0).y = layers.centerY() - shell->layout().dockArea.top() - 40.0f;
-    shell->renderFrame(at(-1.0f, -1.0f));
-    CNA_STUDIO_EXPECT(shell->dockTree().floating()[0].bounds.contains(layers.centerX(),
-                                                                      layers.centerY()));
-
-    shell->renderFrame(at(layers.centerX(), layers.centerY()));
-    CNA_STUDIO_EXPECT_EQ(shell->frame().router().blockingLayer(), StudioShell::kFloatingLayer);
-
-    // The tab under the window is not what the pointer is on, however much the dock tree agrees
-    // the tab is there.
-    CNA_STUDIO_EXPECT(shell->frame().router().pointerTargetId()
-                      != shell->frame().ids().make("layers"));
-
-    // And away from the window the workspace answers again.
-    const UiRect viewport = shell->panelBounds("viewport");
-    shell->renderFrame(at(viewport.right() - 10.0f, viewport.bottom() - 10.0f));
-    CNA_STUDIO_EXPECT_EQ(shell->frame().router().blockingLayer(), 0);
-}
-
-CNA_STUDIO_TEST(ADropDownOpenedInsideAFloatBlocksTheFloatUnderneathIt)
-{
-    // The two share a rectangle, so they cannot share an input layer. A list whose rows can be
-    // clicked *through* to the panel holding it is worse than one that never opened -- and the
-    // failure is invisible in a screenshot, because the list draws correctly either way.
-    const std::unique_ptr<StudioShell> shell = defaultShell();
-
-    bool clickedBehind = false;
-    UiRect control;
-    shell->setPanelContent("details", [&](StudioFrame& frame, const UiRect& body) {
-        control = UiRect{body.left() + 8.0f, body.top() + 8.0f, 160.0f, 24.0f};
-        static const std::vector<std::string> items{"one", "two", "three"};
-        int chosen = 0;
-        (void)studioDropdown(frame, frame.ids().make("pick"), control, items, chosen);
-
-        const UiRect under{body.left() + 8.0f, body.top() + 80.0f, 160.0f, 24.0f};
-        if (studioButton(frame, frame.ids().make("under"), under, "Under").activated)
-        {
-            clickedBehind = true;
-        }
-    });
-
-    CNA_STUDIO_EXPECT(shell->floatPanel("details"));
-    shell->renderFrame(at(-1.0f, -1.0f));
-    CNA_STUDIO_EXPECT(!control.isEmpty());
-
-    // The button works while the list is closed, so the case below cannot pass for the wrong
-    // reason.
-    const UiRect behind{control.left(), control.top() + 72.0f, 160.0f, 24.0f};
-    shell->renderFrame(at(behind.centerX(), behind.centerY()));
-    shell->renderFrame(at(behind.centerX(), behind.centerY(), true));
-    shell->renderFrame(at(behind.centerX(), behind.centerY(), false));
-    CNA_STUDIO_EXPECT(clickedBehind);
-
-    clickedBehind = false;
-    shell->renderFrame(at(control.centerX(), control.centerY()));
-    shell->renderFrame(at(control.centerX(), control.centerY(), true));
-    shell->renderFrame(at(control.centerX(), control.centerY(), false));
-    CNA_STUDIO_EXPECT(shell->frame().isAnyPopupOpen());
-
-    shell->renderFrame(at(behind.centerX(), behind.centerY()));
-    shell->renderFrame(at(behind.centerX(), behind.centerY(), true));
-    shell->renderFrame(at(behind.centerX(), behind.centerY(), false));
-    CNA_STUDIO_EXPECT(!clickedBehind);
-}
-
-CNA_STUDIO_TEST(ClosingAFloatClosesEveryTabInItRatherThanOnlyTheOneShowing)
-{
-    // Leaving a window's other tabs open somewhere invisible would be a workspace the user cannot
-    // account for.
-    const std::unique_ptr<StudioShell> shell = defaultShell();
-    CNA_STUDIO_EXPECT(shell->floatPanel("details"));
-    CNA_STUDIO_EXPECT(shell->dockTree().movePanelToFloating("history", 0));
-    shell->renderFrame(at(-1.0f, -1.0f));
-    CNA_STUDIO_EXPECT_EQ(shell->dockTree().floating()[0].panels.size(), std::size_t{2});
-
-    const UiRect bounds = shell->dockTree().floating()[0].bounds;
-    const float x = bounds.right() - 12.0f;
-    const float y = bounds.top() + 12.0f;
-    shell->renderFrame(at(x, y));
-    shell->renderFrame(at(x, y, true));
-    shell->renderFrame(at(x, y, false));
-
-    CNA_STUDIO_EXPECT(shell->dockTree().floating().empty());
-    CNA_STUDIO_EXPECT(!shell->isPanelOpen("details"));
-    CNA_STUDIO_EXPECT(!shell->isPanelOpen("history"));
-}
-
-CNA_STUDIO_TEST(DockAllIsTheWayBackAndIsGreyedOutWhenThereIsNothingToRecover)
-{
-    // A window dragged almost off the screen needs one command to recover, or the answer becomes
-    // "reset the layout", which costs the user everything else they arranged.
-    const std::unique_ptr<StudioShell> shell = defaultShell();
-    CNA_STUDIO_EXPECT(!shell->actions().isEnabled(std::string{kStudioDockAllActionId}));
-
-    CNA_STUDIO_EXPECT(shell->floatPanel("details"));
-    CNA_STUDIO_EXPECT(shell->floatPanel("history"));
-    shell->renderFrame(at(-1.0f, -1.0f));
-    CNA_STUDIO_EXPECT(shell->actions().isEnabled(std::string{kStudioDockAllActionId}));
-
-    shell->invoke(std::string{kStudioDockAllActionId});
-    shell->renderFrame(at(-1.0f, -1.0f));
-
-    CNA_STUDIO_EXPECT(shell->dockTree().floating().empty());
-    CNA_STUDIO_EXPECT(shell->isPanelOpen("details"));
-    CNA_STUDIO_EXPECT(shell->isPanelOpen("history"));
-    CNA_STUDIO_EXPECT(!shell->actions().isEnabled(std::string{kStudioDockAllActionId}));
-    CNA_STUDIO_EXPECT(shell->dockTree().isWellFormed());
-}
-
-CNA_STUDIO_TEST(AFloatSurvivesSavingAndRestoringTheWorkspace)
-{
-    const std::unique_ptr<StudioShell> shell = defaultShell();
-    CNA_STUDIO_EXPECT(shell->floatPanel("details"));
-    shell->renderFrame(at(-1.0f, -1.0f));
-    const JsonValue saved = shell->saveLayout();
-
-    shell->resetLayout();
-    shell->renderFrame(at(-1.0f, -1.0f));
-    CNA_STUDIO_EXPECT(shell->dockTree().floating().empty());
-
-    std::string problem;
-    CNA_STUDIO_EXPECT(shell->loadLayout(saved, &problem));
-    CNA_STUDIO_EXPECT(problem.empty());
-    CNA_STUDIO_EXPECT_EQ(shell->dockTree().floating().size(), std::size_t{1});
-    CNA_STUDIO_EXPECT(shell->isPanelOpen("details"));
-}
-
 // ------------------------------------------------------------------------------------------------
 // Resizing the window is not an edit to the arrangement (STUDIO-04011)
 // ------------------------------------------------------------------------------------------------
 
-namespace
-{
-    /** @brief The same pointer state, in a window of a given size. */
-    UiInputState atSized(float x, float y, float width, float height, bool leftDown = false)
-    {
-        UiInputState input = at(x, y, leftDown);
-        input.displayWidth = width;
-        input.displayHeight = height;
-        return input;
-    }
-}
-
-CNA_STUDIO_TEST(ShrinkingTheWindowAndGrowingItBackLeavesTheFloatsWhereTheyWere)
-{
-    // A window dragged small -- or a laptop lid opened beside a large display -- used to carry
-    // every float into the corner and leave them there. The clamp that keeps a float reachable was
-    // writing itself back into the position it was clamping, so the arrangement was destroyed by
-    // the act of looking at it in a smaller window.
-    const std::unique_ptr<StudioShell> shell = defaultShell();
-    CNA_STUDIO_EXPECT(shell->floatPanel("details"));
-
-    // Put it somewhere a small window cannot hold.
-    shell->dockTree().floatingAt(0).x = 700.0f;
-    shell->dockTree().floatingAt(0).y = 430.0f;
-    shell->renderFrame(at(-1.0f, -1.0f));
-    const UiRect placed = shell->dockTree().floating()[0].bounds;
-
-    shell->renderFrame(atSized(-1.0f, -1.0f, 480.0f, 360.0f));
-    const UiRect squeezed = shell->dockTree().floating()[0].bounds;
-    CNA_STUDIO_EXPECT(squeezed.right() <= 480.5f);
-    CNA_STUDIO_EXPECT(squeezed.bottom() <= 360.5f);
-    CNA_STUDIO_EXPECT(squeezed.left() >= -0.5f);
-
-    shell->renderFrame(at(-1.0f, -1.0f));
-    const UiRect restored = shell->dockTree().floating()[0].bounds;
-    CNA_STUDIO_EXPECT_EQ(restored.x, placed.x);
-    CNA_STUDIO_EXPECT_EQ(restored.y, placed.y);
-    CNA_STUDIO_EXPECT_EQ(restored.width, placed.width);
-    CNA_STUDIO_EXPECT_EQ(restored.height, placed.height);
-}
-
-CNA_STUDIO_TEST(GrabbingAClampedFloatMovesItFromWhereItLooksRatherThanWhereItAskedToBe)
-{
-    // The other half of keeping the request un-clamped: while the window is small, what the user
-    // grabs is the clamped rectangle, and anchoring the drag on the request would throw the window
-    // off-screen on the first pixel of movement. Grabbing a window means "it is here now".
-    const std::unique_ptr<StudioShell> shell = defaultShell();
-    CNA_STUDIO_EXPECT(shell->floatPanel("details"));
-
-    shell->dockTree().floatingAt(0).x = 700.0f;
-    shell->dockTree().floatingAt(0).y = 430.0f;
-
-    // Big enough that the clamped float has slack to move in both directions, and small enough
-    // that it cannot sit where it was asked to. A window where the clamp pins it flush to an edge
-    // would assert nothing about the direction it is pinned in.
-    const float width = 700.0f;
-    const float height = 560.0f;
-    shell->renderFrame(atSized(-1.0f, -1.0f, width, height));
-    const UiRect clamped = shell->dockTree().floating()[0].bounds;
-    CNA_STUDIO_EXPECT(clamped.left() > 40.0f);
-    CNA_STUDIO_EXPECT(clamped.top() > 30.0f);
-
-    const UiRect title = titleBarOf(*shell, 0);
-    CNA_STUDIO_EXPECT(!title.isEmpty());
-    shell->renderFrame(atSized(title.centerX(), title.centerY(), width, height));
-    shell->renderFrame(atSized(title.centerX(), title.centerY(), width, height, true));
-    shell->renderFrame(atSized(title.centerX() - 40.0f, title.centerY() - 30.0f, width, height,
-                               true));
-
-    const UiRect moved = shell->dockTree().floating()[0].bounds;
-    CNA_STUDIO_EXPECT(std::abs((moved.left() - clamped.left()) + 40.0f) <= 1.0f);
-    CNA_STUDIO_EXPECT(std::abs((moved.top() - clamped.top()) + 30.0f) <= 1.0f);
-
-    // And the move stuck: growing the window back does not undo what the user did in the small one.
-    shell->renderFrame(atSized(title.centerX() - 40.0f, title.centerY() - 30.0f, width, height));
-    shell->renderFrame(at(-1.0f, -1.0f));
-    CNA_STUDIO_EXPECT_EQ(shell->dockTree().floating()[0].bounds.left(), moved.left());
-    CNA_STUDIO_EXPECT_EQ(shell->dockTree().floating()[0].bounds.top(), moved.top());
-}

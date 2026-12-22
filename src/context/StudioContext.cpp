@@ -2,6 +2,7 @@
 #include "CNA/Studio/Assets/EnvironmentMapDocument.hpp"
 #include "CNA/Studio/StudioContext.hpp"
 
+#include <filesystem>
 #include <fstream>
 #include <utility>
 #include <iterator>
@@ -170,6 +171,15 @@ namespace CNA::Studio
         history_.markSaved();
         log(LogSeverity::Info, "Saved scene to " + target);
         return true;
+    }
+
+    bool StudioContext::saveSceneAs(const std::string& path)
+    {
+        const std::string before = scene_.getName();
+        scene_.setName(std::filesystem::path{path}.stem().string());
+        if (saveScene(path)) { return true; }
+        scene_.setName(before);
+        return false;
     }
 
     void StudioContext::newScene(std::string name, SceneCoordinates coordinates)

@@ -25,10 +25,56 @@
 #include "CNA/Studio/Assets/ImportJobs.hpp"
 #include "CNA/Studio/Core/Json.hpp"
 #include "CNA/Studio/Core/StudioJobs.hpp"
-#include "CNA/Studio/ShellPanels/StudioShellPanels.hpp"
+#include "CNA/Studio/Assets/AssetDependencies.hpp"
+#include "CNA/Studio/Assets/AssetDocumentCache.hpp"
+#include "CNA/Studio/Assets/AssetShortcuts.hpp"
+#include "CNA/Studio/Assets/AssetWatcher.hpp"
+#include "CNA/Studio/Assets/EnvironmentMapImport.hpp"
+#include "CNA/Studio/Assets/TextureImport.hpp"
+#include "CNA/Studio/Assets/ThumbnailCache.hpp"
+#include "CNA/Studio/Core/ImageDiff.hpp"
+#include "CNA/Studio/Core/PropertyValue.hpp"
+#include "CNA/Studio/Core/StudioMath.hpp"
+#include "CNA/Studio/Core/Uuid.hpp"
+#include "CNA/Studio/Project/BuildRunner.hpp"
+#include "CNA/Studio/Project/LanguageAdapter.hpp"
+#include "CNA/Studio/Project/ProjectCreation.hpp"
+#include "CNA/Studio/Project/ProjectTemplate.hpp"
+#include "CNA/Studio/Project/RecentProjects.hpp"
+#include "CNA/Studio/Project/StudioHostRequirements.hpp"
+#include "CNA/Studio/Project/TargetProfile.hpp"
+#include "CNA/Studio/RuntimeBridge/PlayerProcess.hpp"
+#include "CNA/Studio/Scene/SceneDebugView.hpp"
+#include "CNA/Studio/Scene/SceneModels.hpp"
+#include "CNA/Studio/Scene/SceneSky.hpp"
+#include "CNA/Studio/Scene/SceneSprites3D.hpp"
+#include "CNA/Studio/Scene/SceneValidation.hpp"
+#include "CNA/Studio/Scene/SceneWireframe.hpp"
+#include "CNA/Studio/Scene/SpriteAnimation.hpp"
+#include "CNA/Studio/Scene/StudioCamera2D.hpp"
+#include "CNA/Studio/Scene/StudioCamera3D.hpp"
+#include "CNA/Studio/Scene/Tilemap.hpp"
+#include "CNA/Studio/Scene/TransformGizmos.hpp"
+#include "CNA/Studio/Scene/TransformGizmos3D.hpp"
+#include "CNA/Studio/StudioRecovery.hpp"
+#include "CNA/Studio/Ui/UiDrawData.hpp"
+#include "CNA/Studio/Ui/UiInputState.hpp"
+#include "CNA/Studio/UiCore/StudioActionRegistry.hpp"
+#include "CNA/Studio/UiCore/StudioDockTree.hpp"
+#include "CNA/Studio/UiCore/StudioPreferences.hpp"
+#include "CNA/Studio/UiCore/StudioWorkspaceStore.hpp"
+#include "CNA/Studio/UiCore/UiRect.hpp"
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <set>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
 #include "CNA/Studio/Ui/StudioLog.hpp"
 #include "CNA/Studio/StudioContext.hpp"
-#include "CNA/Studio/UiCore/StudioShell.hpp"
 
 #include <atomic>
 #include <memory>
@@ -564,185 +610,3 @@ CNA_STUDIO_TEST(AnAssetDeletedWhileQueuedLeavesTheRunRatherThanFailingIt)
     CNA_STUDIO_EXPECT(queue.getProgress() > 0.999f);
 }
 
-/**
- * End to end, through the real shell: a file changes on disk, and its facts are read again off the
- * frame. This is the assertion that the wiring is real rather than two halves that each work alone.
- *
- * It also pins the thing this task removed. The watcher used to answer a single changed file by
- * re-reading *every tracked asset in the project*, synchronously, inside the poll -- which on a
- * project of a thousand models is a full glTF parse of each of them every time somebody saves a
- * texture. The reload now reports which assets went stale and the panels queue those, so the work
- * is proportional to what changed and happens on a worker.
- */
-CNA_STUDIO_TEST(AFileChangedOnDiskHasItsFactsReadAgainOffTheFrame)
-{
-    const ScopedDirectory directory{"wired"};
-    std::error_code code;
-    std::filesystem::create_directories(directory.path() / "Assets", code);
-
-    // A BMP, because its header states its size at fixed offsets and this test is about *when* the
-    // facts are re-read rather than about parsing.
-    const auto writeBmp = [&](const std::string& name, std::int32_t width, std::int32_t height) {
-        std::vector<unsigned char> bmp;
-        const auto little32 = [&](std::uint32_t value) {
-            for (int shift = 0; shift < 32; shift += 8)
-            {
-                bmp.push_back(static_cast<unsigned char>((value >> shift) & 0xFFu));
-            }
-        };
-        bmp.push_back('B');
-        bmp.push_back('M');
-        little32(54);
-        little32(0);
-        little32(54);
-        little32(40);
-        little32(static_cast<std::uint32_t>(width));
-        little32(static_cast<std::uint32_t>(height));
-        bmp.push_back(1);
-        bmp.push_back(0);
-        bmp.push_back(24);
-        bmp.push_back(0);
-        for (int index = 0; index < 24; ++index) { bmp.push_back(0); }
-
-        // The pixel data, all zeroes, and written rather than left out on purpose: the watcher
-        // notices a change by size and modification time, and two headers of identical length
-        // rewritten within the same second are invisible to it. That is a real limit of a
-        // size-and-time stamp, and the honest way round it in a test is an edit that really does
-        // change the file's length -- which a re-export at a different size does.
-        const std::size_t rowBytes = (static_cast<std::size_t>(width) * 3u + 3u) & ~std::size_t{3};
-        bmp.insert(bmp.end(), rowBytes * static_cast<std::size_t>(height < 0 ? -height : height), 0);
-
-        std::ofstream stream{directory.path() / name, std::ios::binary};
-        stream.write(reinterpret_cast<const char*>(bmp.data()),
-                     static_cast<std::streamsize>(bmp.size()));
-    };
-
-    writeBmp("Assets/Hero.bmp", 64, 32);
-
-    StudioContext context;
-    context.getAssets().setProjectRoot(directory.path().generic_string());
-    CNA_STUDIO_EXPECT(context.getAssets().scan("Assets").succeeded);
-
-    const AssetRecord* record = context.getAssets().findByPath("Assets/Hero.bmp");
-    CNA_STUDIO_EXPECT(record != nullptr);
-    if (record == nullptr) { return; }
-    const Uuid id = record->id;
-
-    // Opening a project reads the facts once, synchronously. That is not what this is about.
-    CNA_STUDIO_EXPECT(applyImporterFacts(context.getAssets(), id));
-    const auto widthOf = [&] {
-        return PropertyValue::fromJson(context.getAssets().find(id)->importerSettings["pixelSize"],
-                                       PropertyType::Vector2)
-            .get<StudioVector2>()
-            .x;
-    };
-    CNA_STUDIO_EXPECT(widthOf() > 63.0f && widthOf() < 65.0f);
-
-    StudioLog log;
-    auto shell = std::make_unique<StudioShell>(StudioTheme::dark());
-    shell->resetLayout();
-    StudioShellPanels panels{*shell, context, log};
-
-    // Re-exported at a different size, which is the change a facts pass exists to notice.
-    writeBmp("Assets/Hero.bmp", 128, 96);
-
-    // Polled until the import queue has actually read something, rather than for a fixed number of
-    // frames: the read happens on a worker thread, and a loop counting *frames* would be counting
-    // the wrong side of an asynchronous boundary (`plan.md` STUDIO-33026).
-    for (int frame = 0; frame < 400 && panels.imports().getReadCount() == 0; ++frame)
-    {
-        panels.poll(static_cast<double>(frame));
-        panels.jobs().waitForIdle();
-    }
-
-    CNA_STUDIO_EXPECT(panels.imports().getReadCount() > 0);
-
-    // One more poll, because applying is the pump's job and the read only finished in the last one.
-    panels.poll(1000.0);
-    panels.jobs().waitForIdle();
-    panels.poll(1001.0);
-
-    CNA_STUDIO_EXPECT(widthOf() > 127.0f && widthOf() < 129.0f);
-
-    // Proportional to what changed. One file moved, so one asset was read -- not the whole project,
-    // which is what the synchronous pass this replaced would have done.
-    CNA_STUDIO_EXPECT_EQ(panels.imports().getReadCount(), std::uint64_t{1});
-}
-
-/**
- * A broken file reaches the user, through the real shell (`plan.md` STUDIO-10013).
- *
- * The worker that found it cannot log -- it is handed a job context and nothing else -- so the
- * reason travels back on the queue and the binder says it. Without this last hop the whole task is
- * a reason recorded where nobody looks.
- */
-CNA_STUDIO_TEST(AFailedImportIsReportedToTheUserOnceAndNotEveryFrame)
-{
-    const ScopedDirectory directory{"reported"};
-    std::error_code code;
-    std::filesystem::create_directories(directory.path() / "Assets", code);
-
-    const auto write = [&](const std::string& name, const std::vector<unsigned char>& bytes) {
-        std::ofstream stream{directory.path() / name, std::ios::binary};
-        stream.write(reinterpret_cast<const char*>(bytes.data()),
-                     static_cast<std::streamsize>(bytes.size()));
-    };
-
-    // A whole PNG, so the asset imports cleanly to start with.
-    std::vector<unsigned char> png{0x89u, 'P', 'N', 'G', 0x0Du, 0x0Au, 0x1Au, 0x0Au};
-    png.insert(png.end(), 18, 0);
-    png[16] = 0;  png[17] = 0;  png[18] = 0;  png[19] = 32;   // width
-    png[20] = 0;  png[21] = 0;  png[22] = 0;  png[23] = 16;   // height
-    png[24] = 8;  png[25] = 6;                                // depth, RGBA
-    write("Assets/Hero.png", png);
-
-    StudioContext context;
-    context.getAssets().setProjectRoot(directory.path().generic_string());
-    CNA_STUDIO_EXPECT(context.getAssets().scan("Assets").succeeded);
-
-    StudioLog log;
-    auto shell = std::make_unique<StudioShell>(StudioTheme::dark());
-    shell->resetLayout();
-    StudioShellPanels panels{*shell, context, log};
-
-    // Truncated where a failed copy would leave it: the signature is there and the header is not.
-    write("Assets/Hero.png", std::vector<unsigned char>{0x89u, 'P', 'N', 'G', 0x0Du, 0x0Au, 0x1Au,
-                                                        0x0Au, 0, 0, 0});
-
-    for (int frame = 0; frame < 400 && panels.imports().getFailedCount() == 0; ++frame)
-    {
-        panels.poll(static_cast<double>(frame));
-        panels.jobs().waitForIdle();
-    }
-    panels.poll(1000.0);
-
-    CNA_STUDIO_EXPECT_EQ(panels.imports().getFailedCount(), std::uint64_t{1});
-
-    const auto warningsNaming = [&](const std::string& fragment) {
-        std::size_t found = 0;
-        for (const StudioLogEntry& entry : log.entries())
-        {
-            if (entry.severity == LogSeverity::Warning
-                && entry.message.find(fragment) != std::string::npos)
-            {
-                ++found;
-            }
-        }
-        return found;
-    };
-
-    // The message names the file and says what is wrong with it. "Could not import" on its own is
-    // a line that tells somebody only that they have a problem.
-    CNA_STUDIO_EXPECT_EQ(warningsNaming("Assets/Hero.png"), std::size_t{1});
-    CNA_STUDIO_EXPECT_EQ(warningsNaming("truncated"), std::size_t{1});
-
-    // And once. Fifty more frames of the same broken file produce no more lines, because the
-    // failures are *taken* rather than read -- a list read every frame would fill the log at sixty
-    // lines a second and bury everything else in it.
-    for (int frame = 0; frame < 50; ++frame)
-    {
-        panels.poll(1001.0 + static_cast<double>(frame));
-        panels.jobs().waitForIdle();
-    }
-    CNA_STUDIO_EXPECT_EQ(warningsNaming("Assets/Hero.png"), std::size_t{1});
-}

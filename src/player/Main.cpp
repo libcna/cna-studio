@@ -26,11 +26,6 @@
 // Asked through the viewport module rather than by including CNA directly: that keeps CNA a
 // private link dependency of exactly one module, which is what makes the layering rule
 // (ANALYSIS.md decision D-03) checkable by the build graph.
-#if defined(CNA_STUDIO_HAS_CNA)
-#    include "CNA/Studio/Viewport/CnaPlayerHost.hpp"
-#    include "CNA/Studio/UiRenderer/StudioHostRenderer.hpp"
-#endif
-
 namespace
 {
     struct PlayerOptions
@@ -155,13 +150,9 @@ namespace
     /** @brief Returns the CNA backend this binary was compiled against. */
     std::string compiledBackendName()
     {
-#if defined(CNA_STUDIO_HAS_CNA)
-        return CNA::Studio::studioHostCnaRendererName();
-#else
         // Built without CNA: the protocol and state machine are exercised, nothing is drawn.
         // This is the configuration the editor's own tests run against.
         return "NONE";
-#endif
     }
 }
 
@@ -261,42 +252,6 @@ int main(int argc, char** argv)
                 request, "this cna-player build has no graphics device to capture from"));
         }
     };
-
-#if defined(CNA_STUDIO_HAS_CNA)
-    if (!options.headless)
-    {
-        CNA::Studio::CnaPlayerHostOptions hostOptions;
-        hostOptions.windowTitle = "cna-player -- " + host.getProject().getName() + " (" + backend + ")";
-        hostOptions.frameLimit = options.frameLimit;
-        hostOptions.screenshotPath = options.screenshotPath;
-        hostOptions.screenshotMinColors = options.screenshotMinColors;
-
-        const CNA::Studio::CnaPlayerHostResult result = CNA::Studio::runPlayerInWindow(
-            hostOptions, host, pumpBridge,
-            [&](const CNA::Studio::StudioMessage& message) { channel.send(message); });
-
-        if (result.errorMessage.empty())
-        {
-            std::cout << "cna-player: ran " << result.frames << " frames, " << result.spritesDrawn
-                      << " sprites and " << result.tilesDrawn << " tiles on the last one\n";
-
-            if (!options.screenshotPath.empty() && !result.screenshotWritten)
-            {
-                std::cerr << "cna-player: no screenshot was written to '" << options.screenshotPath
-                          << "'. --screenshot needs --frames, and the backend must support reading "
-                             "back its own back buffer.\n";
-                return 4;
-            }
-            return result.exitCode;
-        }
-
-        // No window to be had -- a headless container, a build machine, an X server that is not
-        // running. Falling through to the loop below runs the game with nothing drawn, which is
-        // exactly what a player built without CNA does, and keeps the editor's session alive.
-        std::cerr << "cna-player: no window available (" << result.errorMessage
-                  << "); continuing with nothing drawn\n";
-    }
-#endif
 
     while (true)
     {

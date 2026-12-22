@@ -21,7 +21,12 @@
 
 #include "CNA/Studio/Player/PlayerHost.hpp"
 #include "CNA/Studio/RuntimeBridge/MessageChannel.hpp"
-#include "CNA/Studio/RuntimeBridge/BackendComparison.hpp"
+#include "CNA/Studio/Core/ImageDiff.hpp"
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
 #include "CNA/Studio/RuntimeBridge/PlayerProcess.hpp"
 #include "CNA/Studio/Scene/BuiltinComponents.hpp"
 #include "CNA/Studio/Scene/SceneCommands.hpp"
@@ -607,173 +612,6 @@ CNA_STUDIO_TEST(TheDifferenceImageMarksTheDifferingPixelsOnADimmedCopy)
     // And a dimmed copy everywhere else, because the matching picture is the context that makes
     // the marked pixels mean anything.
     CNA_STUDIO_EXPECT_EQ(static_cast<int>(marked.pixels[0]), 50);
-}
-
-CNA_STUDIO_TEST(AComparisonNeedsMoreThanOneBackend)
-{
-    const ScratchProject project{"comparefew"};
-
-    ComparisonRequest request;
-    request.projectPath = project.projectPath;
-    request.outputDirectory = (project.directory / "comparison").generic_string();
-    request.builds = {PlayerBuild{"software", "/nowhere/cna-player-software"}};
-
-    // One player is not a comparison, and saying so beats launching it and reporting the useless
-    // truth that a backend matches itself.
-    CNA_STUDIO_EXPECT(!describeComparisonProblem(request).empty());
-
-    BackendComparison comparison;
-    CNA_STUDIO_EXPECT(!comparison.start(request, {}));
-    CNA_STUDIO_EXPECT(comparison.getState() == ComparisonState::Failed);
-    CNA_STUDIO_EXPECT(!comparison.getError().empty());
-}
-
-CNA_STUDIO_TEST(AComparisonReportsPlayersThatCannotBeLaunched)
-{
-    const ScratchProject project{"comparemissing"};
-
-    ComparisonRequest request;
-    request.projectPath = project.projectPath;
-    request.outputDirectory = (project.directory / "comparison").generic_string();
-    request.builds = {PlayerBuild{"ghost", "/nowhere/cna-player-ghost"},
-                      PlayerBuild{"phantom", "/nowhere/cna-player-phantom"}};
-    request.warmupFrames = 0;
-
-    // Refused at once rather than after the timeout: a comparison with nothing to compare has
-    // already answered, and making the user wait thirty seconds for that answer helps nobody.
-    BackendComparison comparison;
-    CNA_STUDIO_EXPECT(!comparison.start(request, {}));
-    CNA_STUDIO_EXPECT(comparison.getState() == ComparisonState::Failed);
-    CNA_STUDIO_EXPECT(!comparison.getError().empty());
-
-    // Each entry says what happened to *it*, rather than the run reporting one opaque failure:
-    // with several backends the interesting case is the one that would not launch among several
-    // that did, and that only reads correctly if every entry carries its own reason.
-    CNA_STUDIO_EXPECT_EQ(comparison.getEntries().size(), std::size_t{2});
-    for (const ComparisonEntry& entry : comparison.getEntries())
-    {
-        CNA_STUDIO_EXPECT(!entry.errorMessage.empty());
-        CNA_STUDIO_EXPECT(!entry.captured);
-    }
-    CNA_STUDIO_EXPECT(!comparison.allBackendsAgree());
-}
-
-CNA_STUDIO_TEST(AComparisonCarriesOnWithTheBackendsThatDidLaunch)
-{
-    // One backend missing is exactly the kind of thing a comparison exists to find, and it must
-    // not take the others down with it -- the run continues, and the reference moves to a player
-    // that actually started rather than staying on the one that did not.
-    const std::vector<PlayerBuild> discovered = discoverPlayerBuilds(playerDirectory().generic_string());
-    CNA_STUDIO_EXPECT(!discovered.empty());
-    if (discovered.empty()) { return; }
-
-    const ScratchProject project{"comparepartial"};
-
-    ComparisonRequest request;
-    request.projectPath = project.projectPath;
-    request.outputDirectory = (project.directory / "comparison").generic_string();
-    request.builds = {PlayerBuild{"ghost", "/nowhere/cna-player-ghost"},
-                      PlayerBuild{"real", discovered.front().executablePath}};
-    request.warmupFrames = 0;
-
-    BackendComparison comparison;
-    CNA_STUDIO_EXPECT(comparison.start(request, {}));
-
-    CNA_STUDIO_EXPECT_EQ(comparison.getEntries().size(), std::size_t{2});
-    CNA_STUDIO_EXPECT(!comparison.getEntries()[0].errorMessage.empty());
-    CNA_STUDIO_EXPECT(!comparison.getEntries()[0].isReference);
-    CNA_STUDIO_EXPECT(comparison.getEntries()[1].isReference);
-
-    double now = 0.0;
-    for (int step = 0; step < 800 && comparison.getState() != ComparisonState::Finished
-                       && comparison.getState() != ComparisonState::Failed;
-         ++step)
-    {
-        now += 0.01;
-        comparison.poll(now);
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
-    CNA_STUDIO_EXPECT(comparison.getState() == ComparisonState::Finished);
-}
-
-CNA_STUDIO_TEST(TwoRealPlayersAreComparedAgainstEachOther)
-{
-    // The end-to-end case, with the one player build this repository produces standing in for two.
-    // Pointing both entries at the same binary is not a cheat: what is being tested is the
-    // sequence -- launch, handshake, ask each for the same frame, read both back, compare -- and
-    // that sequence does not know or care that the two paths are equal. Whether two *different*
-    // backends agree is a question about CNA, and it needs two backend builds installed.
-    const ScratchProject project{"comparereal"};
-
-    const std::vector<PlayerBuild> discovered = discoverPlayerBuilds(playerDirectory().generic_string());
-    CNA_STUDIO_EXPECT(!discovered.empty());
-    if (discovered.empty()) { return; }
-
-    ComparisonRequest request;
-    request.projectPath = project.projectPath;
-    request.outputDirectory = (project.directory / "comparison").generic_string();
-    request.builds = {discovered.front(), discovered.front()};
-    request.warmupFrames = 0;
-    request.timeoutSeconds = 20.0;
-
-    // Synthetic images rather than real captures: a test binary has no graphics device, so it
-    // cannot decode a PNG -- which is exactly why the reader is injected in the first place. Every
-    // path here is the real one apart from the two bytes at the very end. The second entry's stem
-    // is made unique by the run itself, which is what lets the reader tell them apart.
-    const ImageReader reader = [](const std::string& path) {
-        ImageBuffer image = makeSolidImage(4, 4, 10, 20, 30);
-
-        // The *stem*, not the whole path: the scratch directory's name contains a Uuid, and a Uuid
-        // that happened to contain "-2" made both captures look like the second one -- which made
-        // this test pass or fail depending on random hex.
-        if (std::filesystem::path{path}.stem().generic_string().ends_with("-2"))
-        {
-            setPixel(image, 0, 0, 200, 20, 30);
-        }
-        return image;
-    };
-
-    BackendComparison comparison;
-    CNA_STUDIO_EXPECT(comparison.start(request, reader));
-
-    double now = 0.0;
-    for (int step = 0; step < 2000 && comparison.getState() != ComparisonState::Finished; ++step)
-    {
-        now += 0.01;
-        comparison.poll(now);
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
-
-    CNA_STUDIO_EXPECT(comparison.getState() == ComparisonState::Finished);
-    CNA_STUDIO_EXPECT_EQ(comparison.getEntries().size(), std::size_t{2});
-    CNA_STUDIO_EXPECT(!comparison.getReferenceBackend().empty());
-
-    // Two players were launched, handshaken and asked for the same frame over real sockets. What
-    // they answer depends on how this repository was built, and both answers are correct:
-    const bool captured = comparison.getEntries().front().captured;
-    if (captured)
-    {
-        // Built with CNA: each player really wrote a PNG. The injected reader gives the second one
-        // a different pixel, so the run must report a disagreement -- proof it compares what came
-        // back rather than assuming a match.
-        for (const ComparisonEntry& entry : comparison.getEntries())
-        {
-            CNA_STUDIO_EXPECT(entry.captured);
-            CNA_STUDIO_EXPECT(entry.errorMessage.empty());
-        }
-        CNA_STUDIO_EXPECT(!comparison.allBackendsAgree());
-        CNA_STUDIO_EXPECT_EQ(comparison.getEntries()[1].difference.differingPixels, std::size_t{1});
-    }
-    else
-    {
-        // Built without CNA: the player has no device to capture from and says so, rather than
-        // leaving the editor waiting for a reply that will never come. That refusal is the whole
-        // reason `screenshotReady` carries `written` at all.
-        for (const ComparisonEntry& entry : comparison.getEntries())
-        {
-            CNA_STUDIO_EXPECT(!entry.errorMessage.empty());
-        }
-    }
 }
 
 CNA_STUDIO_TEST(PlayerBuildDiscoveryFindsTheInstalledBinaries)

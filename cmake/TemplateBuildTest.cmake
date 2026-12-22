@@ -82,7 +82,7 @@ list(GET _projectFiles 0 _projectFile)
 # generator whose output the reader rejects would otherwise be found by a user rather than by CI.
 message(STATUS "template-build: reopening ${_projectFile}")
 execute_process(
-    COMMAND "${STUDIO}" "--project=${_projectFile}" --headless --frames=2
+    COMMAND "${STUDIO}" "--project=${_projectFile}" --check
     RESULT_VARIABLE _result
     OUTPUT_VARIABLE _output
     ERROR_VARIABLE _error)

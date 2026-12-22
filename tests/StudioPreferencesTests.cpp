@@ -12,12 +12,60 @@
 
 #include "TestHarness.hpp"
 
-#include "CNA/Studio/ShellPanels/StudioPreferencesPanel.hpp"
-#include "CNA/Studio/ShellPanels/StudioPreferencesService.hpp"
-#include "CNA/Studio/ShellPanels/StudioShellPanels.hpp"
+#include "CNA/Studio/Assets/AssetDatabase.hpp"
+#include "CNA/Studio/Assets/AssetDependencies.hpp"
+#include "CNA/Studio/Assets/AssetDocumentCache.hpp"
+#include "CNA/Studio/Assets/AssetShortcuts.hpp"
+#include "CNA/Studio/Assets/AssetWatcher.hpp"
+#include "CNA/Studio/Assets/EnvironmentMapImport.hpp"
+#include "CNA/Studio/Assets/ImportJobs.hpp"
+#include "CNA/Studio/Assets/TextureImport.hpp"
+#include "CNA/Studio/Assets/ThumbnailCache.hpp"
+#include "CNA/Studio/Core/ImageDiff.hpp"
+#include "CNA/Studio/Core/PropertyValue.hpp"
+#include "CNA/Studio/Core/StudioJobs.hpp"
+#include "CNA/Studio/Core/StudioMath.hpp"
+#include "CNA/Studio/Core/Uuid.hpp"
+#include "CNA/Studio/Project/BuildRunner.hpp"
+#include "CNA/Studio/Project/LanguageAdapter.hpp"
+#include "CNA/Studio/Project/ProjectCreation.hpp"
+#include "CNA/Studio/Project/ProjectTemplate.hpp"
+#include "CNA/Studio/Project/RecentProjects.hpp"
+#include "CNA/Studio/Project/StudioHostRequirements.hpp"
+#include "CNA/Studio/Project/TargetProfile.hpp"
+#include "CNA/Studio/RuntimeBridge/PlayerProcess.hpp"
+#include "CNA/Studio/Scene/SceneDebugView.hpp"
+#include "CNA/Studio/Scene/SceneModels.hpp"
+#include "CNA/Studio/Scene/SceneSky.hpp"
+#include "CNA/Studio/Scene/SceneSprites3D.hpp"
+#include "CNA/Studio/Scene/SceneValidation.hpp"
+#include "CNA/Studio/Scene/SceneWireframe.hpp"
+#include "CNA/Studio/Scene/SpriteAnimation.hpp"
+#include "CNA/Studio/Scene/StudioCamera2D.hpp"
+#include "CNA/Studio/Scene/StudioCamera3D.hpp"
+#include "CNA/Studio/Scene/Tilemap.hpp"
+#include "CNA/Studio/Scene/TransformGizmos.hpp"
+#include "CNA/Studio/Scene/TransformGizmos3D.hpp"
+#include "CNA/Studio/StudioRecovery.hpp"
+#include "CNA/Studio/Ui/StudioLog.hpp"
+#include "CNA/Studio/Ui/UiDrawData.hpp"
+#include "CNA/Studio/Ui/UiInputState.hpp"
+#include "CNA/Studio/UiCore/StudioActionRegistry.hpp"
+#include "CNA/Studio/UiCore/StudioDockTree.hpp"
+#include "CNA/Studio/UiCore/StudioWorkspaceStore.hpp"
+#include "CNA/Studio/UiCore/UiRect.hpp"
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
 #include "CNA/Studio/StudioContext.hpp"
 #include "CNA/Studio/UiCore/StudioPreferences.hpp"
-#include "CNA/Studio/UiCore/StudioShell.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -30,18 +78,6 @@ namespace
 {
     constexpr float kWidth = 1280.0f;
     constexpr float kHeight = 720.0f;
-
-    UiInputState at(float x, float y, bool leftDown = false)
-    {
-        UiInputState input;
-        input.displayWidth = kWidth;
-        input.displayHeight = kHeight;
-        input.mouseX = x;
-        input.mouseY = y;
-        input.mouseInWindow = true;
-        input.setMouseDown(UiMouseButton::Left, leftDown);
-        return input;
-    }
 
     /** @brief A preferences file in a temporary directory, removed on the way out. */
     class ScopedPreferences
@@ -102,18 +138,6 @@ namespace
         return preferences;
     }
 
-    struct Harness
-    {
-        StudioContext context;
-        StudioLog log;
-        StudioShell shell;
-        StudioShellPanels panels{shell, context, log};
-
-        Harness() { shell.resetLayout(); }
-
-        void frame() { shell.renderFrame(at(-1.0f, -1.0f)); }
-        void poll() { panels.poll(0.0); }
-    };
 }
 
 // --- The model ---------------------------------------------------------------------------------
@@ -318,92 +342,6 @@ CNA_STUDIO_TEST(AShortcutThisBuildCannotParseIsSkippedRatherThanGuessedAt)
 
 // --- The panel ---------------------------------------------------------------------------------
 
-CNA_STUDIO_TEST(ThePreferencesPanelDrawsAndIsNotAnEmptyRectangle)
-{
-    Harness harness;
-    CNA_STUDIO_EXPECT(harness.shell.openPanel("preferences"));
-    CNA_STUDIO_EXPECT(harness.shell.activatePanel("preferences"));
-    harness.frame();
-
-    CNA_STUDIO_EXPECT(harness.shell.hasPanelContent("preferences"));
-    CNA_STUDIO_EXPECT(harness.shell.frame().drawData().getTotalCommandCount() > 0);
-    CNA_STUDIO_EXPECT_EQ(harness.shell.frame().phaseViolations(), std::size_t{0});
-}
-
-CNA_STUDIO_TEST(ChangingAPreferenceReachesTheThemeImmediately)
-{
-    // Applied as it is changed rather than on an OK button: a preferences page with Apply is one
-    // where the user finds out whether they liked it only after committing to it.
-    Harness harness;
-    harness.panels.preferences().theme = "light";
-    harness.panels.preferences().uiScale = 2.0f;
-
-    StudioPreferences saved;
-    bool wrote = false;
-    harness.panels.userPreferences().setSaveSink([&](const StudioPreferences& preferences, std::string*) {
-        saved = preferences;
-        wrote = true;
-        return true;
-    });
-
-    harness.panels.userPreferences().apply();
-    CNA_STUDIO_EXPECT(wrote);
-    CNA_STUDIO_EXPECT_EQ(saved.theme, std::string{"light"});
-    CNA_STUDIO_EXPECT_EQ(harness.shell.theme().scale(), 2.0f);
-}
-
-CNA_STUDIO_TEST(APreferenceThatCouldNotBeSavedStillTookEffect)
-{
-    // Applied before it is persisted, so a write that fails leaves the user looking at what they
-    // chose -- they can see it worked and decide what to do about the file.
-    Harness harness;
-    harness.panels.preferences().theme = "light";
-    harness.panels.userPreferences().setSaveSink([](const StudioPreferences&, std::string* problem) {
-        if (problem != nullptr) { *problem = "the disk is full"; }
-        return false;
-    });
-
-    harness.panels.userPreferences().apply();
-    CNA_STUDIO_EXPECT(!harness.log.entries().empty());
-    CNA_STUDIO_EXPECT(harness.log.entries().back().message.find("the disk is full")
-                      != std::string::npos);
-}
-
-CNA_STUDIO_TEST(ResettingPreferencesAsksFirst)
-{
-    // The one control here that discards decisions the user made deliberately; every other change
-    // is a single value they can put back.
-    Harness harness;
-    harness.panels.preferences().theme = "light";
-    harness.panels.preferences().cameraSpeed = 3.0f;
-
-    StudioPreferencesPanelContext context;
-    StudioShortcutEditorState shortcuts;
-    StudioFrame probe{StudioTheme::dark()};
-    runStudioFrame(probe, at(-1.0f, -1.0f), [&](StudioFrame& frame) {
-        (void)studioPreferencesPanel(frame, UiRect{0.0f, 0.0f, 400.0f, 600.0f},
-                                     harness.panels.preferences(), context, shortcuts);
-    });
-
-    // The panel reports the request rather than acting on it.
-    CNA_STUDIO_EXPECT_EQ(harness.panels.preferences().cameraSpeed, 3.0f);
-}
-
-CNA_STUDIO_TEST(TheOpenWithRowOffersTheLayoutsThatExist)
-{
-    Harness harness;
-    harness.shell.setSavedLayouts({StudioNamedLayout{"Animation", harness.shell.saveLayout()},
-                                   StudioNamedLayout{"Debug", harness.shell.saveLayout()}});
-    CNA_STUDIO_EXPECT(harness.shell.openPanel("preferences"));
-    CNA_STUDIO_EXPECT(harness.shell.activatePanel("preferences"));
-    harness.frame();
-
-    // Drawn without a phase violation with real layouts in it, which is what the row is for: the
-    // list is the shell's, not a copy the panel keeps.
-    CNA_STUDIO_EXPECT_EQ(harness.shell.frame().phaseViolations(), std::size_t{0});
-    CNA_STUDIO_EXPECT_EQ(harness.shell.savedLayouts().size(), std::size_t{2});
-}
-
 // ------------------------------------------------------------------------------------------------
 // The preferences service on its own (STUDIO-02057)
 //
@@ -413,99 +351,3 @@ CNA_STUDIO_TEST(TheOpenWithRowOffersTheLayoutsThatExist)
 // and a lambda.
 // ------------------------------------------------------------------------------------------------
 
-CNA_STUDIO_TEST(ThePreferencesServiceRunsWithNoShellAndNoPanels)
-{
-    StudioLog log;
-    StudioPreferencesService preferences{log, nullptr};
-
-    CNA_STUDIO_EXPECT_EQ(preferences.model().theme, std::string{"dark"});
-    CNA_STUDIO_EXPECT_EQ(preferences.theme().scale(), 1.0f);
-
-    // Nowhere to write and nothing to show is not a failure, and is not logged as one.
-    CNA_STUDIO_EXPECT(!preferences.apply());
-    CNA_STUDIO_EXPECT(log.entries().empty());
-
-    preferences.model().theme = "light";
-    preferences.model().uiScale = 1.5f;
-    CNA_STUDIO_EXPECT_EQ(preferences.theme().scale(), 1.5f);
-
-    // An unknown name reads as the default rather than as a corrupt file: the file stores a name
-    // so that it survives a retheme, and a name is exactly the thing that can go stale.
-    preferences.model().theme = "solarized-midnight";
-    CNA_STUDIO_EXPECT(preferences.theme().scale() == 1.5f);
-}
-
-CNA_STUDIO_TEST(APreferenceIsAppliedBeforeItIsPersistedEvenWhenTheWriteFails)
-{
-    // The ordering is the rule, and the sink is what lets it be asserted: a service that called
-    // shell.setTheme() directly would need a shell to check the order it does two things in.
-    StudioLog log;
-    std::vector<float> appliedScales;
-    StudioPreferencesService preferences{
-        log, [&appliedScales](StudioTheme theme) { appliedScales.push_back(theme.scale()); }};
-
-    bool appliedBeforeTheWrite = false;
-    preferences.setSaveSink([&](const StudioPreferences&, std::string* problem) {
-        appliedBeforeTheWrite = !appliedScales.empty();
-        if (problem != nullptr) { *problem = "the disk is full"; }
-        return false;
-    });
-
-    preferences.model().uiScale = 2.0f;
-    CNA_STUDIO_EXPECT(!preferences.apply());
-
-    CNA_STUDIO_EXPECT(appliedBeforeTheWrite);
-    CNA_STUDIO_EXPECT_EQ(appliedScales.size(), std::size_t{1});
-    CNA_STUDIO_EXPECT_EQ(appliedScales.front(), 2.0f);
-
-    // And the failure is said. Silence would leave a user whose theme reverts on the next launch
-    // with no way to find out why.
-    CNA_STUDIO_EXPECT(!log.entries().empty());
-    CNA_STUDIO_EXPECT(log.entries().back().message.find("the disk is full") != std::string::npos);
-}
-
-CNA_STUDIO_TEST(AResetAppliesAndPersistsRatherThanOnlyChangingTheRecord)
-{
-    // reset() rather than assigning a default-constructed model, so that the reset cannot be done
-    // without the apply. A reset that changed the record and not the screen is the one a user
-    // reports as "Reset did nothing".
-    StudioLog log;
-    std::vector<StudioTheme> applied;
-    StudioPreferences written;
-    StudioPreferencesService preferences{
-        log, [&applied](StudioTheme theme) { applied.push_back(std::move(theme)); }};
-    preferences.setSaveSink([&written](const StudioPreferences& saved, std::string*) {
-        written = saved;
-        return true;
-    });
-
-    preferences.model().theme = "light";
-    preferences.model().uiScale = 2.0f;
-    preferences.model().autosaveSeconds = 7;
-    CNA_STUDIO_EXPECT(preferences.apply());
-
-    preferences.reset();
-    CNA_STUDIO_EXPECT_EQ(preferences.model().theme, std::string{"dark"});
-    CNA_STUDIO_EXPECT_EQ(preferences.model().autosaveSeconds, StudioPreferences{}.autosaveSeconds);
-    CNA_STUDIO_EXPECT_EQ(applied.size(), std::size_t{2});
-    CNA_STUDIO_EXPECT_EQ(applied.back().scale(), 1.0f);
-    CNA_STUDIO_EXPECT_EQ(written.theme, std::string{"dark"});
-}
-
-CNA_STUDIO_TEST(TheShellStillSpeaksForThePreferencesServiceItOwns)
-{
-    // The forwarding half. preferences() is the one forwarder kept, for the reason build() keeps
-    // one onto BuildProcess: it is what every panel and every test already spells. It must be the
-    // service's model rather than a copy, or the panel would edit one and the theme read another.
-    Harness harness;
-    CNA_STUDIO_EXPECT(&harness.panels.preferences() == &harness.panels.userPreferences().model());
-
-    const StudioShellPanels& constPanels = harness.panels;
-    CNA_STUDIO_EXPECT(&constPanels.preferences() == &constPanels.userPreferences().model());
-
-    // And the shell is what the theme sink reaches, which is the one thing the extraction had to
-    // keep working.
-    harness.panels.preferences().uiScale = 1.25f;
-    CNA_STUDIO_EXPECT(harness.panels.userPreferences().apply() == false);   // no sink to write to
-    CNA_STUDIO_EXPECT_EQ(harness.shell.theme().scale(), 1.25f);
-}

@@ -195,8 +195,7 @@ CNA_STUDIO_TEST(OnlyTheCnaLinkedModulesIncludeCnaHeaders)
     // Until 2026-12-22 this searched text whose string literals had been removed, and so never saw
     // an include in quotes, which is how nearly all of them are written.
     expectNoInclude({"src", "include"}, {"Microsoft/Xna/", "CNA/Graphics", "CNA/Platform/"},
-                    {"src/viewport/", "src/ui-renderer/",
-                     // The new editor's window. What it shows is decided in cna-studio-editor-core.
+                    {// The editor's window. What it shows is decided in cna-studio-editor-core.
                      "src/editor/EditorGame.", "src/editor/Main.cpp", "src/editor/ViewPainter.cpp",
                      // Compiled into the user's game, not into Studio.
                      "include/CNA/Studio/Runtime/SceneLoader.hpp"},
@@ -221,25 +220,16 @@ CNA_STUDIO_TEST(TheEditorsSessionNeedsNoWindow)
     }
 }
 
-CNA_STUDIO_TEST(TheNewEditorUsesNothingOfTheOldInterface)
+CNA_STUDIO_TEST(TheInterfaceOf10StaysGone)
 {
-    // So that the old one can be deleted. The two share how the user has set Studio up, which is
-    // cna-studio-workspace and draws nothing.
-    std::size_t violations = 0;
-    for (const SourceFile& file : collectSources({"src/editor", "include/CNA/Studio/Editor"}))
+    // Removed on 2026-12-22, once the editor did all that worked in it. Two interfaces in one tree
+    // is how a fix lands in the one nobody runs.
+    for (const char* directory : {"src/shell-panels", "src/ui-renderer", "src/viewport", "include/CNA/Studio/ShellPanels",
+                                  "include/CNA/Studio/UiRenderer", "include/CNA/Studio/Viewport"})
     {
-        for (const Include& include : includesIn(file.text))
-        {
-            const bool old = include.path.starts_with("CNA/Studio/UiCore/") || include.path.starts_with("CNA/Studio/ShellPanels/")
-                          || include.path.starts_with("CNA/Studio/UiRenderer/") || include.path.starts_with("CNA/Studio/Viewport/");
-            const bool shared = include.path == "CNA/Studio/UiCore/StudioDockTree.hpp" || include.path == "CNA/Studio/UiCore/StudioWorkspaceStore.hpp"
-                             || include.path == "CNA/Studio/UiCore/StudioPreferences.hpp" || include.path == "CNA/Studio/UiCore/StudioActionRegistry.hpp";
-            if (!old || shared) { continue; }
-            ++violations;
-            CnaStudioTest::reportFailure(__FILE__, __LINE__, file.relativePath + ":" + std::to_string(include.line) + " includes " + include.path + " of the 1.0 interface.");
-        }
+        if (!std::filesystem::exists(sourceRoot() / directory)) { continue; }
+        CnaStudioTest::reportFailure(__FILE__, __LINE__, std::string{directory} + " is back. The interface of Studio is src/editor.");
     }
-    CNA_STUDIO_EXPECT_EQ(violations, std::size_t{0});
 }
 
 CNA_STUDIO_TEST(AGameNeedsNoEditor)
@@ -314,35 +304,18 @@ CNA_STUDIO_TEST(TheNativeStudioUiHasNoDearImGuiDependency)
     CNA_STUDIO_EXPECT_EQ(violations, std::size_t{0});
 }
 
-CNA_STUDIO_TEST(ThePlayerDependsOnNoUiRenderBackend)
+CNA_STUDIO_TEST(ThePlayersDrawNoEditor)
 {
-    // `plan.md` STUDIO-04027. The player runs the user's game and draws no editor UI at all, so it
-    // has no business linking one of Studio's UI render backends -- and for six phases it linked
-    // the classic one, for a single static that answered a different question: which *CNA*
-    // renderer the binary was compiled against.
-    //
-    // That is the conflation `docs/UI-RENDER-PATH.md` exists to name. It matters beyond tidiness:
-    // a UI backend is choosable and deletable (this is the task that deletes one), and a game
-    // runtime that depends on which one Studio picked is a game runtime that has to be rebuilt
-    // when the editor changes its mind. `studioHostCnaRendererName()` answers layer 3 and nothing
-    // else, which is why the player can call it and this can forbid the rest.
-    const std::size_t violations =
-        expectAbsent({"src/player"}, "CnaUiRenderer",
-                     "The player draws no editor UI. If it needs which CNA renderer this build "
-                     "uses, that is studioHostCnaRendererName() in UiRenderer/StudioHostRenderer.hpp.")
-        + expectAbsent({"src/player"}, "StudioModernUiRenderer",
-                       "The player draws no editor UI.")
-        + expectAbsent({"src/player"}, "StudioUiRenderBackend",
-                       "The player draws no editor UI.");
-    CNA_STUDIO_EXPECT_EQ(violations, std::size_t{0});
+    // Whatever runs a game must not have to be rebuilt because the editor changed.
+    expectNoInclude({"src/player", "src/scene-player"}, {"CNAUI/", "CNA/Studio/Ui/", "CNA/Studio/UiCore/", "CNA/Studio/Editor/"}, {},
+                    "A player contains no part of the editor.");
 }
 
-CNA_STUDIO_TEST(TheNativeStudioUiIsCnaFree)
+CNA_STUDIO_TEST(TheWorkspaceOfTheUserIsCnaFree)
 {
-    // The property that keeps the UI workstream testable: layout, identity, focus and hit-testing
-    // are all decided by code that runs in CI with no GPU. Only the pixels need a device.
+    // Panel arrangement, shortcuts and preferences are decided by code that runs with no GPU.
     expectNoInclude({"src/ui-core", "include/CNA/Studio/UiCore"}, {"Microsoft/Xna/", "CNA/Graphics", "CNA/Platform/"}, {},
-                    "cna-studio-ui-core must stay CNA-free and headless-testable.");
+                    "cna-studio-workspace must stay CNA-free and headless-testable.");
 }
 
 /**
@@ -352,9 +325,7 @@ CNA_STUDIO_TEST(TheNativeStudioUiIsCnaFree)
  * change Ctrl+Z cannot reach -- and a user who finds *one* such change stops trusting undo for all
  * of them, which costs far more than the edit.
  *
- * It was already true when this guard was written: nothing in `src/shell-panels`, `src/ui-core` or
- * `src/viewport` touches `SceneDocument`'s mutating API. That is exactly when a guard is worth
- * adding -- a rule with no violations is cheap to enforce and expensive to restore once it has one.
+ * A rule with no violations is cheap to enforce and expensive to restore once it has one.
  *
  * The allow-list is closed and every entry carries its reason, so adding to it is a decision
  * somebody makes in review rather than a pattern that quietly stops complaining.
@@ -379,8 +350,6 @@ CNA_STUDIO_TEST(OnlyCommandsChangeTheEditedScene)
         {"src/context/StudioContext.cpp",
          "the default camera of a brand-new scene, before there is a document to undo into; and types "
          "the game's build gave to values, which change how they are read and not what they are"},
-        {"src/app/Main.cpp",
-         "benchmark scenario setup; routing it through the history would be measuring the history"},
         {"src/player/PlayerHost.cpp",
          "the player's own runtime scene, which is not the document being edited"},
     };
@@ -758,197 +727,17 @@ CNA_STUDIO_TEST(TheLanguageSeamStillCarriesEveryBoundaryItWasIntroducedFor)
     }
 }
 
-/**
- * @brief Every field `EffectLighting` carries is read by the one pass that applies it.
- *
- * `plan.md` STUDIO-20004. The reduction is CNA-free and fully tested; *applying* it needs a
- * device, so the model pass cannot be asserted on headlessly and its half of the contract is the
- * half that quietly went missing. `ambientOverridesDefault` was added because exactly that had
- * happened one field over: the scene's ambient was computed correctly, written into the draw, and
- * dropped on the floor by a path that returned early.
- *
- * A source scan rather than a behavioural test, and it is honest about being one: it cannot say
- * the field is applied *correctly*, only that `CnaModelPass` mentions it at all. That is the
- * difference between a field nobody wired up and a field wired up wrongly, and only the first of
- * those is invisible to every other test in the suite.
- */
-CNA_STUDIO_TEST(TheModelPassReadsEveryFieldTheLightingReductionFillsIn)
+/** @brief Shadows are drawn by the runtime's renderer: it generates a map *and* samples it. */
+CNA_STUDIO_TEST(ShadowsAreDrawnByTheRuntime)
 {
-    std::ifstream pass{sourceRoot() / "src" / "viewport" / "CnaModelPass.cpp", std::ios::binary};
-    const std::string source{std::istreambuf_iterator<char>{pass},
-                             std::istreambuf_iterator<char>{}};
-    CNA_STUDIO_EXPECT(!source.empty());
-
-    // Named rather than parsed out of the header: a list somebody has to extend when they add a
-    // field is a list they extend while the field is still fresh in their mind, and a parser would
-    // silently start covering nothing the day the header's formatting changed.
-    static const char* const kFields[] = {
-        "useDefaultLighting", "ambientColor", "ambientOverridesDefault", "lightCount",
-        "hasPunctual", "punctual",
-    };
-
-    for (const char* field : kFields)
-    {
-        if (source.find(field) == std::string::npos)
-        {
-            CnaStudioTest::reportFailure(__FILE__, __LINE__,
-                std::string{"CnaModelPass.cpp never mentions EffectLighting::"} + field
-                + ", so the reduction fills it in and nothing applies it.");
-        }
-    }
-
-    // And the same question one layer up (`plan.md` STUDIO-20007). `GameView::perspective` is
-    // decided over the document and tested there; whether the host *acts* on it is a call into a
-    // device, and the defect this row fixed was precisely that nothing acted on the projection at
-    // all -- the game view ran the 2D sprite pass whatever the camera said, so a 3D project
-    // previewed as its clear colour and nothing else.
-    std::ifstream hostFile{sourceRoot() / "src" / "viewport" / "CnaStudioShellHost.cpp",
-                           std::ios::binary};
-    const std::string host{std::istreambuf_iterator<char>{hostFile},
-                           std::istreambuf_iterator<char>{}};
-    CNA_STUDIO_EXPECT(!host.empty());
-
-    for (const char* mention : {"perspective", "renderGame3D"})
-    {
-        if (host.find(mention) == std::string::npos)
-        {
-            CnaStudioTest::reportFailure(__FILE__, __LINE__,
-                std::string{"CnaStudioShellHost.cpp never mentions '"} + mention
-                + "', so a perspective game camera is decided over the document and drawn by "
-                  "nothing.");
-        }
-    }
-}
-
-/**
- * @brief Shadows are drawn by the runtime's renderer, and the 1.0 viewport says that it draws none.
- *
- * CNA 0.3.0 retired the engine layer the 1.0 viewport made its shadows and sky with. A pass that
- * reported a number for something it no longer draws would hide that, so both halves are held here:
- * the new renderer generates a map *and* samples it, and the old one answers zero.
- */
-CNA_STUDIO_TEST(ShadowsAreDrawnByTheRuntimeAndTheOldViewportClaimsNone)
-{
-    std::ifstream runtimeFile{sourceRoot() / "gameplay" / "src" / "SceneRenderer.cpp", std::ios::binary};
-    const std::string runtime{std::istreambuf_iterator<char>{runtimeFile},
-                              std::istreambuf_iterator<char>{}};
+    std::ifstream file{sourceRoot() / "gameplay" / "src" / "SceneRenderer.cpp", std::ios::binary};
+    const std::string runtime{std::istreambuf_iterator<char>{file}, {}};
     for (const char* mention : {"ShadowMap", "->Render(", "castShadows", "SuggestedBias", "setShadowDepthBiasEXT"})
     {
         if (runtime.find(mention) == std::string::npos)
         {
             CnaStudioTest::reportFailure(__FILE__, __LINE__,
                 std::string{"SceneRenderer.cpp never mentions '"} + mention + "', so shadows are half a feature.");
-        }
-    }
-
-    std::ifstream passFile{sourceRoot() / "src" / "viewport" / "CnaModelPass.cpp", std::ios::binary};
-    const std::string pass{std::istreambuf_iterator<char>{passFile},
-                           std::istreambuf_iterator<char>{}};
-    CNA_STUDIO_EXPECT(!pass.empty());
-    for (const char* retired : {"EnvironmentProcessor", "Skybox ", "setShadowMapEXT"})
-    {
-        CNA_STUDIO_EXPECT(stripCommentsAndStrings(pass).find(retired) == std::string::npos);
-    }
-
-    // **The CNA extensions go through `IShadowReceiverEXT`, never through `PbrEffect`.** Both
-    // effects implement that interface -- punctual lights and shadow maps alike -- and this build
-    // draws through `BasicEffect` (`kPreferPbrEffect` is false). So reaching an EXT setter through
-    // the concrete `pbr` pointer compiles, passes review, and switches the feature off on the only
-    // path anybody runs. That is exactly how STUDIO-20003 first shipped, and it is the same
-    // mistake as the withdrawn gaps G-13 and G-14: one type's header read as if it were the API.
-    //
-    // **One exemption, and it is the fact that makes the rule worth stating.**
-    // `setImageBasedLightEXT` is declared on `PbrEffect` and `SkinnedPbrEffect` and on *nothing*
-    // else -- it is not on `IShadowReceiverEXT`, where the punctual light and the shadow map live.
-    // So image-based lighting is genuinely PBR-only, the concrete pointer is the only way to reach
-    // it, and a `BasicEffect` build draws the sky without being lit by it (`plan.md`
-    // STUDIO-20005). The editor says so through `studioEnvironmentCapabilityIssues` rather than
-    // leaving it to be discovered, which is what makes the exemption acceptable rather than a hole.
-    static const char* const kPbrOnlySetters[] = {"pbr->setImageBasedLightEXT"};
-
-    if (pass.find("pbr->set") != std::string::npos
-        && pass.find("EXT(") != std::string::npos)
-    {
-        std::size_t at = pass.find("pbr->set");
-        while (at != std::string::npos)
-        {
-            const std::size_t end = pass.find('(', at);
-            const bool exempt =
-                end != std::string::npos
-                && std::any_of(std::begin(kPbrOnlySetters), std::end(kPbrOnlySetters),
-                               [&](const char* allowed) {
-                                   return pass.compare(at, end - at, allowed) == 0;
-                               });
-
-            if (!exempt && end != std::string::npos
-                && pass.compare(end - 3, 3, "EXT") == 0)
-            {
-                CnaStudioTest::reportFailure(__FILE__, __LINE__,
-                    "CnaModelPass.cpp reaches a CNA extension through the concrete PbrEffect ('"
-                    + pass.substr(at, end - at)
-                    + "'). BasicEffect implements IShadowReceiverEXT too, and this build draws "
-                      "through BasicEffect, so that call never runs. Use shadowReceiver().");
-            }
-            at = pass.find("pbr->set", at + 1);
-        }
-    }
-
-    // And the ordering the whole thing rests on: `ShadowMap::end` restores the *back buffer*, not
-    // whatever was bound when the pass started, so the shadow pass has to run before the scene's
-    // target is bound. Called after it, the rest of the frame draws into the window -- a defect
-    // whose symptom is the editor's own chrome flickering, nowhere near the shadow code.
-    std::ifstream rendererFile{sourceRoot() / "src" / "viewport" / "CnaSceneRenderer.cpp",
-                               std::ios::binary};
-    const std::string renderer{std::istreambuf_iterator<char>{rendererFile},
-                               std::istreambuf_iterator<char>{}};
-    CNA_STUDIO_EXPECT(!renderer.empty());
-
-    // The sky is drawn *inside* the scene's target and before the models, which is the opposite
-    // constraint to the shadow map's and is just as easy to get backwards. `Skybox` draws a
-    // fullscreen triangle with no depth configuration, so drawn after the models it would erase
-    // them -- a defect whose symptom is a viewport showing only sky.
-    const std::size_t skyCall = renderer.find("renderSky");
-    const std::size_t modelCall = renderer.find("modelPass.render(models)");
-    if (skyCall == std::string::npos)
-    {
-        CnaStudioTest::reportFailure(__FILE__, __LINE__,
-            "CnaSceneRenderer.cpp never calls renderSky, so a scene with an environment map draws "
-            "no sky however complete the pass below it is.");
-    }
-    else if (modelCall != std::string::npos && skyCall > modelCall)
-    {
-        CnaStudioTest::reportFailure(__FILE__, __LINE__,
-            "CnaSceneRenderer.cpp draws the sky after the models. Skybox draws a fullscreen "
-            "triangle with no depth test, so it would erase them.");
-    }
-
-    const std::size_t shadowCall = renderer.find("renderShadowMap");
-    if (shadowCall == std::string::npos)
-    {
-        CnaStudioTest::reportFailure(__FILE__, __LINE__,
-            "CnaSceneRenderer.cpp never calls renderShadowMap, so the 3D view draws no shadows "
-            "however complete the pass below it is.");
-    }
-    else
-    {
-        const std::size_t bind = renderer.find("SetRenderTarget(impl_->target.get())", shadowCall);
-        const std::size_t earlierBind = renderer.rfind("SetRenderTarget(impl_->target.get())",
-                                                       shadowCall);
-        CNA_STUDIO_EXPECT(bind != std::string::npos);
-
-        // There are earlier binds in this file -- the 2D pass has one -- so "no bind before it"
-        // is not the question. The question is whether the *next* thing after the shadow call is
-        // the bind rather than the other way round, within the same function, which is what the
-        // distance to each side measures.
-        const std::size_t forward = bind - shadowCall;
-        const std::size_t backward =
-            earlierBind == std::string::npos ? forward + 1 : shadowCall - earlierBind;
-        if (backward < forward)
-        {
-            CnaStudioTest::reportFailure(__FILE__, __LINE__,
-                "CnaSceneRenderer.cpp calls renderShadowMap after binding the scene's render "
-                "target. ShadowMap::end restores the back buffer, so everything drawn afterwards "
-                "goes to the window instead of the viewport's texture.");
         }
     }
 }
@@ -984,9 +773,6 @@ CNA_STUDIO_TEST(EveryAuthoredFileIsWrittenAtomically)
         {"src/project/ProjectCreation.cpp",
          "writes a zero-byte probe to find out whether a directory is writable, and deletes it "
          "immediately"},
-        {"src/app/Main.cpp",
-         "generates benchmark scaffolding -- a placeholder bitmap and stub asset files -- which "
-         "no user authored and nobody can lose"},
     };
 
     std::size_t violations = 0;
@@ -1392,22 +1178,9 @@ namespace
  */
 CNA_STUDIO_TEST(EveryDocumentMutationGoesThroughACommand)
 {
-    struct Exemption
-    {
-        const char* file;
-        const char* because;
-    };
-
-    static const Exemption kExemptions[] = {
-        {"src/app/Main.cpp",
-         "builds the UI benchmark's scenes -- a thousand entities pushed in to measure drawing, "
-         "not a gesture a user made, and nothing a user could undo"},
-    };
-
     // The directories that *consume* documents. The ones holding commands and documents are not
     // scanned, for the reason the doc comment gives.
-    static const char* const kConsumers[] = {"src/shell-panels", "src/ui-core", "src/app",
-                                             "src/viewport", "src/player"};
+    static const char* const kConsumers[] = {"src/editor", "src/ui-core", "src/app", "src/player"};
 
     std::size_t scanned = 0;
     std::size_t violations = 0;
@@ -1417,13 +1190,6 @@ CNA_STUDIO_TEST(EveryDocumentMutationGoesThroughACommand)
         for (const SourceFile& file : collectSources({directory}))
         {
             ++scanned;
-
-            const bool exempt =
-                std::any_of(std::begin(kExemptions), std::end(kExemptions),
-                            [&file](const Exemption& allowed) {
-                                return file.relativePath.find(allowed.file) != std::string::npos;
-                            });
-            if (exempt) { continue; }
 
             // Comments and strings stripped, so a sentence *about* the rule is not a breach of it.
             const std::string code = stripCommentsAndStrings(file.text);
@@ -1473,20 +1239,6 @@ CNA_STUDIO_TEST(EveryDocumentMutationGoesThroughACommand)
 
         // `settle()` is not `setTitle()`: a prefix without the capital is a different word.
         CNA_STUDIO_EXPECT(findDocumentMutations("context.getScene().settled();").empty());
-    }
-
-    // The exemptions are live, for the reason the atomic-write guard gives.
-    for (const Exemption& allowed : kExemptions)
-    {
-        std::ifstream stream{sourceRoot() / allowed.file, std::ios::binary};
-        const std::string contents{std::istreambuf_iterator<char>{stream},
-                                   std::istreambuf_iterator<char>{}};
-        if (findDocumentMutations(stripCommentsAndStrings(contents)).empty())
-        {
-            CnaStudioTest::reportFailure(__FILE__, __LINE__,
-                std::string{allowed.file} + " is exempted from D-06 because it " + allowed.because
-                + ", and it no longer changes a document directly at all. Remove the exemption.");
-        }
     }
 }
 
@@ -2636,7 +2388,7 @@ CNA_STUDIO_TEST(EveryCoreSubsystemIsBuiltAndTestedWithoutCna)
     const std::size_t dependenciesEnd = cmake.find("\nendif()", dependencies);
     CNA_STUDIO_EXPECT(dependencies != std::string::npos && dependenciesEnd != std::string::npos);
     CNA_STUDIO_EXPECT(cmake.substr(dependencies, dependenciesEnd - dependencies).find("add_library(") == std::string::npos);
-    const std::size_t gate = cmake.find("\nif(CNA_STUDIO_WITH_CNA)", dependenciesEnd);
+    const std::size_t gate = cmake.find("\nif(CNA_STUDIO_WITH_CNA AND CNA_STUDIO_BUILD_EDITOR)", dependenciesEnd);
     CNA_STUDIO_EXPECT(gate != std::string::npos);
     if (gate == std::string::npos) { return; }
 
@@ -2655,7 +2407,7 @@ CNA_STUDIO_TEST(EveryCoreSubsystemIsBuiltAndTestedWithoutCna)
         {"serialisation", "cna-studio-core"},
         {"migration", "cna-studio-core"},
         {"the project model", "cna-studio-project"},
-        {"UI layout and state", "cna-studio-ui-core"},
+        {"UI layout and state", "cna-studio-workspace"},
         {"the command system", "cna-studio-core"},
         {"the player protocol", "cna-studio-runtime-bridge"},
         {"build planning", "cna-studio-project"},
@@ -2685,11 +2437,11 @@ CNA_STUDIO_TEST(EveryCoreSubsystemIsBuiltAndTestedWithoutCna)
         }
     }
 
-    // And the two that genuinely do need CNA are still the only two. Asserted in the other
-    // direction so this case cannot pass by the gate having been deleted.
-    for (const char* const gated : {"cna-studio-ui-renderer", "cna-studio-viewport"})
+    // And what does need CNA is still behind it. Asserted in the other direction so this case
+    // cannot pass by the gate having been deleted.
+    for (const char* const gated : {"add_executable(cna-studio-editor", "add_executable(cna-scene-player"})
     {
-        const std::size_t at = cmake.find(std::string{"add_library("} + gated);
+        const std::size_t at = cmake.find(gated);
         if (at != std::string::npos && at > gate) { continue; }
 
         CnaStudioTest::reportFailure(__FILE__, __LINE__,

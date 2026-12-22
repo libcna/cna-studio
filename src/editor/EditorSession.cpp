@@ -103,7 +103,7 @@ namespace CNA::Studio::Editor
     bool EditorSession::save(const std::string& path)
     {
         if (path.empty() && studio_.getScenePath().empty()) { return false; }
-        const bool saved = studio_.saveScene(path);
+        const bool saved = path.empty() ? studio_.saveScene() : studio_.saveSceneAs(path);
         if (saved) { recovery_.discardForCurrentScene(); studio_.log(LogSeverity::Info, "Saved " + studio_.getScenePath()); }
         changed();
         return saved;

@@ -14,7 +14,19 @@
 #include "TestHarness.hpp"
 
 #include "CNA/Studio/Core/UserPaths.hpp"
-#include "CNA/Studio/UiCore/StudioShell.hpp"
+#include "CNA/Studio/Core/StudioMath.hpp"
+#include "CNA/Studio/Ui/StudioLog.hpp"
+#include "CNA/Studio/Ui/UiDrawData.hpp"
+#include "CNA/Studio/Ui/UiInputState.hpp"
+#include "CNA/Studio/UiCore/StudioActionRegistry.hpp"
+#include "CNA/Studio/UiCore/StudioDockTree.hpp"
+#include "CNA/Studio/UiCore/UiRect.hpp"
+#include <cstddef>
+#include <functional>
+#include <memory>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
 #include "CNA/Studio/UiCore/StudioWorkspaceStore.hpp"
 
 #include <cstdint>
@@ -68,43 +80,84 @@ namespace
         stream << text;
     }
 
-    /** @brief A shell with the panels the default workspace arranges. */
-    std::unique_ptr<StudioShell> makeShell()
+}
+
+namespace
+{
+    JsonValue arrangement(const char* dock)
     {
-        auto shell = std::make_unique<StudioShell>(StudioTheme::dark());
-        shell->resetLayout();
-        return shell;
+        JsonValue layout = JsonValue::makeObject();
+        layout.set("console", JsonValue{std::string{dock}});
+        return layout;
     }
+
+    std::string dockOf(const JsonValue& layout) { return layout["console"].asString(); }
 }
 
 CNA_STUDIO_TEST(AnArrangementSurvivesBeingWrittenAndReadBack)
 {
+    // Into a directory that does not exist yet: the first save of a new user.
     const ScopedDirectory directory{"roundtrip"};
-    const StudioWorkspaceStore store{directory.file("workspace.json")};
-
-    const std::unique_ptr<StudioShell> arranged = makeShell();
-
-    // Changed from the default, or this would pass just as happily on a store that wrote nothing
-    // and a shell that reset itself.
-    const std::vector<std::string> before = arranged->dockTree().panels();
-    CNA_STUDIO_EXPECT(before.size() > 3);
-    CNA_STUDIO_EXPECT(arranged->closePanel("output"));
-
+    const StudioWorkspaceStore store{(directory.path() / "new" / "workspace.json").generic_string()};
     std::string problem;
-    CNA_STUDIO_EXPECT(store.save(arranged->saveLayout(), &problem));
+    CNA_STUDIO_EXPECT(store.save(arrangement("bottom"), &problem));
     CNA_STUDIO_EXPECT_EQ(problem, std::string{});
-    CNA_STUDIO_EXPECT(std::filesystem::exists(store.getPath()));
+    CNA_STUDIO_EXPECT(store.load().found);
+    CNA_STUDIO_EXPECT_EQ(dockOf(store.load().layout), std::string{"bottom"});
+}
+
+CNA_STUDIO_TEST(ASavedArrangementIsWholeAndKeepsTheNamedOnes)
+{
+    const ScopedDirectory directory{"atomic"};
+    const StudioWorkspaceStore store{directory.file("workspace.json")};
+    CNA_STUDIO_EXPECT(store.save(arrangement("bottom")));
+    CNA_STUDIO_EXPECT(store.saveNamed("  Wide  ", arrangement("right")));
+    CNA_STUDIO_EXPECT(store.save(arrangement("left")));
+
+    // One file, and no temporary beside it.
+    std::size_t files = 0;
+    for ([[maybe_unused]] const auto& entry : std::filesystem::directory_iterator{directory.path()}) { ++files; }
+    CNA_STUDIO_EXPECT_EQ(files, std::size_t{1});
 
     const StudioWorkspaceDocument stored = store.load();
-    CNA_STUDIO_EXPECT(stored.found);
-    CNA_STUDIO_EXPECT_EQ(stored.problem, std::string{});
+    CNA_STUDIO_EXPECT_EQ(dockOf(stored.layout), std::string{"left"});
+    CNA_STUDIO_EXPECT_EQ(stored.named.size(), std::size_t{1});
+    if (!stored.named.empty()) { CNA_STUDIO_EXPECT_EQ(stored.named.front().name, std::string{"Wide"}); }
 
-    const std::unique_ptr<StudioShell> restored = makeShell();
-    CNA_STUDIO_EXPECT(restored->loadLayout(stored.layout, &problem));
-    CNA_STUDIO_EXPECT_EQ(problem, std::string{});
+    CNA_STUDIO_EXPECT(!store.saveNamed("   ", arrangement("right")));
+    CNA_STUDIO_EXPECT(store.removeNamed("Wide"));
+    CNA_STUDIO_EXPECT(!store.removeNamed("Wide"));
+    CNA_STUDIO_EXPECT(store.load().named.empty());
+}
 
-    CNA_STUDIO_EXPECT_EQ(restored->dockTree().panels().size(), arranged->dockTree().panels().size());
-    CNA_STUDIO_EXPECT(!restored->isPanelOpen("output"));
+CNA_STUDIO_TEST(ACorruptLayoutFileCostsTheArrangementAndSaysSo)
+{
+    const ScopedDirectory directory{"corrupt"};
+    const std::string path = directory.file("workspace.json");
+    writeText(path, "{\"fileVersion\": 1, \"layout\": {\"root\": ");
+    const StudioWorkspaceDocument stored = StudioWorkspaceStore{path}.load();
+    CNA_STUDIO_EXPECT(!stored.found);
+    CNA_STUDIO_EXPECT(!stored.problem.empty());
+}
+
+CNA_STUDIO_TEST(ForgettingTheLayoutTwiceIsNotAnError)
+{
+    const ScopedDirectory directory{"forget"};
+    const StudioWorkspaceStore store{directory.file("workspace.json")};
+    CNA_STUDIO_EXPECT(store.save(arrangement("bottom")));
+    CNA_STUDIO_EXPECT(store.forget());
+    CNA_STUDIO_EXPECT(!store.load().found);
+    CNA_STUDIO_EXPECT(!store.forget());
+}
+
+CNA_STUDIO_TEST(AStoreWithNowhereToWriteFailsWithAReason)
+{
+    const StudioWorkspaceStore store{""};
+    std::string problem;
+    CNA_STUDIO_EXPECT(!store.save(arrangement("bottom"), &problem));
+    CNA_STUDIO_EXPECT(!problem.empty());
+    CNA_STUDIO_EXPECT(!store.load().found);
+    CNA_STUDIO_EXPECT(!store.forget());
 }
 
 CNA_STUDIO_TEST(AFirstRunIsNotAProblemToReport)
@@ -117,24 +170,6 @@ CNA_STUDIO_TEST(AFirstRunIsNotAProblemToReport)
     const StudioWorkspaceDocument stored = store.load();
     CNA_STUDIO_EXPECT(!stored.found);
     CNA_STUDIO_EXPECT_EQ(stored.problem, std::string{});
-}
-
-CNA_STUDIO_TEST(ACorruptLayoutFileCostsTheArrangementAndSaysSo)
-{
-    const ScopedDirectory directory{"corrupt"};
-    const std::string path = directory.file("workspace.json");
-    writeText(path, "{\"fileVersion\": 1, \"layout\": {\"root\": ");
-
-    const StudioWorkspaceStore store{path};
-    const StudioWorkspaceDocument stored = store.load();
-
-    CNA_STUDIO_EXPECT(!stored.found);
-    CNA_STUDIO_EXPECT(!stored.problem.empty());
-
-    // And the shell still starts, on the default arrangement. This is the whole point: a file
-    // nobody edited by hand should never be the reason Studio will not open.
-    const std::unique_ptr<StudioShell> shell = makeShell();
-    CNA_STUDIO_EXPECT(!shell->dockTree().panels().empty());
 }
 
 CNA_STUDIO_TEST(ALayoutFromANewerStudioIsRefusedRatherThanHalfRead)
@@ -150,58 +185,6 @@ CNA_STUDIO_TEST(ALayoutFromANewerStudioIsRefusedRatherThanHalfRead)
 
     CNA_STUDIO_EXPECT(!stored.found);
     CNA_STUDIO_EXPECT(stored.problem.find("newer") != std::string::npos);
-}
-
-CNA_STUDIO_TEST(AnInterruptedSaveLeavesThePreviousLayoutRatherThanAHalfWrittenOne)
-{
-    // Written to a temporary and renamed, so the file a reader sees is always one a writer
-    // finished. Checked by proving the temporary is gone and the real file parses -- the rename is
-    // what makes those two statements the same statement.
-    const ScopedDirectory directory{"atomic"};
-    const std::string path = directory.file("workspace.json");
-    const StudioWorkspaceStore store{path};
-
-    const std::unique_ptr<StudioShell> shell = makeShell();
-    CNA_STUDIO_EXPECT(store.save(shell->saveLayout()));
-
-    CNA_STUDIO_EXPECT(!std::filesystem::exists(path + ".tmp"));
-    CNA_STUDIO_EXPECT(store.load().found);
-
-    // A second save over an existing file must also leave exactly one file behind.
-    CNA_STUDIO_EXPECT(shell->closePanel("problems"));
-    CNA_STUDIO_EXPECT(store.save(shell->saveLayout()));
-    CNA_STUDIO_EXPECT(!std::filesystem::exists(path + ".tmp"));
-    CNA_STUDIO_EXPECT(store.load().found);
-}
-
-CNA_STUDIO_TEST(ForgettingTheLayoutBringsBackTheDefaultArrangement)
-{
-    const ScopedDirectory directory{"forget"};
-    const StudioWorkspaceStore store{directory.file("workspace.json")};
-
-    const std::unique_ptr<StudioShell> shell = makeShell();
-    CNA_STUDIO_EXPECT(store.save(shell->saveLayout()));
-    CNA_STUDIO_EXPECT(store.load().found);
-
-    CNA_STUDIO_EXPECT(store.forget());
-    CNA_STUDIO_EXPECT(!store.load().found);
-
-    // Twice is not an error. "Reset my layout" should work whether or not one was ever stored.
-    CNA_STUDIO_EXPECT(!store.forget());
-}
-
-CNA_STUDIO_TEST(AStoreWithNowhereToWriteFailsWithAReasonRatherThanSilently)
-{
-    const StudioWorkspaceStore store{""};
-    const std::unique_ptr<StudioShell> shell = makeShell();
-
-    std::string problem;
-    CNA_STUDIO_EXPECT(!store.save(shell->saveLayout(), &problem));
-    CNA_STUDIO_EXPECT(!problem.empty());
-
-    // And reading is still safe: a store that cannot write must not be a store that crashes.
-    CNA_STUDIO_EXPECT(!store.load().found);
-    CNA_STUDIO_EXPECT(!store.forget());
 }
 
 CNA_STUDIO_TEST(ConfigurationAndStateAreKeptApart)

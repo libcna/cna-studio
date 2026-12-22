@@ -11,9 +11,20 @@
 #include "TestHarness.hpp"
 
 #include "CNA/Studio/UiCore/StudioActionRegistry.hpp"
-#include "CNA/Studio/UiCore/StudioInputRouter.hpp"
-#include "CNA/Studio/UiCore/StudioShell.hpp"
-#include "CNA/Studio/UiCore/WidgetId.hpp"
+#include "CNA/Studio/Core/StudioMath.hpp"
+#include "CNA/Studio/Ui/StudioLog.hpp"
+#include "CNA/Studio/Ui/UiDrawData.hpp"
+#include "CNA/Studio/Ui/UiInputState.hpp"
+#include "CNA/Studio/UiCore/StudioDockTree.hpp"
+#include "CNA/Studio/UiCore/StudioWorkspaceStore.hpp"
+#include "CNA/Studio/UiCore/UiRect.hpp"
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
 
 #include <set>
 #include <string>
@@ -22,419 +33,33 @@ using namespace CNA::Studio;
 
 namespace
 {
-    /** @brief Builds an input snapshot with the pointer somewhere and optionally a button down. */
-    UiInputState at(float x, float y, bool leftDown = false, bool rightDown = false)
-    {
-        UiInputState input;
-        input.displayWidth = 800.0f;
-        input.displayHeight = 600.0f;
-        input.mouseX = x;
-        input.mouseY = y;
-        input.mouseInWindow = true;
-        input.setMouseDown(UiMouseButton::Left, leftDown);
-        input.setMouseDown(UiMouseButton::Right, rightDown);
-        return input;
-    }
 
     const UiRect kButton{10.0f, 10.0f, 100.0f, 30.0f};
-    const WidgetId kA{101};
-    const WidgetId kB{202};
 }
 
 // ------------------------------------------------------------------------------------------------
 // Hover and clicking (STUDIO-03009)
 // ------------------------------------------------------------------------------------------------
 
-CNA_STUDIO_TEST(AWidgetUnderThePointerIsHovered)
-{
-    StudioInputRouter router;
-    router.beginFrame(at(50.0f, 20.0f));
-    const StudioInteraction result = router.interact(kA, kButton);
-    router.endFrame();
-
-    CNA_STUDIO_EXPECT(result.hovered);
-    CNA_STUDIO_EXPECT(!result.pressed);
-    CNA_STUDIO_EXPECT(router.hoveredId() == kA);
-}
-
-CNA_STUDIO_TEST(AWidgetElsewhereIsNotHovered)
-{
-    StudioInputRouter router;
-    router.beginFrame(at(500.0f, 500.0f));
-    CNA_STUDIO_EXPECT(!router.interact(kA, kButton).hovered);
-}
-
-CNA_STUDIO_TEST(NothingIsPressedOnTheFirstFrameWithAButtonAlreadyDown)
-{
-    // A user who launched Studio by double-clicking still has the button down as the first frame
-    // runs. Diffing against a default-constructed previous state would synthesise a press and
-    // deliver a phantom click into their scene.
-    StudioInputRouter router;
-    router.beginFrame(at(50.0f, 20.0f, /*leftDown=*/true));
-    const StudioInteraction result = router.interact(kA, kButton);
-
-    CNA_STUDIO_EXPECT(!result.pressed);
-    CNA_STUDIO_EXPECT(!result.clicked);
-}
-
-CNA_STUDIO_TEST(AClickIsPressAndReleaseOnTheSameWidget)
-{
-    StudioInputRouter router;
-    router.beginFrame(at(50.0f, 20.0f));
-    router.interact(kA, kButton);
-    router.endFrame();
-
-    router.beginFrame(at(50.0f, 20.0f, true));
-    const StudioInteraction pressed = router.interact(kA, kButton);
-    router.endFrame();
-    CNA_STUDIO_EXPECT(pressed.pressed);
-    CNA_STUDIO_EXPECT(pressed.held);
-    CNA_STUDIO_EXPECT(!pressed.clicked);
-
-    router.beginFrame(at(50.0f, 20.0f, false));
-    const StudioInteraction released = router.interact(kA, kButton);
-    router.endFrame();
-    CNA_STUDIO_EXPECT(released.released);
-    CNA_STUDIO_EXPECT(released.clicked);
-}
-
-CNA_STUDIO_TEST(SlidingOffBeforeReleasingCancelsTheClick)
-{
-    // The affordance that lets a user press a button, think better of it, and slide away. A UI
-    // that fires on press alone takes that away.
-    StudioInputRouter router;
-    router.beginFrame(at(50.0f, 20.0f));
-    router.interact(kA, kButton);
-    router.endFrame();
-
-    router.beginFrame(at(50.0f, 20.0f, true));
-    router.interact(kA, kButton);
-    router.endFrame();
-
-    router.beginFrame(at(500.0f, 500.0f, false));
-    const StudioInteraction result = router.interact(kA, kButton);
-    router.endFrame();
-
-    CNA_STUDIO_EXPECT(result.released);
-    CNA_STUDIO_EXPECT(!result.clicked);
-}
-
 // ------------------------------------------------------------------------------------------------
 // Clipping (STUDIO-03011)
 // ------------------------------------------------------------------------------------------------
-
-CNA_STUDIO_TEST(AWidgetClippedOutOfViewCannotBeHovered)
-{
-    // The single most common way an editor feels haunted: a row scrolled out of a panel still has
-    // a rectangle containing the pointer, and responds to a click on something invisible.
-    StudioInputRouter router;
-    router.beginFrame(at(50.0f, 20.0f));
-    router.pushClip(UiRect{0.0f, 100.0f, 800.0f, 200.0f});   // the button is above this
-    const StudioInteraction result = router.interact(kA, kButton);
-    router.popClip();
-    router.endFrame();
-
-    CNA_STUDIO_EXPECT(!result.hovered);
-}
-
-CNA_STUDIO_TEST(HitTestingClipsCompose)
-{
-    StudioInputRouter router;
-    router.beginFrame(at(60.0f, 60.0f));
-    router.pushClip(UiRect{0.0f, 0.0f, 100.0f, 100.0f});
-    router.pushClip(UiRect{50.0f, 50.0f, 100.0f, 100.0f});
-    CNA_STUDIO_EXPECT(router.currentClip() == UiRect(50.0f, 50.0f, 50.0f, 50.0f));
-
-    CNA_STUDIO_EXPECT(router.interact(kA, UiRect{55.0f, 55.0f, 20.0f, 20.0f}).hovered);
-    router.popClip();
-    router.popClip();
-    router.endFrame();
-}
 
 // ------------------------------------------------------------------------------------------------
 // Capture (STUDIO-03010)
 // ------------------------------------------------------------------------------------------------
 
-CNA_STUDIO_TEST(ADragKeepsReceivingInputAfterLeavingItsBounds)
-{
-    StudioInputRouter router;
-    router.beginFrame(at(50.0f, 20.0f));
-    router.interact(kA, kButton);
-    router.endFrame();
-
-    router.beginFrame(at(50.0f, 20.0f, true));
-    router.interact(kA, kButton);
-    router.endFrame();
-
-    // Pointer well outside the widget, button still down.
-    router.beginFrame(at(700.0f, 400.0f, true));
-    const StudioInteraction result = router.interact(kA, kButton);
-    router.endFrame();
-
-    CNA_STUDIO_EXPECT(result.held);
-    CNA_STUDIO_EXPECT(!result.hovered);
-    CNA_STUDIO_EXPECT(router.activeId() == kA);
-}
-
-CNA_STUDIO_TEST(NothingElseCanBeHoveredWhileAWidgetHoldsTheMouse)
-{
-    // Without this, dragging a splitter past its neighbour hands the gesture to the neighbour
-    // halfway through.
-    StudioInputRouter router;
-    const UiRect neighbour{200.0f, 10.0f, 100.0f, 30.0f};
-
-    router.beginFrame(at(50.0f, 20.0f));
-    router.interact(kA, kButton);
-    router.endFrame();
-
-    router.beginFrame(at(50.0f, 20.0f, true));
-    router.interact(kA, kButton);
-    router.endFrame();
-
-    router.beginFrame(at(250.0f, 20.0f, true));
-    router.interact(kA, kButton);
-    const StudioInteraction other = router.interact(kB, neighbour);
-    router.endFrame();
-
-    CNA_STUDIO_EXPECT(!other.hovered);
-    CNA_STUDIO_EXPECT(!other.pressed);
-}
-
-CNA_STUDIO_TEST(CaptureIsReleasedEvenWhenTheHoldingWidgetIsNeverDescribedAgain)
-{
-    // Its panel closed, or its row scrolled out of a virtualised list. A capture nobody releases
-    // is a UI that has silently stopped responding to the mouse.
-    StudioInputRouter router;
-    router.beginFrame(at(50.0f, 20.0f));
-    router.interact(kA, kButton);
-    router.endFrame();
-
-    router.beginFrame(at(50.0f, 20.0f, true));
-    router.interact(kA, kButton);
-    router.endFrame();
-    CNA_STUDIO_EXPECT(router.activeId() == kA);
-
-    // The widget is simply not described this frame, and the button comes up.
-    router.beginFrame(at(50.0f, 20.0f, false));
-    router.endFrame();
-
-    CNA_STUDIO_EXPECT(router.activeId() == kInvalidWidgetId);
-    CNA_STUDIO_EXPECT(router.interact(kB, kButton).hovered);
-}
-
-CNA_STUDIO_TEST(CaptureCanBeTakenExplicitly)
-{
-    StudioInputRouter router;
-    router.beginFrame(at(50.0f, 20.0f, true));
-    router.setCapture(kA);
-    CNA_STUDIO_EXPECT(router.activeId() == kA);
-    router.releaseCapture();
-    CNA_STUDIO_EXPECT(router.activeId() == kInvalidWidgetId);
-}
-
 // ------------------------------------------------------------------------------------------------
 // Disabled widgets
 // ------------------------------------------------------------------------------------------------
-
-CNA_STUDIO_TEST(ADisabledWidgetDoesNotRespondButStillReportsItself)
-{
-    StudioInputRouter router;
-    router.beginFrame(at(50.0f, 20.0f, true));
-    const StudioInteraction result = router.interact(kA, kButton, /*enabled=*/false);
-    router.endFrame();
-
-    CNA_STUDIO_EXPECT(result.disabled);
-    CNA_STUDIO_EXPECT(!result.hovered);
-    CNA_STUDIO_EXPECT(!result.pressed);
-    CNA_STUDIO_EXPECT(result.state() == StudioControlState::Disabled);
-}
-
-CNA_STUDIO_TEST(ADisabledWidgetStillBlocksWhatIsBeneathIt)
-{
-    // A disabled button that lets a click through to what it covers is worse than one that does
-    // nothing: the user aimed at the button and hit something else.
-    StudioInputRouter router;
-    router.beginFrame(at(50.0f, 20.0f));
-    router.interact(kA, kButton, /*enabled=*/false);
-    router.endFrame();
-
-    CNA_STUDIO_EXPECT(router.hoveredId() == kInvalidWidgetId);
-}
-
-CNA_STUDIO_TEST(InteractionStatesMapToThemeStatesInPriorityOrder)
-{
-    StudioInteraction disabledAndHovered;
-    disabledAndHovered.disabled = true;
-    disabledAndHovered.hovered = true;
-    // Disabled wins: a disabled control that highlights is promising a response it will not give.
-    CNA_STUDIO_EXPECT(disabledAndHovered.state() == StudioControlState::Disabled);
-
-    StudioInteraction heldAndHovered;
-    heldAndHovered.held = true;
-    heldAndHovered.hovered = true;
-    CNA_STUDIO_EXPECT(heldAndHovered.state() == StudioControlState::Pressed);
-}
 
 // ------------------------------------------------------------------------------------------------
 // Layers and modals
 // ------------------------------------------------------------------------------------------------
 
-CNA_STUDIO_TEST(AModalBlocksInputToThePanelsBeneathIt)
-{
-    StudioInputRouter router;
-    router.beginFrame(at(50.0f, 20.0f, true), /*blockingLayer=*/1);
-
-    const StudioInteraction beneath = router.interact(kA, kButton);
-
-    router.pushLayer(1);
-    const StudioInteraction inModal = router.interact(kB, kButton);
-    router.popLayer();
-    router.endFrame();
-
-    CNA_STUDIO_EXPECT(!beneath.hovered);
-    CNA_STUDIO_EXPECT(!beneath.pressed);
-    CNA_STUDIO_EXPECT(inModal.hovered);
-}
-
-CNA_STUDIO_TEST(TheBlockingLayerIsDeclaredUpFrontSoNoInputLeaksFirst)
-{
-    // The reason the caller states the blocking layer rather than the router inferring it from
-    // drawing order: panels are described BEFORE the modal, so an inferred barrier arrives one
-    // widget too late and the panel underneath has already taken the click.
-    StudioInputRouter router;
-    router.beginFrame(at(50.0f, 20.0f, true), 1);
-    const StudioInteraction firstDescribed = router.interact(kA, kButton);
-    router.endFrame();
-
-    CNA_STUDIO_EXPECT(!firstDescribed.pressed);
-}
-
 // ------------------------------------------------------------------------------------------------
 // Focus (STUDIO-03007, STUDIO-03008)
 // ------------------------------------------------------------------------------------------------
-
-CNA_STUDIO_TEST(ClickingAWidgetFocusesIt)
-{
-    StudioInputRouter router;
-    router.beginFrame(at(50.0f, 20.0f));
-    router.interact(kA, kButton);
-    router.endFrame();
-
-    router.beginFrame(at(50.0f, 20.0f, true));
-    const StudioInteraction result = router.interact(kA, kButton);
-    router.endFrame();
-
-    CNA_STUDIO_EXPECT(router.focusedId() == kA);
-    CNA_STUDIO_EXPECT(result.pressed);
-}
-
-CNA_STUDIO_TEST(FocusIsIndependentOfHoverAndCapture)
-{
-    // A focused row inside a selection, with the pointer somewhere else entirely, is an ordinary
-    // state in an editor. All three must be separately representable to draw it.
-    StudioInputRouter router;
-    router.beginFrame(at(500.0f, 500.0f));
-    router.setFocus(kA);
-    const StudioInteraction result = router.interact(kA, kButton);
-    router.endFrame();
-
-    CNA_STUDIO_EXPECT(result.focused);
-    CNA_STUDIO_EXPECT(!result.hovered);
-    CNA_STUDIO_EXPECT(router.activeId() == kInvalidWidgetId);
-}
-
-CNA_STUDIO_TEST(TabMovesFocusInDeclarationOrder)
-{
-    StudioInputRouter router;
-    const WidgetId first{1}, second{2}, third{3};
-
-    UiInputState tab = at(0.0f, 0.0f);
-    tab.setKeyDown(UiKey::Tab, true);
-
-    router.beginFrame(at(0.0f, 0.0f));
-    router.setFocus(first);
-    router.registerFocusable(first);
-    router.registerFocusable(second);
-    router.registerFocusable(third);
-    router.endFrame();
-    CNA_STUDIO_EXPECT(router.focusedId() == first);
-
-    router.beginFrame(tab);
-    router.registerFocusable(first);
-    router.registerFocusable(second);
-    router.registerFocusable(third);
-    router.endFrame();
-    CNA_STUDIO_EXPECT(router.focusedId() == second);
-}
-
-CNA_STUDIO_TEST(TabWrapsAroundAndShiftTabGoesBackwards)
-{
-    StudioInputRouter router;
-    const WidgetId first{1}, second{2};
-
-    UiInputState tab = at(0.0f, 0.0f);
-    tab.setKeyDown(UiKey::Tab, true);
-    UiInputState shiftTab = tab;
-    shiftTab.modifiers.shift = true;
-
-    const auto describe = [&](const UiInputState& input) {
-        router.beginFrame(input);
-        router.registerFocusable(first);
-        router.registerFocusable(second);
-        router.endFrame();
-    };
-
-    describe(at(0.0f, 0.0f));
-    router.setFocus(second);
-
-    describe(tab);
-    CNA_STUDIO_EXPECT(router.focusedId() == first);   // wrapped
-
-    describe(at(0.0f, 0.0f));                          // release Tab so the next press is an edge
-    describe(shiftTab);
-    CNA_STUDIO_EXPECT(router.focusedId() == second);   // wrapped backwards
-}
-
-CNA_STUDIO_TEST(ADisabledWidgetIsNotATabStop)
-{
-    StudioInputRouter router;
-    const WidgetId first{1}, disabled{2}, third{3};
-
-    UiInputState tab = at(0.0f, 0.0f);
-    tab.setKeyDown(UiKey::Tab, true);
-
-    router.beginFrame(at(0.0f, 0.0f));
-    router.setFocus(first);
-    router.endFrame();
-
-    router.beginFrame(tab);
-    router.registerFocusable(first);
-    router.registerFocusable(disabled, /*enabled=*/false);
-    router.registerFocusable(third);
-    router.endFrame();
-
-    CNA_STUDIO_EXPECT(router.focusedId() == third);
-}
-
-CNA_STUDIO_TEST(TabStillMovesAfterTheFocusedWidgetDisappears)
-{
-    // Closing the panel that held focus must not leave Tab doing nothing.
-    StudioInputRouter router;
-    const WidgetId gone{99}, first{1};
-
-    UiInputState tab = at(0.0f, 0.0f);
-    tab.setKeyDown(UiKey::Tab, true);
-
-    router.beginFrame(at(0.0f, 0.0f));
-    router.setFocus(gone);
-    router.endFrame();
-
-    router.beginFrame(tab);
-    router.registerFocusable(first);
-    router.endFrame();
-
-    CNA_STUDIO_EXPECT(router.focusedId() == first);
-}
 
 // ------------------------------------------------------------------------------------------------
 // Command registry (STUDIO-06001, STUDIO-06002)
@@ -664,57 +289,6 @@ CNA_STUDIO_TEST(EveryCoreCommandLandsInANamedMenu)
     // Every command is reachable from some menu. One that is in no category is invocable only by
     // a shortcut nobody can discover.
     CNA_STUDIO_EXPECT_EQ(total, registry.size());
-}
-
-/**
- * @brief The menu bar names every command the registry carries.
- *
- * `plan.md` STUDIO-13013. `EveryCoreCommandLandsInANamedMenu` above checks that each command has
- * a *category*, which is the weaker claim -- and the gap between the two was twenty-one commands
- * wide. Four of those turned up by hand while the Entity menu was being written (Group, Ungroup,
- * Attach and Detach, all filed under Edit and named by nothing); this test found the other
- * seventeen in one pass: the three viewport modes, the six standard views, the four bounds modes,
- * the two pivot modes, Snap and Save Layout As. Some were reachable only by a chord a user would
- * have to read the source to learn, and the rest were not reachable at all. The category said
- * they were in a menu. They were not.
- *
- * Only this direction. The reverse -- a menu row naming a command the registry does not carry --
- * is `EveryActionTheShellInvokesEitherRunsOrIsRefusedOutLoud` in `StudioShellActionTests.cpp`,
- * and two tests asserting one thing is one test that gets deleted as a duplicate and one claim
- * that quietly goes unchecked.
- */
-CNA_STUDIO_TEST(TheMenuBarNamesEveryCommandTheRegistryCarries)
-{
-    StudioActionRegistry registry;
-    registerCoreStudioActions(registry);
-
-    std::set<std::string> named;
-    const auto collect = [&named](const auto& self, const std::vector<StudioMenuEntry>& entries)
-        -> void {
-        for (const StudioMenuEntry& entry : entries)
-        {
-            // Recursive, because a submenu is where a command hides from this check just as a
-            // dead row hides from the other one.
-            if (!entry.rows.empty()) { self(self, entry.rows); }
-            if (entry.id.empty() || entry.isSeparator()) { continue; }
-            named.insert(entry.id);
-        }
-    };
-
-    for (const StudioMenuDefinition& menu : StudioShell::defaultMenus())
-    {
-        collect(collect, menu.entries);
-    }
-
-    for (const StudioAction& command : registry.commands())
-    {
-        if (named.count(command.id) != 0) { continue; }
-        CnaStudioTest::reportFailure(__FILE__, __LINE__,
-            "'" + command.id + "' is registered and no menu names it.");
-    }
-
-    // A scan that found no rows would agree with everything.
-    CNA_STUDIO_EXPECT(named.size() >= 40);
 }
 
 CNA_STUDIO_TEST(ShortcutsRenderInTheConventionalOrder)

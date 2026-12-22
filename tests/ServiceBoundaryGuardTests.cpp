@@ -566,9 +566,9 @@ CNA_STUDIO_TEST(TheServiceBoundaryScanCanActuallySeeTheSourceTree)
     // Every check below passes by finding nothing, so the scan finding nothing because it was
     // pointed at an empty directory would make all of them vacuous.
     CNA_STUDIO_EXPECT(collectSources({"src"}).size() > 40);
-    CNA_STUDIO_EXPECT(studioTypeNames().count("StudioPlayService") == 1);
-    CNA_STUDIO_EXPECT(studioTypeNames().count("StudioBuildService") == 1);
-    CNA_STUDIO_EXPECT(studioTypeNames().count("StudioShell") == 1);
+    CNA_STUDIO_EXPECT(studioTypeNames().count("GameWorkflow") == 1);
+    CNA_STUDIO_EXPECT(studioTypeNames().count("StudioRecoverySession") == 1);
+    CNA_STUDIO_EXPECT(studioTypeNames().count("StudioContext") == 1);
     CNA_STUDIO_EXPECT(studioTypeNames().size() > 150);
 }
 

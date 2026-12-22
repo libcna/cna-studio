@@ -1187,7 +1187,6 @@ namespace CNA::Studio::Editor
         chooser_.showSaveDialog(&stage_, [this, then = std::move(then)](std::optional<std::filesystem::path> path) {
             if (!path) { return; }
             if (path->extension() != ".cnascene") { *path += ".cnascene"; }
-            session_.studio().getScene().setName(path->stem().string());
             if (session_.save(path->string())) { if (then) { later(then); } }
             else { tell("The scene was not saved.", session_.log().entries().empty() ? std::string{} : session_.log().entries().back().message); }
         });

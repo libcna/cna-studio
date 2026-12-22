@@ -22,7 +22,19 @@
 #include "CNA/Studio/Project/Cpp/CppLanguage.hpp"
 #include "CNA/Studio/Project/StudioExternalEditor.hpp"
 #include "CNA/Studio/UiCore/StudioActionRegistry.hpp"
-#include "CNA/Studio/UiCore/StudioShell.hpp"
+#include "CNA/Studio/Core/StudioMath.hpp"
+#include "CNA/Studio/Ui/StudioLog.hpp"
+#include "CNA/Studio/Ui/UiDrawData.hpp"
+#include "CNA/Studio/Ui/UiInputState.hpp"
+#include "CNA/Studio/UiCore/StudioDockTree.hpp"
+#include "CNA/Studio/UiCore/StudioWorkspaceStore.hpp"
+#include "CNA/Studio/UiCore/UiRect.hpp"
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string_view>
+#include <unordered_map>
 
 #include <cstdlib>
 #include <filesystem>
@@ -445,44 +457,3 @@ CNA_STUDIO_TEST(TheCppAdapterNamesTheEntryPointItActuallyScaffolds)
                          fixture.path("Source/Main.cpp"));
 }
 
-CNA_STUDIO_TEST(TheHandOffCommandsAreRegisteredAndReachableFromTheToolsMenu)
-{
-    // An action the registry carries and no menu names is one a user cannot reach, whatever its
-    // handler does -- the failure `STUDIO-07003` was closed on. The Tools menu had been registered
-    // empty since the shell was written, so these are the first rows it has ever had.
-    StudioActionRegistry registry;
-    registerCoreStudioActions(registry);
-
-    std::set<std::string> named;
-    const auto collect = [&named](const auto& self,
-                                  const std::vector<StudioMenuEntry>& entries) -> void {
-        for (const StudioMenuEntry& entry : entries)
-        {
-            if (!entry.rows.empty()) { self(self, entry.rows); }
-            if (entry.id.empty() || entry.isSeparator()) { continue; }
-            named.insert(entry.id);
-        }
-    };
-    for (const StudioMenuDefinition& menu : StudioShell::defaultMenus())
-    {
-        collect(collect, menu.entries);
-    }
-
-    for (const char* id : {"studio.tools.openProjectInEditor", "studio.tools.openSourceInEditor"})
-    {
-        const StudioAction* action = registry.find(id);
-        if (action == nullptr)
-        {
-            CnaStudioTest::reportFailure(__FILE__, __LINE__,
-                std::string{id} + " is not registered, so nothing can invoke it.");
-            continue;
-        }
-        CNA_STUDIO_EXPECT(action->category == StudioActionCategory::Tools);
-        CNA_STUDIO_EXPECT(!action->label.empty());
-        if (named.count(id) == 0)
-        {
-            CnaStudioTest::reportFailure(__FILE__, __LINE__,
-                std::string{id} + " is registered and no menu names it.");
-        }
-    }
-}

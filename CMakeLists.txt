@@ -27,24 +27,12 @@ endif()
 # have no CNA dependency at all, and keeping the default build CNA-free is what makes the editor
 # clonable and testable on its own -- with no ../cna checkout, no ../sharp-runtime checkout, no
 # GPU and no window. See ANALYSIS.md decision D-03.
-option(CNA_STUDIO_WITH_CNA "Build the CNA-backed viewport (requires a ../cna sibling checkout)" OFF)
+option(CNA_STUDIO_WITH_CNA "Build what draws: the editor, the gameplay runtime and the players (needs CNA)" OFF)
 
 option(CNA_STUDIO_BUILD_EDITOR "Build the CNAUI editor, cna-studio-editor (needs CNA_STUDIO_WITH_CNA)" ON)
 set(CNA_STUDIO_CNAUI_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.deps/cna-ui" CACHE PATH "CNAUI source checkout")
 option(CNA_STUDIO_BUILD_TESTS "Build the cna-studio test suite" ON)
 
-# Empty by default, and expensive when it is not. Each entry is a *separate build of CNA*, because
-# CNA fixes its graphics backend at compile time (ANALYSIS.md finding F-01): a second backend means
-# a second cna-player binary, which means compiling CNA again. That is minutes, not seconds, which
-# is why nobody gets it without asking.
-#
-# What it buys is the thing F-01 otherwise makes impossible: play mode offering a real choice, and
-# the backend comparison (plan.md ED-510/ED-511) having something to compare. With one player
-# binary installed the comparison can only report that a backend matches itself.
-#
-#   cmake -S . -B build -DCNA_STUDIO_WITH_CNA=ON -DCNA_STUDIO_PLAYER_BACKENDS="SOFTWARE;EASYGL"
-set(CNA_STUDIO_PLAYER_BACKENDS "" CACHE STRING
-    "Extra CNA backends to build cna-player for, e.g. SOFTWARE;EASYGL. Each is a full CNA build.")
 option(CNA_STUDIO_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 
 set(CNA_STUDIO_CNA_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../cna"
@@ -194,8 +182,7 @@ add_library(cna-studio-scene STATIC
     src/scene/MissingReferences.cpp
     src/scene/SceneValidation.cpp
     src/scene/TransformGizmos.cpp
-    src/scene/TransformGizmos3D.cpp
-    src/viewport/NullStudioViewport.cpp)
+    src/scene/TransformGizmos3D.cpp)
 target_link_libraries(cna-studio-scene PUBLIC cna-studio-core)
 
 # cna-studio-assets -- stable asset identity, sidecars, dependency and reimport tracking.
@@ -272,47 +259,8 @@ add_library(cna-studio-ui STATIC
     src/ui/UiInputState.cpp)
 target_link_libraries(cna-studio-ui PUBLIC cna-studio-core)
 
-# cna-studio-ui-core -- the foundations of the native CNA Studio UI (plan.md Phase 3).
-#
-# This is the module that replaced the Dear ImGui presentation (STUDIO-07030), and the most
-# important thing about it is what it does NOT link: no CNA, no toolkit, no window system. Layout, widget identity,
-# retained state, focus and styling are all decided by code that runs in CI with no GPU, which is
-# what keeps the UI workstream testable rather than only lookable-at. Only the pixels need a
-# device, and those are cna-studio-ui-renderer's problem (Phase 4).
-#
-# It is deliberately separate from cna-studio-ui: that module is the *abstraction* every panel
-# talks to, and this one is an implementation being grown underneath it.
-# The shipped typefaces, turned into byte arrays at build time. The .ttf files are the source of
-# truth; the generated .cpp files are artefacts and are never committed (see cmake/EmbedBinary.cmake
-# for why a committed copy of the same bytes would be a second source of truth free to drift).
-set(CNA_STUDIO_EMBEDDED_FONT_SOURCES "")
-foreach(_font
-        "IBMPlexSans-Regular.ttf|kPlexSansRegular"
-        "IBMPlexSans-SemiBold.ttf|kPlexSansSemiBold"
-        "IBMPlexMono-Regular.ttf|kPlexMonoRegular")
-    string(REPLACE "|" ";" _parts "${_font}")
-    list(GET _parts 0 _fontFile)
-    list(GET _parts 1 _fontSymbol)
-
-    set(_fontInput "${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/${_fontFile}")
-    set(_fontOutput "${CMAKE_CURRENT_BINARY_DIR}/generated/${_fontSymbol}.cpp")
-
-    add_custom_command(
-        OUTPUT "${_fontOutput}"
-        COMMAND "${CMAKE_COMMAND}"
-                -DINPUT=${_fontInput}
-                -DOUTPUT=${_fontOutput}
-                -DSYMBOL=${_fontSymbol}
-                -DNAMESPACE=CNA::Studio::Generated
-                -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBinary.cmake"
-        DEPENDS "${_fontInput}" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBinary.cmake"
-        COMMENT "Embedding ${_fontFile}"
-        VERBATIM)
-    list(APPEND CNA_STUDIO_EMBEDDED_FONT_SOURCES "${_fontOutput}")
-endforeach()
-
 # cna-studio-workspace -- how the user has arranged and set up Studio: the dock tree, the shortcuts,
-# and the files that keep them. No drawing, so both editors have it.
+# and the files that keep them. No drawing.
 add_library(cna-studio-workspace STATIC
     src/ui-core/StudioActionRegistry.cpp
     src/ui-core/StudioDockTree.cpp
@@ -321,45 +269,12 @@ add_library(cna-studio-workspace STATIC
     src/ui-core/UiRect.cpp)
 target_link_libraries(cna-studio-workspace PUBLIC cna-studio-core cna-studio-ui)
 
-add_library(cna-studio-ui-core STATIC
-    src/ui-core/StudioTheme.cpp
-    src/ui-core/StudioThemeNames.cpp
-    src/ui-core/WidgetId.cpp
-    src/ui-core/WidgetStateStore.cpp
-    src/ui-core/StudioDrawList.cpp
-    src/ui-core/StudioShellLayout.cpp
-    src/ui-core/StudioLogPanel.cpp
-    src/ui-core/StudioTreeView.cpp
-    src/ui-core/StudioTextEdit.cpp
-    src/ui-core/StudioIcons.cpp
-    src/ui-core/StudioDialog.cpp
-    src/ui-core/StudioNotifications.cpp
-    src/ui-core/StudioInputRouter.cpp
-    src/ui-core/StudioFrame.cpp
-    src/ui-core/StudioTextMeasure.cpp
-    src/ui-core/StudioWidgets.cpp
-    src/ui-core/StudioFontAtlas.cpp
-    src/ui-core/StudioEmbeddedFonts.cpp
-    ${CNA_STUDIO_EMBEDDED_FONT_SOURCES}
-    src/ui-core/StudioShell.cpp
-    src/ui-core/StudioUiBenchmark.cpp
-    src/ui-core/UiSoftwareRasterizer.cpp)
-# cna-studio-ui links in because the native UI emits UiDrawData -- the same seam the prototype's
-# toolkit filled and CnaUiRenderer already consumes through CNA's public API. That is the whole
-# leverage of the strangler migration: the new UI inherits a working, tested CNA renderer on its
-# first frame instead of needing one written for it.
-target_link_libraries(cna-studio-ui-core PUBLIC cna-studio-core cna-studio-ui cna-studio-workspace)
-# The vendored glyph rasterizer (public domain / MIT; third_party/stb/LICENSE). PRIVATE: exactly one
-# translation unit includes it, so nothing above the font atlas can reach for it and no consumer of
-# cna-studio-ui-core inherits a third-party header on its include path.
-target_include_directories(cna-studio-ui-core PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb")
 
 # cna-studio-runtime-bridge -- the editor/player wire protocol, its loopback TCP transport, and
 # the editor-side process supervisor. Sockets and process spawning are the only platform-specific
 # code in this repository; both are contained here.
 add_library(cna-studio-runtime-bridge STATIC
-    src/runtime-bridge/PlayerProcess.cpp
-    src/runtime-bridge/BackendComparison.cpp)
+    src/runtime-bridge/PlayerProcess.cpp)
 target_link_libraries(cna-studio-runtime-bridge PUBLIC cna-studio-core)
 if(WIN32)
     target_link_libraries(cna-studio-runtime-bridge PUBLIC ws2_32)
@@ -416,90 +331,6 @@ target_link_libraries(cna-studio-context PUBLIC
     cna-gameplay-core
     cna-studio-ui)
 
-# ---------------------------------------------------------------------------------------------
-# Optional CNA-backed viewport
-# ---------------------------------------------------------------------------------------------
-
-if(CNA_STUDIO_WITH_CNA)
-    # cna-studio-ui-renderer -- layer 2 of docs/UI-RENDER-PATH.md: the UI GPU renderer.
-    #
-    # Its own module rather than three files inside cna-studio-viewport, because the two answer
-    # different questions and were only together by history. The viewport draws a *scene* with a
-    # camera and a model pass; this draws the *UI*, which has no camera and no depth and is the
-    # thing the host capability contract is about. Separating them is also what lets the A/B
-    # comparison of STUDIO-04025 link one and not the other.
-    #
-    # One backend lives here now: StudioModernUiRenderer, behind StudioUiRenderBackend.
-    # STUDIO-04027 deleted the classic CnaUiRenderer this module used to hold alongside it, once
-    # STUDIO-02074 retired the compatibility host profile that was CnaUiRenderer's only remaining
-    # caller. The module survives its own rationale going from two backends to one: it is still
-    # the UI GPU renderer, separate from cna-studio-viewport's scene renderer, for the same reason
-    # it always was -- the two answer different questions.
-    add_library(cna-studio-ui-renderer STATIC
-        src/ui-renderer/StudioHostRenderer.cpp
-        src/ui-renderer/StudioModernUiRenderer.cpp
-        src/ui-renderer/StudioUiShaderSource.cpp)
-    target_include_directories(cna-studio-ui-renderer PUBLIC include)
-    target_link_libraries(cna-studio-ui-renderer PUBLIC cna-studio-ui PRIVATE CNA)
-    target_compile_definitions(cna-studio-ui-renderer PUBLIC CNA_STUDIO_HAS_CNA=1)
-
-    # The module that links CNA for everything else: the scene viewport, the platform layer that
-    # fills UiInputState from CNA's public input API, and the window hosts.
-    set(_cna_studio_viewport_sources
-        src/viewport/CnaStudioViewport.cpp
-        src/viewport/CnaStudioAudio.cpp
-        src/viewport/CnaPlayerHost.cpp
-        src/viewport/CnaModelPass.cpp
-        src/viewport/CnaSceneRenderer.cpp
-        src/viewport/CnaUiPlatform.cpp
-        src/viewport/CnaCapabilityBridge.cpp
-        src/viewport/CnaStudioShellHost.cpp)
-
-    add_library(cna-studio-viewport STATIC ${_cna_studio_viewport_sources})
-    # cna-studio-player is here for the player's window host: it draws a PlayerHost's scene, and
-    # PlayerHost is the CNA-free half that owns it. The dependency runs one way only -- the player
-    # module knows nothing about the viewport -- so this adds no cycle.
-    # cna-studio-ui-core is PUBLIC because the native shell host draws a StudioShell: the shell is
-    # the UI, and the host is only the window it lives in.
-    target_link_libraries(cna-studio-viewport
-        PUBLIC cna-studio-scene cna-studio-assets cna-studio-ui cna-studio-ui-core
-               cna-studio-shell-panels cna-studio-context cna-studio-project cna-studio-player
-               cna-studio-ui-renderer
-        PRIVATE CNA)
-    target_compile_definitions(cna-studio-viewport PUBLIC CNA_STUDIO_HAS_CNA=1)
-endif()
-
-# cna-studio-shell-panels -- the panels ported onto the Studio UI.
-#
-# Above both the widget layer and the document model, because that is what a panel is: the seam
-# where the two are put together. cna-studio-ui-core knows nothing about scenes and cna-studio-scene
-# knows nothing about widgets, and keeping it that way is what lets each be tested without the
-# other. Every panel ported in Phase 7 belongs here.
-add_library(cna-studio-shell-panels STATIC
-    src/shell-panels/StudioBuildService.cpp
-    src/shell-panels/StudioPlayService.cpp
-    src/shell-panels/StudioComparisonService.cpp
-    src/shell-panels/StudioPreferencesService.cpp
-    src/shell-panels/StudioOutlinerPanel.cpp
-    src/shell-panels/StudioDetailsPanel.cpp
-    src/shell-panels/StudioShellActions.cpp
-    src/shell-panels/StudioContentBrowser.cpp
-    src/shell-panels/StudioBuildPanel.cpp
-    src/shell-panels/StudioComparisonPanel.cpp
-    src/shell-panels/StudioDiagnosticsPanel.cpp
-    src/shell-panels/StudioHistoryPanel.cpp
-    src/shell-panels/StudioLayersPanel.cpp
-    src/shell-panels/StudioPluginMenus.cpp
-    src/shell-panels/StudioPreferencesPanel.cpp
-    src/shell-panels/StudioProblemsPanel.cpp
-    src/shell-panels/StudioProjectHubPanel.cpp
-    src/shell-panels/StudioShellPanels.cpp
-    src/shell-panels/StudioShortcutEditor.cpp
-    src/shell-panels/StudioViewportPanel.cpp)
-target_link_libraries(cna-studio-shell-panels PUBLIC cna-studio-ui-core cna-studio-context
-                                                     cna-studio-project
-                                                     cna-studio-runtime-bridge)
-
 # cna-studio-editor-core -- what the CNAUI editor does, without its window: the open project and
 # scene, the game's workflow, the cameras, picking and gizmos of the scene view.
 add_library(cna-studio-editor-core STATIC
@@ -551,30 +382,11 @@ if(CNA_STUDIO_WITH_CNA AND CNA_STUDIO_BUILD_EDITOR)
 endif()
 
 # ---------------------------------------------------------------------------------------------
-# Application
+# cna-studio -- makes, checks and exports projects, without a window
 # ---------------------------------------------------------------------------------------------
 
-add_executable(cna-studio
-    src/app/Main.cpp
-    src/app/StudioOptions.cpp)
-target_link_libraries(cna-studio PRIVATE
-    cna-studio-ui-core
-    cna-studio-context
-    cna-studio-shell-panels
-    cna-studio-plugins
-    cna-studio-runtime-bridge)
-
-# Required for plugins to load at all (ED-411), not an optimisation. A plugin must not link the
-# editor's static libraries -- it would get its own copy of every registry, and the component it
-# registered would go into a ComponentRegistry the editor has never heard of. So a plugin leaves
-# those symbols undefined and the *host* resolves them at load time, which needs the host to have
-# exported them. Without this a perfectly good plugin fails with "undefined symbol" naming a
-# function the editor plainly contains.
-set_target_properties(cna-studio PROPERTIES ENABLE_EXPORTS ON)
-
-if(CNA_STUDIO_WITH_CNA)
-    target_link_libraries(cna-studio PRIVATE cna-studio-viewport)
-endif()
+add_executable(cna-studio src/app/Main.cpp)
+target_link_libraries(cna-studio PRIVATE cna-studio-context)
 
 # ---------------------------------------------------------------------------------------------
 # scene-loader-demo
@@ -595,91 +407,12 @@ if(CNA_STUDIO_WITH_CNA)
 endif()
 
 # ---------------------------------------------------------------------------------------------
-# cna-player
-#
-# Built once per graphics backend in a real installation -- cna-player-easygl,
-# cna-player-software, and so on -- because CNA fixes its backend at compile time. The editor
-# discovers which builds exist and launches the one matching the backend the user asked to
-# preview. Built here without CNA, it still speaks the whole protocol; that configuration is what
-# the editor's own bridge tests run against.
+# cna-player -- the other end of the bridge, for tests: speaks the whole protocol and draws nothing, so
+# it needs no CNA. Games, and cna-scene-player, bring the gameplay runtime's own.
 # ---------------------------------------------------------------------------------------------
 
 add_executable(cna-player src/player/Main.cpp)
 target_link_libraries(cna-player PRIVATE cna-studio-player)
-
-if(CNA_STUDIO_WITH_CNA)
-    target_link_libraries(cna-player PRIVATE cna-studio-viewport)
-    # The binary is named for its backend so that discovery can tell the builds apart on disk.
-    # CNA_GRAPHICS_RENDERER, not the CNA_GRAPHICS_BACKEND this used to read: current CNA separates
-    # the renderer axis from the platform axis and renamed the variable with it. Reading the old
-    # name produced an EMPTY suffix, so the player built as "cna-player-" and player discovery --
-    # which matches on the "cna-player-<renderer>" shape -- silently found nothing. Play mode
-    # reported no installed builds on a tree that had just built one.
-    string(TOLOWER "${CNA_GRAPHICS_RENDERER}" _cna_studio_player_suffix)
-    if(NOT _cna_studio_player_suffix)
-        message(FATAL_ERROR
-            "cna-studio: CNA_GRAPHICS_RENDERER is empty, so the player binary would be named "
-            "'cna-player-' and discovery would never find it. Configure CNA with a renderer, e.g. "
-            "-DCNA_GRAPHICS_RENDERER=SOFTWARE.")
-    endif()
-    set_target_properties(cna-player PROPERTIES OUTPUT_NAME "cna-player-${_cna_studio_player_suffix}")
-endif()
-
-# ---------------------------------------------------------------------------------------------
-# Extra per-backend players
-#
-# One nested build of this same source tree per requested backend, each producing one
-# cna-player-<backend> beside the editor. A nested build rather than more targets in this one,
-# because CNA_GRAPHICS_RENDERER is a *cache* variable of CNA's build: there is exactly one value per
-# build tree, and no arrangement of targets here can change that.
-#
-# Each child is told to build nothing but the player -- no ImGui, no tests, and an empty
-# CNA_STUDIO_PLAYER_BACKENDS so it cannot spawn children of its own.
-# ---------------------------------------------------------------------------------------------
-
-if(CNA_STUDIO_WITH_CNA AND CNA_STUDIO_PLAYER_BACKENDS)
-    include(ExternalProject)
-
-    add_custom_target(cna-player-backends ALL)
-
-    foreach(_cna_studio_extra_backend IN LISTS CNA_STUDIO_PLAYER_BACKENDS)
-        string(TOUPPER "${_cna_studio_extra_backend}" _cna_studio_extra_upper)
-        string(TOLOWER "${_cna_studio_extra_backend}" _cna_studio_extra_lower)
-
-        # This build tree already produces one. Building it twice would be minutes spent to
-        # overwrite a binary with itself.
-        if(_cna_studio_extra_upper STREQUAL "${CNA_GRAPHICS_RENDERER}")
-            message(STATUS "cna-studio: skipping player backend ${_cna_studio_extra_upper}; "
-                           "this build tree already produces it")
-            continue()
-        endif()
-
-        ExternalProject_Add(cna-player-${_cna_studio_extra_lower}
-            SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}"
-            BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/players/${_cna_studio_extra_lower}"
-            DOWNLOAD_COMMAND ""
-            UPDATE_COMMAND ""
-            CMAKE_ARGS
-                -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
-                -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}
-                -DCNA_STUDIO_WITH_CNA=ON
-                -DCNA_STUDIO_CNA_ROOT=${CNA_STUDIO_CNA_ROOT}
-                -DCNA_GRAPHICS_RENDERER=${_cna_studio_extra_upper}
-                -DCNA_STUDIO_BUILD_TESTS=OFF
-                -DCNA_STUDIO_PLAYER_BACKENDS=
-            BUILD_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR> --target cna-player
-            INSTALL_COMMAND ${CMAKE_COMMAND} -E copy
-                <BINARY_DIR>/cna-player-${_cna_studio_extra_lower}
-                $<TARGET_FILE_DIR:cna-studio>
-            BUILD_ALWAYS TRUE
-            USES_TERMINAL_BUILD TRUE)
-
-        # Beside the editor, because that is where discovery looks: the set of backends play mode
-        # offers is the set of player binaries installed next to it.
-        add_dependencies(cna-player-${_cna_studio_extra_lower} cna-studio)
-        add_dependencies(cna-player-backends cna-player-${_cna_studio_extra_lower})
-    endforeach()
-endif()
 
 # ---------------------------------------------------------------------------------------------
 # Tests
@@ -691,9 +424,8 @@ if(CNA_STUDIO_BUILD_TESTS)
 endif()
 
 message(STATUS "cna-studio ${PROJECT_VERSION}")
-message(STATUS "  CNA viewport : ${CNA_STUDIO_WITH_CNA}")
+message(STATUS "  with CNA     : ${CNA_STUDIO_WITH_CNA}")
 message(STATUS "  tests        : ${CNA_STUDIO_BUILD_TESTS}")
-message(STATUS "  extra players: ${CNA_STUDIO_PLAYER_BACKENDS}")
 
 # CNA hands -fPIC to whatever links it directly. These reach it through a private dependency, and
 # CMake compiles an executable's own objects with -fPIE, which still copies symbols out of a library.

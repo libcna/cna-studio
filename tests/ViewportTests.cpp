@@ -1731,7 +1731,10 @@ CNA_STUDIO_TEST(AnAnimatedSpriteIsSizedByItsFrameNotItsSheet)
 
 #if defined(CNA_STUDIO_HAS_CNA)
 
-#    include "CNA/Studio/Viewport/CnaUiPlatform.hpp"
+#include "CNA/Studio/Ui/UiInputState.hpp"
+#include <memory>
+#include <string>
+#include <vector>
 
 CNA_STUDIO_TEST(EveryKeyStudioCanAskAboutIsOneTheHostCanReport)
 {

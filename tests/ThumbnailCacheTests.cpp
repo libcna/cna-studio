@@ -17,9 +17,55 @@
 #include "CNA/Studio/Assets/MaterialDocument.hpp"
 #include "CNA/Studio/Core/Json.hpp"
 #include "CNA/Studio/Core/StudioJobs.hpp"
-#include "CNA/Studio/ShellPanels/StudioShellPanels.hpp"
+#include "CNA/Studio/Assets/AssetDependencies.hpp"
+#include "CNA/Studio/Assets/AssetDocumentCache.hpp"
+#include "CNA/Studio/Assets/AssetShortcuts.hpp"
+#include "CNA/Studio/Assets/AssetWatcher.hpp"
+#include "CNA/Studio/Assets/EnvironmentMapImport.hpp"
+#include "CNA/Studio/Assets/ImportJobs.hpp"
+#include "CNA/Studio/Assets/TextureImport.hpp"
+#include "CNA/Studio/Core/ImageDiff.hpp"
+#include "CNA/Studio/Core/PropertyValue.hpp"
+#include "CNA/Studio/Core/StudioMath.hpp"
+#include "CNA/Studio/Core/Uuid.hpp"
+#include "CNA/Studio/Project/BuildRunner.hpp"
+#include "CNA/Studio/Project/LanguageAdapter.hpp"
+#include "CNA/Studio/Project/ProjectCreation.hpp"
+#include "CNA/Studio/Project/ProjectTemplate.hpp"
+#include "CNA/Studio/Project/RecentProjects.hpp"
+#include "CNA/Studio/Project/StudioHostRequirements.hpp"
+#include "CNA/Studio/Project/TargetProfile.hpp"
+#include "CNA/Studio/RuntimeBridge/PlayerProcess.hpp"
+#include "CNA/Studio/Scene/SceneDebugView.hpp"
+#include "CNA/Studio/Scene/SceneModels.hpp"
+#include "CNA/Studio/Scene/SceneSky.hpp"
+#include "CNA/Studio/Scene/SceneSprites3D.hpp"
+#include "CNA/Studio/Scene/SceneValidation.hpp"
+#include "CNA/Studio/Scene/SceneWireframe.hpp"
+#include "CNA/Studio/Scene/SpriteAnimation.hpp"
+#include "CNA/Studio/Scene/StudioCamera2D.hpp"
+#include "CNA/Studio/Scene/StudioCamera3D.hpp"
+#include "CNA/Studio/Scene/Tilemap.hpp"
+#include "CNA/Studio/Scene/TransformGizmos.hpp"
+#include "CNA/Studio/Scene/TransformGizmos3D.hpp"
+#include "CNA/Studio/StudioRecovery.hpp"
+#include "CNA/Studio/Ui/StudioLog.hpp"
+#include "CNA/Studio/Ui/UiDrawData.hpp"
+#include "CNA/Studio/Ui/UiInputState.hpp"
+#include "CNA/Studio/UiCore/StudioActionRegistry.hpp"
+#include "CNA/Studio/UiCore/StudioDockTree.hpp"
+#include "CNA/Studio/UiCore/StudioPreferences.hpp"
+#include "CNA/Studio/UiCore/StudioWorkspaceStore.hpp"
+#include "CNA/Studio/UiCore/UiRect.hpp"
+#include <cstddef>
+#include <functional>
+#include <optional>
+#include <set>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
 #include "CNA/Studio/StudioContext.hpp"
-#include "CNA/Studio/UiCore/StudioShell.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -176,17 +222,6 @@ namespace
         appendChunk(png, "IDAT", zlib);
         appendChunk(png, "IEND", {});
         return png;
-    }
-
-    UiInputState at(float x, float y)
-    {
-        UiInputState input;
-        input.displayWidth = 1280.0f;
-        input.displayHeight = 720.0f;
-        input.mouseX = x;
-        input.mouseY = y;
-        input.mouseInWindow = true;
-        return input;
     }
 
     /** @brief Tracks @p relative and returns its id. */
@@ -509,82 +544,6 @@ CNA_STUDIO_TEST(OnlyAssetsThisBuildCanDecodeAreQueuedAtAll)
     CNA_STUDIO_EXPECT_EQ(cache.pump(jobs, assets), std::size_t{1});
 }
 
-CNA_STUDIO_TEST(TheBrowserReportsWhatItIsShowingAndTheBinderMakesTheThumbnails)
-{
-    // End to end, through the real shell: draw the browser, poll, and a thumbnail exists for the
-    // asset on screen and for nothing else. This is the assertion that the wiring is real rather
-    // than two halves that each work alone.
-    ScopedProject project{"wired"};
-    project.write("Assets/Shown.png", makePng(96, 96, 0x90u, 0x30u, 0x10u));
-    project.write("Assets/Elsewhere/Hidden.png", makePng(96, 96, 0x10u, 0x30u, 0x90u));
-
-    StudioContext context;
-    context.getAssets().setProjectRoot(project.root());
-    CNA_STUDIO_EXPECT(context.getAssets().scan("Assets").succeeded);
-
-    const Uuid shown = context.getAssets().findByPath("Assets/Shown.png")->id;
-    const Uuid hidden = context.getAssets().findByPath("Assets/Elsewhere/Hidden.png")->id;
-
-    StudioLog log;
-    auto shell = std::make_unique<StudioShell>(StudioTheme::dark());
-    shell->resetLayout();
-    StudioShellPanels panels{*shell, context, log};
-
-    panels.contentBrowserState().folder = "Assets";
-    panels.contentBrowserState().view = StudioContentView::Grid;
-    panels.contentBrowserState().folderPaneWidth = 0.0f;
-
-    CNA_STUDIO_EXPECT(shell->activatePanel("content"));
-
-    UiInputState input;
-    input.displayWidth = 1280.0f;
-    input.displayHeight = 720.0f;
-    input.mouseInWindow = false;
-    input.mouseX = -1.0f;
-    input.mouseY = -1.0f;
-
-    // Drawn, then polled, then drained -- which is the order a running Studio does them in.
-    //
-    // Driven until the *cache* says the work is done rather than for a fixed number of frames
-    // (`plan.md` STUDIO-33026). A frame is not a unit of a worker thread's progress: twelve of them
-    // are far more than enough on an idle machine and no guarantee at all on one whose cores are
-    // busy, so a count of frames is a count of the wrong side of an asynchronous boundary. The
-    // `waitForIdle` is what makes this a *bound* rather than a race -- the worker is given its
-    // chance inside the loop, so the only thing the iteration count has to survive is the number of
-    // pump-and-drain round trips the pipeline needs, which is fixed.
-    bool generated = false;
-    for (int frame = 0; frame < 200 && !generated; ++frame)
-    {
-        shell->renderFrame(input);
-        panels.poll(static_cast<double>(frame) / 60.0);
-        panels.jobs().waitForIdle();
-        generated = panels.thumbnails().find(shown) != nullptr;
-    }
-
-    if (!generated)
-    {
-        CnaStudioTest::reportFailure(__FILE__, __LINE__,
-                                     "no thumbnail was generated for the asset on screen after 200 "
-                                     "frames; the cache reported "
-                                         + std::to_string(panels.thumbnails().getPendingCount())
-                                         + " pending and "
-                                         + std::to_string(panels.thumbnails().getFailedCount())
-                                         + " failed.");
-    }
-
-    // The one in a folder the browser is not showing was never asked for. A cache that generated
-    // for the whole project would be one that costs a hundred thousand decodes to show forty.
-    CNA_STUDIO_EXPECT(panels.thumbnails().find(hidden) == nullptr);
-
-    // And drawing after they exist asks the filesystem nothing, which is the gate STUDIO-30015 won
-    // and this feature is the one most likely to lose again.
-    const std::uint64_t probes = context.getAssets().getPresenceProbeCount();
-    shell->renderFrame(input);
-    shell->renderFrame(input);
-    CNA_STUDIO_EXPECT_EQ(context.getAssets().getPresenceProbeCount(), probes);
-    CNA_STUDIO_EXPECT_EQ(shell->frame().phaseViolations(), std::size_t{0});
-}
-
 CNA_STUDIO_TEST(TwoAssetsHoldingTheSameBytesShareOneDecode)
 {
     // What content keying buys, and the reason it is a task rather than a refinement: a texture
@@ -709,85 +668,6 @@ CNA_STUDIO_TEST(ChangingImporterSettingsRemakesTheThumbnailAlthoughTheFileDidNot
 
     CNA_STUDIO_EXPECT_EQ(cache.pump(jobs, assets), std::size_t{0});
     CNA_STUDIO_EXPECT_EQ(cache.getGeneratedCount(), std::uint64_t{2});
-}
-
-CNA_STUDIO_TEST(TheGridDrawsAThumbnailWhereOneCanBeMadeAndAnIconWhereItCannot)
-{
-    // The difference is invisible to every test this project can run unaided: the headless suite
-    // has no graphics device, so it never resolves a texture, and a grid that had silently stopped
-    // asking would look identical in every screenshot. A fake resolver is how the asking becomes
-    // observable -- and the count is how it stays observable.
-    ScopedProject project{"drawn"};
-    project.write("Assets/A.png", makePng(48, 48, 0x10u, 0x80u, 0x40u));
-    project.write("Assets/B.png", makePng(48, 48, 0x80u, 0x10u, 0x40u));
-
-    StudioContext context;
-    context.getAssets().setProjectRoot(project.root());
-    CNA_STUDIO_EXPECT(context.getAssets().scan("Assets").succeeded);
-
-    StudioContentBrowserState state;
-    state.view = StudioContentView::Grid;
-    state.folder = "Assets";
-    state.folderPaneWidth = 0.0f;
-
-    auto shell = std::make_unique<StudioShell>(StudioTheme::dark());
-    shell->resetLayout();
-    shell->renderFrame(at(-1.0f, -1.0f));
-    CNA_STUDIO_EXPECT(shell->activatePanel("content"));
-
-    StudioContentBrowserServices services;
-    std::size_t asked = 0;
-
-    // Stands in for a host with a device: every asset resolves, so every card should draw one.
-    services.thumbnailTexture = [&asked](const Uuid& id) -> UiTextureId {
-        (void)id;
-        ++asked;
-        return UiTextureId{42};
-    };
-
-    StudioContentBrowserResult drawn;
-    CNA_STUDIO_EXPECT(shell->setPanelContent("content",
-        [&](StudioFrame& frame, const UiRect& area) {
-            const StudioContentBrowserResult pass =
-                studioContentBrowser(frame, area, context, state, services);
-            if (frame.isDrawPass()) { drawn = pass; }
-        }));
-    shell->renderFrame(at(-1.0f, -1.0f));
-
-    CNA_STUDIO_EXPECT_EQ(drawn.thumbnailsDrawn, std::size_t{2});
-    CNA_STUDIO_EXPECT(asked >= 2);
-
-    // A build with no device leaves the seam unset, and the grid draws its icons exactly as it did
-    // before thumbnails existed. That is the headless preview, the whole test suite, and any build
-    // without CNA -- so it has to be the quiet default rather than a degraded mode.
-    StudioContentBrowserResult withoutDevice;
-    CNA_STUDIO_EXPECT(shell->setPanelContent("content",
-        [&](StudioFrame& frame, const UiRect& area) {
-            const StudioContentBrowserResult pass =
-                studioContentBrowser(frame, area, context, state);
-            if (frame.isDrawPass()) { withoutDevice = pass; }
-        }));
-    shell->renderFrame(at(-1.0f, -1.0f));
-
-    CNA_STUDIO_EXPECT_EQ(withoutDevice.thumbnailsDrawn, std::size_t{0});
-    CNA_STUDIO_EXPECT_EQ(withoutDevice.rowsTotal, drawn.rowsTotal);
-
-    // And a host that has no texture for a particular asset gets an icon for that card rather than
-    // a blank one -- "not yet" is the normal state of a thumbnail, not an error.
-    StudioContentBrowserServices partial;
-    partial.thumbnailTexture = [](const Uuid&) { return kUiTextureNone; };
-
-    StudioContentBrowserResult none;
-    CNA_STUDIO_EXPECT(shell->setPanelContent("content",
-        [&](StudioFrame& frame, const UiRect& area) {
-            const StudioContentBrowserResult pass =
-                studioContentBrowser(frame, area, context, state, partial);
-            if (frame.isDrawPass()) { none = pass; }
-        }));
-    shell->renderFrame(at(-1.0f, -1.0f));
-
-    CNA_STUDIO_EXPECT_EQ(none.thumbnailsDrawn, std::size_t{0});
-    CNA_STUDIO_EXPECT_EQ(shell->frame().phaseViolations(), std::size_t{0});
 }
 
 CNA_STUDIO_TEST(DroppingAThumbnailTellsWhoeverUploadedIt)

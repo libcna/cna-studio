@@ -7,6 +7,7 @@
 
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 
 #include "CNA/Studio/Editor/SceneViewport.hpp"
 #include "CNA/Studio/Scene/BuiltinComponents.hpp"
@@ -674,8 +675,14 @@ CNA_STUDIO_TEST(ASceneMadeInTheEditorIsTheSameAfterReopening)
     const Uuid box = edit.add("mesh.box", {1, 2, 3});
     CNA_STUDIO_EXPECT(edit.session.rename(box, "Player"));
     CNA_STUDIO_EXPECT(edit.session.isModified());
+    const std::string before = edit.session.scene().getName();
+    std::ofstream{root / "file"} << "not a directory";
+    CNA_STUDIO_EXPECT(!edit.session.save((root / "file" / "Elsewhere.cnascene").string()));
+    CNA_STUDIO_EXPECT(edit.session.isModified());
+    CNA_STUDIO_EXPECT_EQ(edit.session.scene().getName(), before);
     CNA_STUDIO_EXPECT(edit.session.save(path));
     CNA_STUDIO_EXPECT(!edit.session.isModified());
+    CNA_STUDIO_EXPECT_EQ(edit.session.scene().getName(), std::string{"Made"});
 
     EditorSession again;
     CNA_STUDIO_EXPECT(again.openScene(path));

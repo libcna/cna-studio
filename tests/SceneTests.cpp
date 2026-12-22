@@ -7,7 +7,20 @@
 #include "TestHarness.hpp"
 #include <unordered_map>
 #include <chrono>
-#include "CNA/Studio/ShellPanels/StudioOutlinerPanel.hpp"
+#include "CNA/Studio/Core/StudioMath.hpp"
+#include "CNA/Studio/Core/Uuid.hpp"
+#include "CNA/Studio/Ui/UiDrawData.hpp"
+#include "CNA/Studio/Ui/UiInputState.hpp"
+#include "CNA/Studio/UiCore/UiRect.hpp"
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <unordered_set>
+#include <vector>
 
 #include <algorithm>
 #include <cmath>
@@ -4678,77 +4691,6 @@ CNA_STUDIO_TEST(ChildrenByParentAgreesWithGetChildrenForEveryParent)
 
     // Every entity appears exactly once, under exactly one parent.
     CNA_STUDIO_EXPECT_EQ(accountedFor, scene.getEntityCount());
-}
-
-CNA_STUDIO_TEST(FlatteningTheOutlinerCostsLinearTimeInTheSceneRatherThanQuadratic)
-{
-    // The defect `--ui-benchmark` found: `getChildren` scans every entity, and the outliner's
-    // flatten called it once per row. 250 entities cost 9 ms a frame, 500 cost 25 ms, 1 000 cost
-    // 84 ms and 2 000 cost 309 ms -- four times the cost for twice the entities, and three frames
-    // a second on a scene that is not large.
-    //
-    // Rows are virtualised, so the *drawing* was already flat: the benchmark reported the same 20
-    // draw calls and 7 317 vertices at 5 entities and at 2 000. No capture, golden image or
-    // draw-call assertion could have shown this, which is why the guard is a timing one.
-    //
-    // A ratio rather than an absolute, because an absolute is a number about this machine. Four
-    // times the entities costs about four times as much when the walk is linear and about sixteen
-    // when it is quadratic; the threshold sits between them with room for a loaded machine.
-    const auto build = [](int count) {
-        SceneDocument scene;
-        Uuid parent;
-        for (int i = 0; i < count; ++i)
-        {
-            StudioEntity entity{Uuid::generate(), "Entity " + std::to_string(i)};
-            if (i % 8 != 0) { entity.setParentId(parent); }
-            const Uuid id = entity.getId();
-            scene.addEntity(std::move(entity));
-            if (i % 8 == 0) { parent = id; }
-        }
-        return scene;
-    };
-
-    const auto timeRows = [](const SceneDocument& scene) {
-        StudioTreeState state;
-        state.expandAll();
-        const std::vector<Uuid> selection;
-
-        // Warmed, then the best of several: a scheduler preemption can only make a sample slower,
-        // so the minimum is the closest thing to "what this costs" a shared machine can report.
-        (void)studioOutlinerRows(scene, selection, state);
-
-        double best = 1e18;
-        for (int attempt = 0; attempt < 5; ++attempt)
-        {
-            const auto start = std::chrono::steady_clock::now();
-            const std::vector<StudioTreeRow> rows = studioOutlinerRows(scene, selection, state);
-            const auto finish = std::chrono::steady_clock::now();
-            CNA_STUDIO_EXPECT(!rows.empty());
-            best = std::min(best,
-                            std::chrono::duration<double, std::micro>(finish - start).count());
-        }
-        return best;
-    };
-
-    const SceneDocument small = build(400);
-    const SceneDocument large = build(1600);
-
-    const double smallCost = timeRows(small);
-    const double largeCost = timeRows(large);
-
-    CNA_STUDIO_EXPECT(smallCost > 0.0);
-    if (smallCost <= 0.0) { return; }
-
-    const double ratio = largeCost / smallCost;
-    if (ratio > 8.0)
-    {
-        CnaStudioTest::reportFailure(__FILE__, __LINE__,
-            "flattening 1600 entities cost " + std::to_string(ratio)
-            + " times what 400 did. Four times the entities should cost about four times as much; "
-              "sixteen means the walk asks the document for children once per node again. Derive "
-              "the hierarchy once with SceneDocument::getChildrenByParent (plan.md STUDIO-30013).");
-    }
-    CNA_STUDIO_EXPECT(ratio <= 8.0);
 }
 
 // ------------------------------------------------------------------------------------------------
