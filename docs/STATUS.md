@@ -26,9 +26,9 @@ menu entry.
 | +Y up scenes; a 1.0 scene converts only on request, with undo | Tested | `SceneViewTests`, `SceneCoordinatesTests` |
 | Entities, transforms, behaviours, lifecycle, fixed steps, collisions of boxes | Tested | `CnaGameplayTests` |
 | Named input actions; keyboard, mouse, gamepad | Keyboard tested; mouse and gamepad written, not exercised | `CnaGameplayTests` |
-| Meshes, imported models, textured PBR materials, directional, point and spot lights, shadows of a directional light, on OPENGLES3 and SOFTWARE | Tested by picture, in both kinds of scene. Normal, emissive and roughness maps and fog: written, not checked by picture | `CnaGameplayPictures`, `CnaGameRunsWithoutStudio` |
+| Meshes, imported models, textured PBR materials, directional, point and spot lights, shadows of a directional light, on OPENGLES3 and SOFTWARE | Tested by picture, in both kinds of scene. So are base, normal, emissive, roughness and metalness maps and fog; SOFTWARE draws no fog, and the game says so | `CnaGameplayPictures`, `CnaGameRunsWithoutStudio` |
 | Sprites | Tested, by picture too | `SceneViewTests`, `CnaGameplayPictures` |
-| Tilemaps, sprite animation | Order and geometry tested, not checked by picture | `SceneViewTests` |
+| Tilemaps, sprite animation | Tested, by picture too, in both kinds of scene. Painting tiles in the new editor: **missing** | `SceneViewTests`, `CnaGameplayPictures` |
 | Audio | Written, compiles, **not exercised** | |
 | Sky and environment light | **Missing.** CNA retired what 1.0 used | [DEPENDENCIES](DEPENDENCIES.md) |
 | Create a project, a behaviour, build, find the error, play, crash, stop | Tested | `CnaStudioGameWorkflow` |
@@ -104,4 +104,6 @@ Completion and checking need clangd and the first build, which writes the compil
 
 ## Next
 
-1. Check by picture: normal, emissive and roughness maps, fog, tilemaps.
+1. Build and test the configuration without CNA again (`build-asan/`, AddressSanitizer).
+2. Audio, gamepad and mouse in a running game are written and not exercised.
+3. Milestone 5: packaging, idle cost, and leaving out the 1.0 interface.

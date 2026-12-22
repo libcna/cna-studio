@@ -13,6 +13,7 @@
 #include "CNA/Studio/Assets/ImageDecode.hpp"
 #include "CNA/Studio/Core/Json.hpp"
 
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -76,15 +77,67 @@ namespace
         return entity(position, kUpright, scale, "\"CNA.MeshRenderer\":{\"shape\":\"Box\",\"color\":[255,255,255,255]}");
     }
 
-    StudioDecodedImage draw(const std::string& name, bool yUp, const std::string& content)
+    void asset(const std::string& file, const std::string& id, const std::string& type, const std::string& importer)
+    {
+        std::ofstream{work / "Assets" / (file + ".cnaasset")} << "{\"formatVersion\":1,\"id\":\"" << id << "\",\"type\":\"" << type << "\",\"importer\":\"" << importer << "\",\"settings\":{}}";
+    }
+
+    std::string newId()
+    {
+        char id[40];
+        std::snprintf(id, sizeof id, "00000000-0000-4000-b000-%012d", ++entities);
+        return id;
+    }
+
+    struct Rgb { int r, g, b; };
+
+    /** @brief A picture of 32 x 16 pixels, in two halves. @return Its asset id. */
+    std::string picture(const Rgb& left, const Rgb& right)
+    {
+        const std::string id = newId(), file = "Textures/" + id + ".bmp";
+        std::string data(54, '\0');
+        const auto put = [&data](std::size_t at, unsigned value) { for (int i = 0; i < 4; ++i) { data[at + static_cast<std::size_t>(i)] = static_cast<char>(value >> (8 * i)); } };
+        data[0] = 'B';
+        data[1] = 'M';
+        put(2, 54 + 32 * 16 * 3);
+        put(10, 54);
+        put(14, 40);
+        put(18, 32);
+        put(22, 16);
+        put(26, 1 | 24 << 16);
+        for (int i = 0; i < 32 * 16; ++i)
+        {
+            const Rgb& colour = i % 32 < 16 ? left : right;
+            for (const int channel : {colour.b, colour.g, colour.r}) { data += static_cast<char>(channel); }
+        }
+        std::ofstream{work / "Assets" / file, std::ios::binary} << data;
+        asset(file, id, "Texture2D", "CNA.TextureImporter");
+        return id;
+    }
+
+    std::string material(const std::string& fields)
+    {
+        const std::string id = newId(), file = "Materials/" + id + ".cnamaterial";
+        std::ofstream{work / "Assets" / file} << "{\"formatVersion\":1,\"name\":\"m\"," << fields << "}";
+        asset(file, id, "Material", "CNA.MaterialImporter");
+        return id;
+    }
+
+    /** @brief A wall that fills the picture, and beyond. */
+    std::string wall(const std::string& fields)
+    {
+        return entity(triple(0, 0, 0), kUpright, triple(160, 160, 2), "\"CNA.MeshRenderer\":{\"shape\":\"Box\",\"color\":[255,255,255,255],\"material\":\"" + material(fields) + "\"}");
+    }
+
+    StudioDecodedImage draw(const std::string& name, bool yUp, const std::string& content, int frames = 2, const std::string& environment = "\"ambientColor\":[0,0,0,255]")
     {
         const fs::path scene = work / "Scenes" / (name + ".cnascene");
         std::ofstream{scene} << "{\"formatVersion\":" << (yUp ? "2,\"coordinates\":\"yUp\"" : "1") << ",\"sceneId\":\"00000000-0000-4000-9000-000000000001\",\"name\":\""
-                             << name << "\",\"environment\":{\"ambientColor\":[0,0,0,255]},\"entities\":[" << content.substr(1) << "]}";
+                             << name << "\",\"environment\":{" << environment << "},\"entities\":[" << content.substr(1) << "]}";
         const fs::path picture = work / (name + ".png");
         fs::remove(picture);
         const std::string command = "\"" + self + "\" \"--project=" + (work / "Pictures.cnaproject").string() + "\" --scene=Scenes/" + name + ".cnascene --graphics="
-                                    + renderer + " --size=" + std::to_string(kWidth) + "x" + std::to_string(kHeight) + " --lockstep --frames=2 \"--screenshot="
+                                    + renderer + " --size=" + std::to_string(kWidth) + "x" + std::to_string(kHeight) + " --lockstep --frames=" + std::to_string(frames) + " \"--screenshot="
                                     + picture.string() + "\" > \"" + (work / (name + ".log")).string() + "\" 2>&1";
         expect(std::system(command.c_str()) == 0, name + " is drawn");
         StudioDecodedImage image = CNA::Studio::studioDecodeImageFile(picture.string()).image;
@@ -163,6 +216,73 @@ int main(int argc, char** argv)
         const StudioDecodedImage model = draw("model-" + suffix, yUp, camera(triple(0, 0, yUp ? 100 : 0), 60) + entity(triple(0, 0, 0), kUpright, "[1,1,1]", crate)
                                                                           + light("Point", triple(0, 0, 90), kUpright, 2.0, 400));
         expect(at(model, 80, 73) > at(model, 80, 46) + 40, "a textured model is the way its file says in a " + suffix + " scene");
+    }
+
+    // The maps of a material. Each is compared with the same map the other way round, or with none.
+    for (const bool yUp : {true, false})
+    {
+        const std::string suffix = yUp ? "yup" : "ydown", in = " in a " + suffix + " scene";
+        const std::string view = camera(triple(0, 0, yUp ? 200 : 0), 120);
+        // A sun shines along its -Z, in a +Y down scene along its +Z (docs/COORDINATES.md): there it is
+        // turned by 180 degrees more.
+        const auto sunlight = [&](const char* up, const char* down, double intensity) { return light("Directional", triple(0, 0, 0), yUp ? up : down, intensity, 1); };
+        const std::string fromRight = sunlight("[0,0.3826834,0,0.9238795]", "[0,0.9238795,0,-0.3826834]", 1.0);
+        const std::string fromAbove = sunlight("[-0.3826834,0,0,0.9238795]", "[0.9238795,0,0,-0.3826834]", 1.0);
+        const std::string ahead = sunlight(kUpright, "[0,1,0,0]", 1.0);
+        // A scene without any light is lit by the renderer. One that has a dark one is not.
+        const std::string night = sunlight(kUpright, "[0,1,0,0]", 0.0);
+        const Rgb white{255, 255, 255}, black{0, 0, 0}, flat{128, 128, 255};
+        const std::string rough = "\"diffuseColor\":[0.5,0.5,0.5],\"roughness\":1";
+
+        const StudioDecodedImage base = draw("base-" + suffix, yUp, view + ahead + wall("\"diffuseColor\":[1,1,1],\"roughness\":1,\"diffuseTexture\":\"" + picture(white, black) + "\""));
+        expect(at(base, 40, 60) > 100 && at(base, 120, 60) < 40, "a texture's left half is on the left" + in);
+        const StudioDecodedImage glow = draw("emissive-" + suffix, yUp, view + night + wall("\"diffuseColor\":[0,0,0],\"emissiveColor\":[1,1,1],\"emissiveTexture\":\"" + picture(white, black) + "\""));
+        expect(at(glow, 40, 60) > 200 && at(glow, 120, 60) < 5, "an emissive map glows without a light" + in);
+
+        const auto bent = [&](const std::string& name, const std::string& lamp, const Rgb& left, const Rgb& right) {
+            return draw("normal-" + name + "-" + suffix, yUp, view + lamp + wall(rough + ",\"normalTexture\":\"" + picture(left, right) + "\""));
+        };
+        const StudioDecodedImage plain = draw("normal-none-" + suffix, yUp, view + fromRight + wall(rough));
+        const StudioDecodedImage even = bent("flat", fromRight, flat, flat);
+        expect(at(plain, 80, 60) > 40 && std::abs(at(plain, 80, 60) - at(even, 80, 60)) <= 3, "a flat normal map changes nothing" + in);
+        const StudioDecodedImage aside = bent("x", fromRight, {218, 128, 218}, {38, 128, 218});
+        expect(at(aside, 40, 60) > at(plain, 40, 60) + 10 && at(aside, 120, 60) < 20, "red in a normal map leans to the right" + in);
+        const StudioDecodedImage up = bent("y", fromAbove, {128, 218, 218}, {128, 38, 218});
+        expect(at(up, 40, 60) > at(up, 120, 60) + 40, "green in a normal map leans up" + in);
+
+        // Green is roughness, blue is metalness. The light comes from the viewer, so what is smooth throws it back.
+        const auto packed = [&](const std::string& name, const Rgb& left, const Rgb& right) {
+            return draw(name + "-" + suffix, yUp, view + ahead + wall("\"diffuseColor\":[0.2,0.2,0.2],\"metallic\":1,\"roughness\":1,\"metallicRoughnessTexture\":\"" + picture(left, right) + "\""));
+        };
+        const StudioDecodedImage smooth = packed("roughness", {255, 90, 0}, {255, 255, 0});
+        expect(at(smooth, 40, 60) > at(smooth, 120, 60) + 20, "the green of a metallic-roughness map is roughness" + in);
+        const StudioDecodedImage metal = packed("metalness", {255, 255, 0}, {255, 255, 255});
+        expect(at(metal, 40, 60) > at(metal, 120, 60) + 10, "and its blue is metalness" + in);
+
+        // Black boxes at two distances from the camera; the fog is red.
+        const auto dark = [&](double x, double z) { return entity(triple(x, 0, z), kUpright, triple(40, 60, 2), "\"CNA.MeshRenderer\":{\"shape\":\"Box\",\"color\":[0,0,0,255]}"); };
+        const std::string boxes = view + night + dark(-40, 100) + dark(40, yUp ? -200 : -350);
+        const std::string fog = "\"ambientColor\":[0,0,0,255],\"fogColor\":[255,0,0,255],\"fogStart\":150,\"fogEnd\":500,\"fogEnabled\":";
+        const StudioDecodedImage misty = draw("fog-" + suffix, yUp, boxes, 2, fog + "true"), clear = draw("clear-" + suffix, yUp, boxes, 2, fog + "false");
+        // CNA 0.3.0 leaves fog out of physically based materials there, and the runtime says so.
+        if (renderer == "SOFTWARE")
+        {
+            std::ifstream log{work / ("fog-" + suffix + ".log")};
+            const std::string said{std::istreambuf_iterator<char>{log}, {}};
+            expect(said.find("draws no fog") != std::string::npos, "this renderer draws no fog, and the game says so" + in);
+        }
+        else { expect(at(misty, 40, 60) < 5 && at(misty, 120, 60) > 100, "fog covers what is far and not what is near" + in); }
+        expect(at(clear, 40, 60) < 5 && at(clear, 120, 60) < 5, "and only when it is on" + in);
+
+        // Two tiles of 16 pixels: 250 and 100. The map is 2 by 2, its last place empty.
+        const std::string sheet = picture({250, 0, 0}, {100, 0, 0});
+        const std::string corner = camera(triple(16, yUp ? -16 : 16, yUp ? 100 : 0), 40);
+        const StudioDecodedImage tiles = draw("tiles-" + suffix, yUp, corner + entity(triple(0, 0, 0), kUpright, "[1,1,1]", "\"CNA.Tilemap\":{\"tileSet\":\"" + sheet + "\",\"tileWidth\":16,\"tileHeight\":16,\"sheetColumns\":2,\"columns\":2,\"rows\":2,\"tiles\":[0,1,1,-1]}"));
+        expect(at(tiles, 56, 36) > 240 && std::abs(at(tiles, 104, 36) - 100) < 5 && std::abs(at(tiles, 56, 84) - 100) < 5 && at(tiles, 104, 84) == 0, "a tilemap lies row by row, from the top left" + in);
+
+        const std::string animated = corner + entity(triple(8, yUp ? -8 : 8, 0), kUpright, "[1,1,1]", "\"CNA.SpriteRenderer\":{},\"CNA.SpriteAnimation\":{\"sheet\":\"" + sheet + "\",\"frameWidth\":16,\"frameHeight\":16,\"sheetColumns\":2,\"frames\":[0,1],\"framesPerSecond\":10,\"loop\":true}");
+        const StudioDecodedImage first = draw("frame-a-" + suffix, yUp, animated, 2), second = draw("frame-b-" + suffix, yUp, animated, 9), again = draw("frame-c-" + suffix, yUp, animated, 15);
+        expect(at(first, 80, 60) > 240 && std::abs(at(second, 80, 60) - 100) < 5 && at(again, 80, 60) > 240, "a sprite animation shows its frames in time, and again" + in);
     }
 
     std::cout << (failures == 0 ? "all pictures are right\n" : std::to_string(failures) + " failed\n");

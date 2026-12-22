@@ -33,6 +33,13 @@ Reproduced by compiling, then resolved in Studio:
 | `getCurrentGraphicsRendererType()` is a compile-time answer, and one executable can now hold several renderers | `GraphicsRendererSelection` is asked at run time |
 | A shared CNA links executables with `-z nocopyreloc` | All of Studio is built position independent when it is built with CNA |
 
+## Differences the runtime makes up for
+
+| Finding | What Studio does |
+|---|---|
+| CNA Engine `d151220`: `MeshData::ComputeTangents` points the bitangent down the picture, along v. glTF's normal maps have green up the picture | `SceneRenderer.cpp` turns the tangent's W round after the call. When the engine changes this, `CnaGameplayPictures` fails and the line goes |
+| CNA 0.3.0: the software renderer leaves fog out of physically based materials | The game reports it. Nothing is drawn in its place |
+
 ## What a game needs
 
 A game needs the SDK that `cmake --install build --prefix <sdk>` writes: Sharp Runtime, CNA, CNA

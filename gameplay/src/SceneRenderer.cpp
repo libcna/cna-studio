@@ -235,6 +235,9 @@ namespace CNA::Gameplay
             }
             data.indices = part.indices;
             data.ComputeTangents();
+            // The engine's bitangent runs with v, which is down the picture. In a normal map as glTF has
+            // it, and as Studio's materials do, green is up the picture.
+            for (xna::Vector4& tangent : data.tangents) { tangent.W = -tangent.W; }
             return eng::GpuMesh::Upload(device, data, eng::VertexLayout::PositionNormalTangentTexture());
         }
 
@@ -407,6 +410,7 @@ namespace CNA::Gameplay
             lighting.fogColor = toLinear(environment.fogColor);
             lighting.fogStart = environment.fogStart;
             lighting.fogEnd = environment.fogEnd;
+            if (environment.fogEnabled && CNA::GraphicsRendererSelection::GetActive() == CNA::GraphicsRendererType::Software) { problem("the software renderer draws no fog"); }
             binder->lights.clear();
 
             std::vector<const ViewLight*> suns;
@@ -533,13 +537,29 @@ namespace CNA::Gameplay
     {
         Impl& self = *impl_;
         SceneRenderStats stats;
+        // A flat +Y down view reaches as far behind its camera as before it, so the eye stands among the
+        // things it shows, and those before it would throw their highlights away from it. Moved back until
+        // everything is in front, it sees the same picture; the fog is measured from where it was.
+        xna::Matrix seen = toXna(camera.view), projected = toXna(camera.projection);
+        xna::Vector3 eye = toXna(camera.position);
+        float back = 0.0f;
+        if (camera.orthographic && projected.M33 != 0.0f) { back = std::max(-projected.M43 / projected.M33, 0.0f); }
+        if (back > 0.0f)
+        {
+            eye = eye + xna::Vector3{seen.M13, seen.M23, seen.M33} * back;
+            seen = seen * xna::Matrix::CreateTranslation(0.0f, 0.0f, -back);
+            projected = xna::Matrix::CreateTranslation(0.0f, 0.0f, back) * projected;
+        }
         eng::Camera view;
-        view.SetPosition(toXna(camera.position));
-        view.SetMatrices(toXna(camera.view), toXna(camera.projection));
+        view.SetPosition(eye);
+        view.SetMatrices(seen, projected);
+        eng::ForwardLighting& lighting = self.forward.Lighting();
+        lighting.fogStart += back;
+        lighting.fogEnd += back;
 
         self.queue.Clear();
         for (const eng::RenderItem& item : self.items) { self.queue.Submit(item); }
-        self.queue.Sort(toXna(camera.position));
+        self.queue.Sort(eye);
 
         const std::vector<SpriteQuad> quads = spriteQuads(world, textureSizes());
         int spriteCalls = 0;
@@ -549,6 +569,8 @@ namespace CNA::Gameplay
         eng::RenderStatistics counted;
         self.forward.Render(self.queue, view, &counted);
         self.forward.RemovePass("sprites");
+        lighting.fogStart -= back;
+        lighting.fogEnd -= back;
         for (const std::string& fallback : self.forward.LastFallbacks()) { self.problem(fallback); }
 
         stats.meshes = static_cast<int>(self.items.size());
