@@ -14,6 +14,7 @@ namespace
     constexpr const char* kUsage =
         "usage: cna-studio-editor [options] [PROJECT.cnaproject | SCENE.cnascene]\n"
         "  --scene=PATH       a scene of the project instead of its startup scene\n"
+        "  --start-page       do not open the last project\n"
         "  --graphics=NAME    the renderer to use, for example OPENGLES3 or SOFTWARE\n"
         "  --size=WxH         the window's size\n"
         "  --frames=N         end after N frames\n"
@@ -32,6 +33,7 @@ int main(int argc, char** argv)
     using namespace CNA::Studio;
     std::string open, scene, graphics, screenshot;
     int width = 1440, height = 900, frames = 0;
+    bool startPage = false;
     for (int i = 1; i < argc; ++i)
     {
         const std::string argument{argv[i]};
@@ -49,6 +51,7 @@ int main(int argc, char** argv)
             const std::size_t x = value.find('x');
             good = x != std::string::npos && number(std::string_view{value}.substr(0, x), width) && number(std::string_view{value}.substr(x + 1), height);
         }
+        else if (argument == "--start-page") { startPage = true; }
         else if (!argument.starts_with("-") && open.empty()) { open = argument; }
         else { good = false; }
         if (!good) { std::cerr << "'" << argument << "' is not understood\n" << kUsage; return 2; }
@@ -79,6 +82,12 @@ int main(int argc, char** argv)
         {
             std::cerr << session.log().entries().back().message << "\n";
             return 3;
+        }
+        // A run of a few frames is a test or a picture, and shows what it was told to.
+        if (open.empty() && frames == 0 && !startPage && session.preferences().reopenLastProject)
+        {
+            const std::vector<StudioRecentProject> recent = session.recent().load();
+            if (!recent.empty() && recent.front().available) { (void)session.openProject(recent.front().path); }
         }
         if (!scene.empty() && !session.openScene(absolute(scene))) { std::cerr << session.log().entries().back().message << "\n"; return 3; }
 

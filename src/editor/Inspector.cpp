@@ -315,7 +315,7 @@ namespace CNA::Studio::Editor
         auto label = std::make_shared<Label>(property.displayName.empty() ? property.name : property.displayName);
         label->getStyleClass().add("property-name");
         label->setPrefWidth(110);
-        label->setMinWidth(110);
+        label->setMinWidth(50);  // Gives way in a narrow panel, before the values do.
         label->setTooltip(std::make_shared<Tooltip>(property.tooltip.empty() ? label->getText() : property.tooltip));
         auto back = styled(std::make_shared<Button>("\u21ba"), "flat");
         back->setId(nodeId + "/reset");

@@ -39,6 +39,7 @@ namespace CNA::Studio::Editor
     void EditorGame::Initialize()
     {
         ui_ = cnaui::cna::UiComponent::attach(*this);
+        screenScale_ = ui_->getUiScale();
         view_ = std::make_unique<SceneViewport>(session_);
         window_ = std::make_unique<EditorWindow>(session_, *view_, ui_->getStage());
         window_->onQuit = [this] { Exit(); };
@@ -78,6 +79,7 @@ namespace CNA::Studio::Editor
     void EditorGame::Update(xna::GameTime& time)
     {
         followWindowSize();
+        if (const float wanted = session_.preferences().uiScale; wanted != userScale_) { userScale_ = wanted; ui_->setUiScale(screenScale_ * wanted); }
         ui_->processInput();
         session_.poll();
         const std::uint64_t scene = session_.sceneRevision();

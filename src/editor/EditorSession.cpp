@@ -7,6 +7,7 @@
 #include "CNA/Studio/Assets/AssetReimport.hpp"
 #include "CNA/Studio/Project/ProjectCreation.hpp"
 #include "CNA/Studio/Project/ProjectTemplate.hpp"
+#include "CNA/Studio/Project/StudioExternalEditor.hpp"
 #include "CNA/Studio/Scene/BuiltinComponents.hpp"
 #include "CNA/Studio/Scene/EntityArchetypes.hpp"
 #include "CNA/Studio/Scene/SceneCommands.hpp"
@@ -21,6 +22,33 @@ namespace CNA::Studio::Editor
             const bool fromGame = text.starts_with("[game] ");
             log_.append(severity, fromGame ? LogSource::Game : LogSource::Studio, fromGame ? text.substr(7) : text);
         });
+        StudioPreferencesDocument stored = preferencesStore_.load();
+        if (!stored.problem.empty()) { studio_.log(LogSeverity::Warning, stored.problem); }
+        preferences_ = std::move(stored.preferences);
+        applyPreferences();
+    }
+
+    void EditorSession::applyPreferences()
+    {
+        recovery_.setIntervalSeconds(preferences_.autosaveSeconds);
+        game_.setBuildJobs(preferences_.buildJobs);
+    }
+
+    std::string EditorSession::setPreferences(const StudioPreferences& preferences)
+    {
+        preferences_ = studioClampPreferences(preferences);
+        applyPreferences();
+        std::string problem;
+        (void)preferencesStore_.save(preferences_, &problem);
+        return problem;
+    }
+
+    std::string EditorSession::openInExternalEditor(const std::string& path, int line)
+    {
+        const std::filesystem::path root = studio_.getProject().getRootPath();
+        std::string problem;
+        (void)studioOpenInExternalEditor({preferences_.externalEditor, root.string(), path.empty() ? std::string{} : (root / path).string(), line}, nullptr, &problem);
+        return problem;
     }
 
     bool EditorSession::openProject(const std::string& path)

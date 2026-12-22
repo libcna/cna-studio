@@ -506,7 +506,7 @@ add_library(cna-studio-editor-core STATIC
     src/editor/EditorSession.cpp
     src/editor/SceneViewport.cpp
     src/editor/SessionAssets.cpp)
-target_link_libraries(cna-studio-editor-core PUBLIC cna-studio-context cna-studio-code)
+target_link_libraries(cna-studio-editor-core PUBLIC cna-studio-context cna-studio-code cna-studio-workspace)
 
 # cna-studio-editor -- the editor itself: CNAUI's nodes round a picture that the gameplay runtime
 # draws. The window is a library of its own so that tests can hold it.

@@ -2,8 +2,11 @@
 #include "EditorWindow.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
 #include <filesystem>
 
+#include <CNAUI/scene/control/CheckBox.hpp>
 #include <CNAUI/scene/control/CheckMenuItem.hpp>
 #include <CNAUI/scene/control/ComboBox.hpp>
 #include <CNAUI/scene/control/ContextMenu.hpp>
@@ -193,7 +196,8 @@ namespace CNA::Studio::Editor
         auto edit = std::make_shared<Menu>("_Edit");
         edit->getItems().addAll(undoItem_, redoItem_, line(), menuItem("_Duplicate", "duplicate", "Shortcut+D", [this] { session_.duplicateSelection(); }),
                                 menuItem("De_lete", "delete", "", [this] { session_.deleteSelection(); }), line(),
-                                menuItem("_Find in Files\u2026", "find-in-files", "Shortcut+Shift+F", [this] { showCode(true); codePane_.findInFiles(); }), line(), convertItem_);
+                                menuItem("_Find in Files\u2026", "find-in-files", "Shortcut+Shift+F", [this] { showCode(true); codePane_.findInFiles(); }), menuItem("Open in _External Editor", "external-editor", "Shortcut+Shift+E", [this] { openExternally(); }), line(), convertItem_, line(),
+                                menuItem("_Preferences\u2026", "preferences", "", [this] { editPreferences(); }));
         auto entity = std::make_shared<Menu>("E_ntity");
         entity->getItems().addAll(createItems());
         auto game = std::make_shared<Menu>("_Game");
@@ -824,6 +828,66 @@ namespace CNA::Studio::Editor
                 if (path && !session_.openProject(path->string())) { tell("The project was not opened.", session_.log().entries().back().message); }
             });
         });
+    }
+
+    void EditorWindow::openExternally()
+    {
+        if (!session_.studio().hasProject() || !saveCode()) { return; }
+        const CodeFile* file = coding_ ? code_.active() : nullptr;
+        const std::string problem = session_.openInExternalEditor(file != nullptr ? file->path : std::string{}, file != nullptr ? static_cast<int>(file->cursor.caret().line) + 1 : 0);
+        if (!problem.empty()) { tell("The external editor did not start.", problem + "\nIt is set in Edit > Preferences."); }
+    }
+
+    void EditorWindow::editPreferences()
+    {
+        const StudioPreferences now = session_.preferences();
+        auto scale = std::make_shared<ComboBox<std::string>>();
+        scale->setId("pref-scale");
+        std::set<int> steps{75, 100, 125, 150, 175, 200, 250, 300, static_cast<int>(std::lround(now.uiScale * 100.0f))};
+        for (const int step : steps) { scale->getItems().add(std::to_string(step) + " %"); }
+        scale->setValue(std::to_string(std::lround(now.uiScale * 100.0f)) + " %");
+        const auto field = [](const std::string& id, const std::string& value, const std::string& prompt) {
+            auto made = std::make_shared<TextField>(value);
+            made->setId(id);
+            made->setPromptText(prompt);
+            made->setPrefColumnCount(24);
+            return made;
+        };
+        auto external = field("pref-editor", now.externalEditor, "found by itself, or a program");
+        auto jobs = field("pref-jobs", now.buildJobs == 0 ? "" : std::to_string(now.buildJobs), "3");
+        auto rescue = field("pref-autosave", std::to_string(now.autosaveSeconds), "0 keeps no copies");
+        auto reopen = std::make_shared<CheckBox>("Open the last project when Studio starts");
+        reopen->setId("pref-reopen");
+        reopen->setSelected(now.reopenLastProject);
+
+        auto grid = std::make_shared<scene::layout::GridPane>();
+        grid->setHgap(8);
+        grid->setVgap(8);
+        grid->addRow(0, std::make_shared<Label>("Size of the interface"), scale);
+        grid->addRow(1, std::make_shared<Label>("External editor"), external);
+        grid->addRow(2, std::make_shared<Label>("Files compiled at once"), jobs);
+        grid->addRow(3, std::make_shared<Label>("Seconds between rescue copies"), rescue);
+        grid->add(reopen, 0, 4, 2, 1);
+
+        auto dialog = std::make_shared<Dialog<ButtonType>>();
+        dialog->setTitle("Preferences");
+        dialog->getDialogPane()->setContent(grid);
+        dialog->getDialogPane()->getButtonTypes().setAll(ButtonType::OK, ButtonType::CANCEL);
+        dialog->initOwner(&stage_);
+        dialog->setOnHidden([this, now, scale, external, jobs, rescue, reopen, raw = dialog.get()](DialogEvent&) {
+            if (raw->getResult() != ButtonType::OK) { return; }
+            StudioPreferences next = now;
+            next.uiScale = static_cast<float>(std::atoi(scale->getValue().c_str())) / 100.0f;
+            next.externalEditor = external->getText();
+            next.buildJobs = std::atoi(jobs->getText().c_str());
+            next.autosaveSeconds = std::atoi(rescue->getText().c_str());
+            next.reopenLastProject = reopen->isSelected();
+            later([this, next] {
+                if (const std::string problem = session_.setPreferences(next); !problem.empty()) { tell("The preferences were not kept.", problem); }
+            });
+        });
+        dialog_ = dialog;
+        dialog->show();
     }
 
     void EditorWindow::openRecent(const std::string& path)

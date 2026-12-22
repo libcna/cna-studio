@@ -209,7 +209,8 @@ namespace
             int x = 0, y = 0;
             ::Window child = 0;
             XTranslateCoordinates(display_, window_, DefaultRootWindow(display_), 0, 0, &x, &y, &child);
-            XTestFakeMotionEvent(display_, -1, x + static_cast<int>(std::lround(at.first)), y + static_cast<int>(std::lround(at.second)), CurrentTime);
+            const double scale = ask([this] { return editor_.ui().getUiScale(); });
+            XTestFakeMotionEvent(display_, -1, x + static_cast<int>(std::lround(at.first * scale)), y + static_cast<int>(std::lround(at.second * scale)), CurrentTime);
             XSync(display_, False);
             frames(2);
         }
@@ -554,9 +555,44 @@ namespace
             }
             return false;
         });
+        // A larger interface, as on a screen with small dots.
+        hand.clickText("_Edit");
+        hand.click("preferences");
+        const std::string script = (work / "editor.sh").string();
+        std::ofstream{script} << "#!/bin/sh\necho \"$@\" > '" << (work / "opened").string() << "'\n";
+        fs::permissions(script, fs::perms::owner_all);
+        hand.click("pref-editor");
+        hand.type(script);
+        hand.press("Tab");
+        hand.click("pref-scale");
+        hand.clickText("150 %");
+        hand.shoot("preferences");
+        hand.clickText("OK");
+        hand.until("the interface grows", [&] { return near(static_cast<float>(editor.ui().getUiScale()), 1.5f); });
+        hand.frames(5);
+        hand.clickText("Floor");
+        hand.until("the pointer still finds things", [&] { return selected(editor) == "Floor"; });
+        // The panels kept their size in the larger interface and left the picture a strip.
         hand.clickText("_View");
         hand.click("reset-layout");
         hand.until("Reset Layout brings the first one back", [&] { return areaOf("inspector").getMinX() >= editor.window().viewArea().getMaxX(); });
+        hand.frames(5);
+        // Beside the arrow of the floor's gizmo, which stands before the cube.
+        hand.click(hand.ask([&] { return onScreen(editor, {0.4f, 1.0f, -0.35f}); }));
+        hand.until("in the picture too", [&] { return selected(editor) == "Cube"; });
+        hand.until("and the Inspector's last button is inside the window", [&] {
+            const auto button = areaOf("CNA.Transform/scale/Z"), all = areaOf("inspector");
+            return button.getWidth() > 0 && button.getMaxX() <= all.getMaxX();
+        });
+        hand.shoot("large");
+        hand.press("ctrl+shift+e");
+        hand.until("the external editor starts", [&] {
+            std::ifstream stream{work / "opened"};
+            std::string text;
+            return std::getline(stream, text) && text.find("MovingCube") != std::string::npos;
+        });
+        hand.until("preferences are kept", [&] { return near(StudioPreferencesStore{StudioPreferencesStore::defaultPath()}.load().preferences.uiScale, 1.5f); });
+
     }
 
     /** @brief Studio ended with unsaved work: the start page leads back to it. */

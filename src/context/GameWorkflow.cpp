@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MS-PL
 #include "CNA/Studio/GameWorkflow.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <memory>
 
@@ -65,8 +66,13 @@ namespace CNA::Studio
         lastBuild_.reset();
         if (problem.empty())
         {
-            const StudioBuildJob job = language.planBuild(context_.getProject(), toolchain, kind);
+            StudioBuildJob job = language.planBuild(context_.getProject(), toolchain, kind);
             buildDirectory_ = job.buildDirectory;
+            for (BuildStep& step : job.steps)
+            {
+                const auto parallel = std::find(step.arguments.begin(), step.arguments.end(), "--parallel");
+                if (buildJobs_ > 0 && parallel != step.arguments.end() && parallel + 1 != step.arguments.end()) { *(parallel + 1) = std::to_string(buildJobs_); }
+            }
             if (!build_.start(job, &problem) && problem.empty()) { problem = "the build did not start"; }
         }
         if (!problem.empty())

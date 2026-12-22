@@ -103,6 +103,8 @@ namespace CNA::Studio::Editor
         void openProject();
         void newProject();
         void openScene();
+        void editPreferences();
+        void openExternally();
         void openRecent(const std::string& path);
         void askName(const std::string& title, const std::string& question, const std::string& name, std::function<void(const std::string&)> done);
         void importAssets(const std::string& folder);

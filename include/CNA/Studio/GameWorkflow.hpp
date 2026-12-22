@@ -40,6 +40,8 @@ namespace CNA::Studio
         GameWorkflow(const GameWorkflow&) = delete;
         GameWorkflow& operator=(const GameWorkflow&) = delete;
 
+        /** @brief How many files are compiled at once; 0 leaves it to Studio, which keeps to a few. */
+        void setBuildJobs(int jobs) { buildJobs_ = jobs; }
         [[nodiscard]] State state() const { return state_; }
         /** @brief Whether the open project is one whose game this can build and run. */
         [[nodiscard]] bool isAvailable() const;
@@ -97,6 +99,7 @@ namespace CNA::Studio
         State state_ = State::Idle;
         bool playAfterBuild_ = false;
         std::string buildDirectory_;
+        int buildJobs_ = 0;
         BuildDiagnostics diagnostics_;
         std::optional<bool> lastBuild_;
         std::string failure_;

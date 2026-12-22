@@ -1200,6 +1200,13 @@ if(TARGET cna-studio-editor-window AND CNA_STUDIO_XVFB_RUN AND X11_XTest_FOUND)
     endif()
 endif()
 
+# No test reads or writes the settings of whoever runs it.
+get_property(_all_tests DIRECTORY PROPERTY TESTS)
+foreach(_test IN LISTS _all_tests)
+    set_property(TEST ${_test} APPEND PROPERTY ENVIRONMENT
+        "XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/user/config" "XDG_STATE_HOME=${CMAKE_CURRENT_BINARY_DIR}/user/state")
+endforeach()
+
 # Comparing backends means decoding the captures, and decoding needs a graphics device. A run that
 # went ahead headless would report that every capture was unreadable, which is a confusing way to
 # say "wrong configuration".

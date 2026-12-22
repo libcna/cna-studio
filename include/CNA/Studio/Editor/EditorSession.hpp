@@ -27,6 +27,7 @@
 #include "CNA/Studio/Scene/PrefabCommands.hpp"
 #include "CNA/Studio/StudioContext.hpp"
 #include "CNA/Studio/StudioRecovery.hpp"
+#include "CNA/Studio/UiCore/StudioPreferences.hpp"
 #include "CNA/Studio/Ui/StudioLog.hpp"
 
 namespace CNA::Studio::Editor
@@ -129,6 +130,13 @@ namespace CNA::Studio::Editor
         // --- Work that was not saved when Studio ended ------------------------------------------------
 
         [[nodiscard]] StudioRecoverySession& recovery() { return recovery_; }
+        // --- The user's own settings ------------------------------------------------------------------
+
+        [[nodiscard]] const StudioPreferences& preferences() const { return preferences_; }
+        /** @brief Takes them over at once and keeps them. @return What is wrong, or an empty string. */
+        std::string setPreferences(const StudioPreferences& preferences);
+        /** @brief Shows a file, given as the project names it, in the editor the user has set. @return What is wrong, or an empty string. */
+        std::string openInExternalEditor(const std::string& path, int line = 0);
         /** @brief The projects opened last, the newest first. */
         [[nodiscard]] const StudioRecentProjectsStore& recent() const { return recent_; }
         /** @brief Shows the scene as it was when Studio ended. */
@@ -145,6 +153,7 @@ namespace CNA::Studio::Editor
         bool attempt(std::unique_ptr<Command> command);
         void assetChanged(const Uuid& asset);
         void rescanAssets();
+        void applyPreferences();
         void pollAssets(double seconds);
         /** @brief After a command was undone or done again that may have changed files. */
         void filesMayHaveChanged(const StudioCommand* command);
@@ -155,6 +164,8 @@ namespace CNA::Studio::Editor
         StudioContext studio_;
         GameWorkflow game_{studio_};
         StudioRecoverySession recovery_{studio_};
+        StudioPreferencesStore preferencesStore_{StudioPreferencesStore::defaultPath()};
+        StudioPreferences preferences_;
         StudioRecentProjectsStore recent_{StudioRecentProjectsStore::defaultPath()};
         AssetWatcher watcher_;
         StudioImportQueue imports_;

@@ -46,6 +46,8 @@ namespace CNA::Studio::Editor
         EditorSession& session_;
         Microsoft::Xna::Framework::GraphicsDeviceManager graphics_;
         std::shared_ptr<cnaui::cna::UiComponent> ui_;
+        double screenScale_ = 1.0;  ///< What the screen asks for; the user's own setting multiplies it.
+        float userScale_ = 1.0f;
         std::unique_ptr<SceneViewport> view_;
         std::unique_ptr<EditorWindow> window_;
         std::unique_ptr<ViewPainter> painter_;
