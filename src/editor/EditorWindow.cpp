@@ -488,18 +488,25 @@ namespace CNA::Studio::Editor
         });
         commands->setTooltip(std::make_shared<Tooltip>("As the project is now, for a terminal"));
 
+        for (const auto& one : {copy, remove}) { one->setMinWidth(70); }
+        which->setMinWidth(180);
+        const auto caption = [](const char* text) {
+            auto label = std::make_shared<Label>(text);
+            label->setMinWidth(130);
+            return label;
+        };
         auto grid = std::make_shared<scene::layout::GridPane>();
         grid->setHgap(8);
         grid->setVgap(8);
-        grid->addRow(0, std::make_shared<Label>("Build and Play use"), std::make_shared<HBox>(4, which, copy, remove));
-        grid->addRow(1, std::make_shared<Label>("Name"), name);
-        grid->addRow(2, std::make_shared<Label>("System"), os);
-        grid->addRow(3, std::make_shared<Label>("Processor"), processor);
-        grid->addRow(4, std::make_shared<Label>("Configuration"), kind);
-        grid->addRow(5, std::make_shared<Label>("Renderer"), draws);
-        grid->addRow(6, std::make_shared<Label>("Windows and input"), platform);
+        grid->addRow(0, caption("Build and Play use"), std::make_shared<HBox>(4, which, copy, remove));
+        grid->addRow(1, caption("Name"), name);
+        grid->addRow(2, caption("System"), os);
+        grid->addRow(3, caption("Processor"), processor);
+        grid->addRow(4, caption("Configuration"), kind);
+        grid->addRow(5, caption("Renderer"), draws);
+        grid->addRow(6, caption("Windows and input"), platform);
         // A game with behaviours uses the SDK's CNA as it was built; only the others build CNA themselves.
-        if (!session_.game().isAvailable()) { grid->addRow(7, std::make_shared<Label>("Parts of CNA"), parts); }
+        if (!session_.game().isAvailable()) { grid->addRow(7, caption("Parts of CNA"), parts); }
         auto dialog = std::make_shared<Dialog<ButtonType>>();
         dialog->setTitle("Built For");
         dialog->getDialogPane()->setContent(std::make_shared<scene::layout::VBox>(8, grid, problems, commands));
