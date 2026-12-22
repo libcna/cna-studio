@@ -141,13 +141,13 @@ cmake --build build --target cna-game-sdk && cmake --build build --target cna-st
 tools/verify-studio-package.sh build       # the packaged Studio, in a sandbox
 ```
 
-Last results, 2026-12-22, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, with the debugger:
+Last results, 2026-12-23, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, with physics, particles, profiler and skeletons:
 
 | | |
 |---|---|
-| CNA enabled, `-LE slow` | 45 of 45, about 145 s with four at a time |
-| `-L slow` | 8 of 8, 38 s when CNA is there from an earlier run; 96 s from nothing with a warm compiler cache |
-| Without CNA, Debug with AddressSanitizer (`build-asan/`) | 18 of 18, nothing reported, 28 s |
+| CNA enabled, `-LE slow` | 45 of 45, about 150 s with four at a time |
+| `-L slow` | 8 of 8, 29 s when CNA is there from an earlier run; 96 s from nothing with a warm compiler cache |
+| Without CNA, Debug with AddressSanitizer (`build-asan/`) | 18 of 18, nothing reported, 38 s |
 
 There are fewer cases than the 116 of before because those of the old interface went with it.
 
