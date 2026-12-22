@@ -167,6 +167,23 @@ namespace CNA::Studio::Editor
         return {-std::sin(yaw_) * std::cos(pitch_), std::sin(pitch_), -std::cos(yaw_) * std::cos(pitch_)};
     }
 
+    float SceneViewport::parallelHeight() const { return 2.0f * distance_ * std::tan(degreesToRadians(kFieldOfView) * 0.5f); }
+
+    void SceneViewport::lookFrom(StandardView side)
+    {
+        constexpr float kQuarter = 1.57079633f;
+        yaw_ = pitch_ = 0.0f;
+        switch (side)
+        {
+            case StandardView::Front: break;
+            case StandardView::Back: yaw_ = 2.0f * kQuarter; break;
+            case StandardView::Left: yaw_ = -kQuarter; break;
+            case StandardView::Right: yaw_ = kQuarter; break;
+            case StandardView::Top: pitch_ = -kQuarter; break;
+            case StandardView::Bottom: pitch_ = kQuarter; break;
+        }
+    }
+
     ViewCamera SceneViewport::camera() const
     {
         const float aspect = size_.y > 0.0f ? size_.x / size_.y : 1.0f;
@@ -185,6 +202,13 @@ namespace CNA::Studio::Editor
         }
         camera.position = pivot_ - forward() * distance_;
         camera.view = lookAlong(camera.position, forward(), {0.0f, 1.0f, 0.0f});
+        if (parallel_)
+        {
+            const float reach = std::max(distance_ * 100.0f, 1000.0f);
+            camera.projection = createOrthographic(parallelHeight() * aspect, parallelHeight(), -reach, reach);
+            camera.orthographic = true;
+            return camera;
+        }
         camera.projection = createPerspectiveFieldOfView(degreesToRadians(kFieldOfView), aspect, std::max(distance_ * 0.01f, 0.01f),
                                                          std::max(distance_ * 100.0f, 1000.0f));
         return camera;
@@ -196,6 +220,7 @@ namespace CNA::Studio::Editor
     {
         const float pixels = std::max(size_.y, 1.0f);
         if (mode_ == ViewMode::TwoD) { return height_ / pixels; }
+        if (mode_ == ViewMode::ThreeD && parallel_) { return parallelHeight() / pixels; }
         const float depth = std::max(dot(at - camera().position, forward()), 0.01f);
         return 2.0f * depth * std::tan(degreesToRadians(kFieldOfView) * 0.5f) / pixels;
     }

@@ -355,6 +355,14 @@ namespace
         hand.press("ctrl+shift+z");
         hand.until("and redo brings it", [&] { return near(vectorOf(editor, "Cube", "position").x, moved, 0.0001f); });
 
+        hand.press("ctrl+g");
+        hand.until("Ctrl+G puts it under a group where it stands", [&] {
+            const StudioEntity* cube = named(editor, "Cube");
+            return selected(editor) == "Group" && cube->getParentId() == named(editor, "Group")->getId() && near(vectorOf(editor, "Group", "position").x, moved, 0.0001f);
+        });
+        hand.press("ctrl+shift+g");
+        hand.until("and Ctrl+Shift+G takes it out", [&] { return named(editor, "Group") == nullptr && selected(editor) == "Cube" && near(vectorOf(editor, "Cube", "position").x, moved, 0.0001f); });
+
         hand.clickText("Floor");
         hand.until("a click in the tree selects the floor", [&] { return selected(editor) == "Floor" && Hand::textIn("entity-name") == "Floor"; });
 
@@ -372,6 +380,19 @@ namespace
         hand.click(hand.ask([&] { return onScreen(editor, vectorOf(editor, "Cube", "position")); }));
         hand.until("pointing works after resizing", [&] { return selected(editor) == "Cube"; });
         hand.shoot("resized");
+
+        hand.click("view-menu");
+        hand.click("view-top");
+        hand.click("view-menu");
+        hand.click("view-parallel");
+        hand.until("the scene is seen from above, without perspective", [&] {
+            const auto camera = editor.view().camera();
+            return camera.orthographic && onScreen(editor, {0.0f, 0.0f, 1.0f}).second > onScreen(editor, {0.0f, 0.0f, 0.0f}).second + 10.0 && near(static_cast<float>(onScreen(editor, {0.0f, 3.0f, 0.0f}).second), static_cast<float>(onScreen(editor, {0.0f, 0.0f, 0.0f}).second), 0.1f);
+        });
+        hand.frames(3);
+        hand.shoot("above");
+        hand.click(hand.ask([&] { return onScreen(editor, {-3.0f, 0.0f, 3.0f}); }));
+        hand.until("and what is clicked there is selected", [&] { return selected(editor) == "Floor"; });
 
         hand.click("mode-game");
         hand.until("the game's view is shown", [&] { return editor.view().mode() == ViewMode::Game && editor.view().camera().entity != nullptr; });
@@ -890,6 +911,11 @@ namespace
         hand.click("step");
         hand.click("pause");
         hand.until("and on", [&] { return state() == GameWorkflow::State::Playing; });
+        hand.press("ctrl+shift+F5");
+        hand.until("Restart ends the game and builds", [&] { return state() == GameWorkflow::State::Building; });
+        hand.until("and starts it anew", [&] { return state() == GameWorkflow::State::Playing && editor.session().game().frameStats()["framesPerSecond"].asNumber() > 0.0; }, 300);
+        hand.focus(hand.otherWindow());
+        hand.focusWindow();
         hand.click("stop");
         hand.until("Stop ends it", [&] { return state() == GameWorkflow::State::Idle && !editor.session().game().player().isRunning(); });
         hand.until("and keeps the edit, but not where the cube went", [&] { return near(speed(), 7.0f) && near(vectorOf(editor, "Cube", "position").x, 0.0f, 0.0001f); });

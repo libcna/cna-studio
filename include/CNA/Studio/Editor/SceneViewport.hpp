@@ -34,6 +34,9 @@ namespace CNA::Studio::Editor
         friend bool operator==(const GuideLine&, const GuideLine&) = default;
     };
 
+    /** @brief Where the 3D view looks from. */
+    enum class StandardView { Front, Back, Left, Right, Top, Bottom };
+
     struct Modifiers
     {
         bool shift = false;
@@ -91,6 +94,11 @@ namespace CNA::Studio::Editor
         [[nodiscard]] Uuid pick(StudioVector2 at) const;
         /** @brief Shows the selection, or everything when nothing is selected. */
         void focus();
+        /** @brief Looks at the same place from one side; of a scene, whose front is where +Z points. */
+        void lookFrom(StandardView side);
+        /** @brief Whether the 3D view shows things as large far away as near by. */
+        void setParallel(bool parallel) { parallel_ = parallel; }
+        [[nodiscard]] bool isParallel() const { return parallel_; }
         /** @brief A place for a new entity, in the scene's own coordinates: what the view is centred on. */
         [[nodiscard]] StudioVector3 placeForNew() const;
         /** @brief The place under the pointer for something dropped there: on the ground, or on the plane of a 2D scene. */
@@ -154,6 +162,9 @@ namespace CNA::Studio::Editor
         float distance_ = 12.0f;
         float yaw_ = 0.6f;
         float pitch_ = -0.45f;
+        bool parallel_ = false;
+        /** @brief How much the parallel 3D view shows from top to bottom: at the pivot, as much as the other one. */
+        [[nodiscard]] float parallelHeight() const;
         Gameplay::Vector3 centre_;     ///< Of the 2D view.
         float height_ = 720.0f;        ///< Units the 2D view shows from top to bottom.
 

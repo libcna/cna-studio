@@ -116,6 +116,8 @@ namespace CNA::Studio::Editor
         void askToSave(const std::string& question, std::function<void()> save, std::function<void()> discard);
         void newBehaviour();
         void playOrResume();
+        /** @brief Ends the running game and starts it anew, built from what is there now. */
+        void restart();
         void build();
         void undo();
         void redo();
@@ -143,7 +145,7 @@ namespace CNA::Studio::Editor
         std::shared_ptr<cnaui::scene::control::ListView<std::string>> console_, problems_, buildLog_;
         std::shared_ptr<cnaui::scene::control::Label> sceneName_, status_, viewStatus_;
         std::shared_ptr<cnaui::scene::control::Button> undo_, redo_, play_, pause_, step_, stop_;
-        std::shared_ptr<cnaui::scene::control::MenuItem> undoItem_, redoItem_, convertItem_;
+        std::shared_ptr<cnaui::scene::control::MenuItem> undoItem_, redoItem_, convertItem_, groupItem_, ungroupItem_;
         std::vector<std::pair<Tool, std::shared_ptr<cnaui::scene::control::ToggleButton>>> tools_;
         std::vector<std::pair<ViewMode, std::shared_ptr<cnaui::scene::control::ToggleButton>>> modes_;
         std::shared_ptr<cnaui::scene::control::ToggleButton> snap_, codeMode_;

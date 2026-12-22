@@ -206,8 +206,12 @@ namespace CNA::Studio::Editor
                                 menuItem("_Preferences\u2026", "preferences", "", [this] { editPreferences(); }));
         auto entity = std::make_shared<Menu>("E_ntity");
         entity->getItems().addAll(createItems());
+        groupItem_ = menuItem("_Group", "group", "Shortcut+G", [this] { if (!coding_) { (void)session_.groupSelection(); } });
+        ungroupItem_ = menuItem("_Ungroup", "ungroup", "Shortcut+Shift+G", [this] { if (!coding_) { (void)session_.ungroupSelection(); } });
+        entity->getItems().addAll(line(), groupItem_, ungroupItem_);
         auto game = std::make_shared<Menu>("_Game");
         game->getItems().addAll(menuItem("_Play", "play-item", "F5", [this] { playOrResume(); }), menuItem("_Stop", "stop-item", "Shift+F5", [this] { session_.game().stop(); }),
+                                menuItem("_Restart", "restart", "Shortcut+Shift+F5", [this] { restart(); }),
                                 menuItem("_Build", "build", "Shortcut+B", [this] { build(); }),
                                 menuItem("_Clean Build", "clean-build", "", [this] { if (saveCode()) { dock_.select("build"); (void)session_.game().build(StudioBuildKind::Clean); } }),
                                 menuItem("Make Finished _Game", "package", "", [this] { makePackage(); }), line(),
@@ -232,6 +236,17 @@ namespace CNA::Studio::Editor
             item->setOnAction([this, id = id](event::ActionEvent&) { later([this, id] { dock_.setShown(id, !dock_.isShown(id)); }); });
             items.push_back(item);
         }
+        items.push_back(std::make_shared<SeparatorMenuItem>());
+        for (const auto& [side, title, id] : {std::tuple{StandardView::Front, "Front", "view-front"}, std::tuple{StandardView::Back, "Back", "view-back"}, std::tuple{StandardView::Left, "Left", "view-left"},
+                                              std::tuple{StandardView::Right, "Right", "view-right"}, std::tuple{StandardView::Top, "Top", "view-top"}, std::tuple{StandardView::Bottom, "Bottom", "view-bottom"}})
+        {
+            items.push_back(menuItem(std::string{"Look from: "} + title, id, "", [this, side = side] { showCode(false); view_.setMode(ViewMode::ThreeD); view_.lookFrom(side); }));
+        }
+        auto parallel = std::make_shared<CheckMenuItem>("Parallel Projection");
+        parallel->setId("view-parallel");
+        parallel->setSelected(view_.isParallel());
+        parallel->setOnAction([this](event::ActionEvent&) { view_.setParallel(!view_.isParallel()); });
+        items.push_back(parallel);
         items.push_back(std::make_shared<SeparatorMenuItem>());
         items.push_back(menuItem("Reset Layout", "reset-layout", "", [this] { later([this] { dock_.reset(); }); }));
         viewMenu_->getItems().setAll(items);
@@ -595,6 +610,8 @@ namespace CNA::Studio::Editor
         redoItem_->setDisable(!canRedo);
         undoItem_->setText(canUndo && !coding_ ? "_Undo " + history.getUndoDescription() : "_Undo");
         redoItem_->setText(canRedo && !coding_ ? "_Redo " + history.getRedoDescription() : "_Redo");
+        groupItem_->setDisable(coding_ || session_.studio().getSelection().empty());
+        ungroupItem_->setDisable(coding_ || !session_.canUngroup());
         convertItem_->setDisable(session_.scene().getCoordinates() == SceneCoordinates::YUp);
         for (const auto& [mode, button] : modes_) { button->setSelected(!coding_ && view_.mode() == mode); }
         codeMode_->setSelected(coding_);
@@ -1048,6 +1065,14 @@ namespace CNA::Studio::Editor
         });
         dialog_ = dialog;
         dialog->show();
+    }
+
+    void EditorWindow::restart()
+    {
+        // Code that cannot be saved leaves the running game alone.
+        if (!saveCode()) { return; }
+        session_.game().stop();
+        playOrResume();
     }
 
     void EditorWindow::playOrResume()

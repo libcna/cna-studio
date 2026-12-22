@@ -40,6 +40,8 @@ menu entry.
 | Prefabs in the editor: create, place, what differs, apply, revert | Tested | same |
 | Panels moved by their tabs, closed, shown again, kept between runs | Tested. A panel cannot float in a window of its own | `CnaStudioEditor_layout` |
 | Unsaved work offered after a crash; recent projects | Tested | `CnaStudioEditor_recovery` |
+| Group and ungroup; the 3D view from six sides, with or without perspective | Tested | `EditorSessionTests`, `CnaStudioEditor_editing` |
+| Restart of the running game | Tested | `CnaStudioEditor_behaviour` |
 | Tiles: painting, erasing, filling, taking one, a sheet to choose from; another size of the map keeps every tile in its place | Tested | `EditorSessionTests`, `CnaStudioEditor_tiles` |
 | Game > Make Finished Game writes `dist`, which runs without Studio, and removes what the project no longer has | Tested | `CnaStudioEditor_sprites` |
 | Preferences: interface size, external editor, build jobs, rescue copies, reopening the last project | Size, editor and keeping them are tested; build jobs and reopening are written, **not exercised**. The rows of a layout keep their share of the window, so a large interface may leave the picture narrow until View > Reset Layout | `CnaStudioEditor_layout` |
@@ -55,12 +57,11 @@ The old interface can go when this list is empty, or when an entry is given up o
 
 | Missing in the new editor | Note |
 |---|---|
-| Group, ungroup, layers; the values of several entities at once in the Inspector | Several can be selected, moved, copied and deleted |
-| Standard views (top, front, ...), wireframe, unlit and the other debug views, bounds, pivot | |
+| Layers; the values of several entities at once in the Inspector | Several can be selected, moved, copied and deleted |
+| Wireframe, unlit and the other debug views, bounds, pivot | |
 | History as a list | Undo and redo work |
 | Changing the shortcuts | The store for it is shared already |
 | Comparing renderers, capturing a frame, the diagnostics report | |
-| Restart of the running game | Stop and Play do it |
 | Plugins | |
 
 ## Cost of the idle editor

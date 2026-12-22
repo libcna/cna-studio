@@ -256,6 +256,70 @@ namespace CNA::Studio::Editor
         studio_.pruneSelection();
     }
 
+    Uuid EditorSession::groupSelection()
+    {
+        const std::vector<Uuid> roots = selectedRoots();
+        if (roots.empty()) { return {}; }
+        // Beside its members when they have one parent, else at the top.
+        Uuid parent = scene().findEntity(roots.front())->getParentId();
+        StudioVector3 middle;
+        for (const Uuid& id : roots)
+        {
+            if (scene().findEntity(id)->getParentId() != parent) { parent = {}; }
+            if (const auto world = computeWorldTransform(scene(), id)) { middle = add(middle, scale(world->position, 1.0f / static_cast<float>(roots.size()))); }
+        }
+        WorldTransform above, here;
+        here.position = middle;
+        if (parent.isValid()) { above = computeWorldTransform(scene(), parent).value_or(WorldTransform{}); }
+        const WorldTransform local = localTransformUnder(here, above);
+
+        StudioEntity group = studioMakeArchetypeEntity(*studioFindEntityArchetype("empty"), studio_.getComponentRegistry());
+        group.setName("Group");
+        group.setParentId(parent);
+        if (StudioComponent* transform = group.findComponent(BuiltinComponentIds::kTransform))
+        {
+            transform->setProperty("position", local.position);
+            transform->setProperty("rotation", local.rotation);
+            transform->setProperty("scale", local.scale);
+        }
+        const Uuid id = group.getId();
+        auto all = std::make_unique<CompositeCommand>("Group");
+        all->add(std::make_unique<CreateEntityCommand>(studio_.getScene(), std::move(group)));
+        for (const Uuid& root : roots) { all->add(std::make_unique<ReparentEntityCommand>(studio_.getScene(), root, id)); }
+        execute(std::move(all));
+        select(id);
+        return id;
+    }
+
+    bool EditorSession::canUngroup() const
+    {
+        const std::vector<Uuid> roots = selectedRoots();
+        return std::any_of(roots.begin(), roots.end(), [this](const Uuid& id) { return !scene().getChildren(id).empty(); });
+    }
+
+    bool EditorSession::ungroupSelection()
+    {
+        auto all = std::make_unique<CompositeCommand>("Ungroup");
+        std::vector<Uuid> freed;
+        for (const Uuid& id : selectedRoots())
+        {
+            const std::vector<Uuid> children = scene().getChildren(id);
+            if (children.empty()) { continue; }
+            const StudioEntity* group = scene().findEntity(id);
+            for (const Uuid& child : children) { all->add(std::make_unique<ReparentEntityCommand>(studio_.getScene(), child, group->getParentId())); }
+            freed.insert(freed.end(), children.begin(), children.end());
+            // Only what has nothing of its own is a mere group; a model with parts under it stays.
+            if (group->getComponents().size() == 1 && group->findComponent(BuiltinComponentIds::kTransform) != nullptr)
+            {
+                all->add(std::make_unique<DeleteEntityCommand>(studio_.getScene(), id));
+            }
+        }
+        if (all->isEmpty()) { return false; }
+        execute(std::move(all));
+        studio_.setSelection(std::move(freed));
+        return true;
+    }
+
     void EditorSession::duplicateSelection()
     {
         std::vector<Uuid> made;

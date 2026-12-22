@@ -394,6 +394,82 @@ CNA_STUDIO_TEST(TilesArePaintedOnlyWhereThereIsAMapToPaintOn)
     CNA_STUDIO_EXPECT(!edit.view.canPaint());
 }
 
+CNA_STUDIO_TEST(GroupedEntitiesStayWhereTheyAreAndComeOutAgain)
+{
+    Editing edit{SceneCoordinates::YUp};
+    const Uuid rig = edit.add("empty", {10, 0, 0});
+    const float half = std::sqrt(0.5f);
+    edit.session.setProperty(rig, BuiltinComponentIds::kTransform, "rotation", PropertyValue{StudioQuaternion{0, half, 0, half}});
+    edit.session.setProperty(rig, BuiltinComponentIds::kTransform, "scale", PropertyValue{StudioVector3{2, 2, 2}});
+    const Uuid a = edit.add("mesh.box", {1, 0, 0}, rig), b = edit.add("mesh.box", {0, 0, 3}, rig);
+    const auto place = [&](const Uuid& id) { return computeWorldTransform(edit.session.scene(), id)->position; };
+    const StudioVector3 atA = place(a), atB = place(b);
+    const std::size_t before = edit.session.scene().getEntities().size();
+
+    CNA_STUDIO_EXPECT(!edit.session.canUngroup() || edit.session.studio().getPrimarySelection() == rig);
+    edit.session.studio().setSelection({a, b});
+    const Uuid group = edit.session.groupSelection();
+    CNA_STUDIO_EXPECT(edit.session.studio().getPrimarySelection() == group);
+    CNA_STUDIO_EXPECT(edit.session.scene().findEntity(group)->getParentId() == rig);
+    CNA_STUDIO_EXPECT(edit.session.scene().findEntity(a)->getParentId() == group);
+    CNA_STUDIO_EXPECT(near(place(group), (atA + atB) * 0.5f, 1e-3f));
+    CNA_STUDIO_EXPECT(near(place(a), atA, 1e-3f) && near(place(b), atB, 1e-3f));
+
+    CNA_STUDIO_EXPECT(edit.session.ungroupSelection());
+    CNA_STUDIO_EXPECT(edit.session.scene().findEntity(group) == nullptr);
+    CNA_STUDIO_EXPECT(edit.session.scene().findEntity(b)->getParentId() == rig);
+    CNA_STUDIO_EXPECT(near(place(a), atA, 1e-3f) && near(place(b), atB, 1e-3f));
+    CNA_STUDIO_EXPECT_EQ(edit.session.studio().getSelection().size(), std::size_t{2});
+
+    // Each is one step.
+    CNA_STUDIO_EXPECT(edit.session.undo());
+    CNA_STUDIO_EXPECT(edit.session.scene().findEntity(a)->getParentId() == group);
+    CNA_STUDIO_EXPECT(edit.session.undo());
+    CNA_STUDIO_EXPECT_EQ(edit.session.scene().getEntities().size(), before);
+    CNA_STUDIO_EXPECT(near(place(a), atA, 1e-3f) && near(place(b), atB, 1e-3f));
+
+    // What is more than a group loses its children and stays.
+    const Uuid part = edit.add("mesh.box", {0, 1, 0}, a);
+    edit.session.select(a);
+    CNA_STUDIO_EXPECT(edit.session.ungroupSelection());
+    CNA_STUDIO_EXPECT(edit.session.scene().findEntity(a) != nullptr);
+    CNA_STUDIO_EXPECT(edit.session.scene().findEntity(part)->getParentId() == rig);
+}
+
+CNA_STUDIO_TEST(TheStandardViewsShowTheSidesTheyAreNamedAfter)
+{
+    Editing edit{SceneCoordinates::YUp};
+    const Uuid box = edit.add("mesh.box", {0, 0, 0});
+    const StudioVector2 middle{400, 300};
+    for (const bool parallel : {false, true})
+    {
+        edit.session.select(box);
+        edit.view.focus();
+        edit.view.setParallel(parallel);
+        CNA_STUDIO_EXPECT(edit.view.camera().orthographic == parallel);
+        // For each side: what lies to the right and what lies above.
+        for (const auto& [side, right, up] : {std::tuple{StandardView::Front, StudioVector3{1, 0, 0}, StudioVector3{0, 1, 0}}, std::tuple{StandardView::Back, StudioVector3{-1, 0, 0}, StudioVector3{0, 1, 0}},
+                                              std::tuple{StandardView::Left, StudioVector3{0, 0, 1}, StudioVector3{0, 1, 0}}, std::tuple{StandardView::Right, StudioVector3{0, 0, -1}, StudioVector3{0, 1, 0}},
+                                              std::tuple{StandardView::Top, StudioVector3{1, 0, 0}, StudioVector3{0, 0, -1}}, std::tuple{StandardView::Bottom, StudioVector3{1, 0, 0}, StudioVector3{0, 0, 1}}})
+        {
+            edit.view.lookFrom(side);
+            const StudioVector2 toRight = edit.pixel(right) - middle, toTop = edit.pixel(up) - middle;
+            CNA_STUDIO_EXPECT(toRight.x > 50.0f && near(toRight.y, 0.0f, 0.1f));
+            CNA_STUDIO_EXPECT(toTop.y < -50.0f && near(toTop.x, 0.0f, 0.1f));
+            CNA_STUDIO_EXPECT(edit.view.pick(middle) == box);
+        }
+    }
+    // Without perspective, as large behind as in front; and the gizmo moves by what the pointer does.
+    edit.view.lookFrom(StandardView::Front);
+    CNA_STUDIO_EXPECT(near((edit.pixel({1, 0, -5}) - edit.pixel({0, 0, -5})).x, (edit.pixel({1, 0, 5}) - edit.pixel({0, 0, 5})).x, 0.01f));
+    edit.view.setTool(Tool::Move);
+    edit.view.refresh();
+    const StudioVector2 unit = edit.pixel({1, 0, 0}) - middle;
+    const StudioVector2 grip = middle + StudioVector2{60, 0};
+    edit.dragFrom(grip, grip + unit);
+    CNA_STUDIO_EXPECT(near(edit.position(box), {1, 0, 0}, 0.05f));
+}
+
 CNA_STUDIO_TEST(ASceneMadeInTheEditorIsTheSameAfterReopening)
 {
     const std::filesystem::path root = std::filesystem::temp_directory_path() / "cna-studio-editor-session";

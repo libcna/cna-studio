@@ -79,6 +79,14 @@ namespace CNA::Studio::Editor
         Uuid create(const std::string& archetype, const Uuid& parent = {}, const std::optional<StudioVector3>& position = {});
         void deleteSelection();
         void duplicateSelection();
+        /**
+         * @brief Puts the selected entities under a new empty one in the middle of them, where they are.
+         * @return The new entity, which is then selected; invalid when nothing is.
+         */
+        Uuid groupSelection();
+        /** @brief Moves the children of the selected entities one level up and removes the emptied entities. */
+        bool ungroupSelection();
+        [[nodiscard]] bool canUngroup() const;
         bool rename(const Uuid& entity, const std::string& name);
         /** @brief Moves an entity in the hierarchy, leaving it where it is seen. */
         bool reparent(const Uuid& entity, const Uuid& parent);
