@@ -37,6 +37,8 @@ namespace CNA::Studio
              {{BuiltinComponentIds::kLight, "kind",
                PropertyValue{PropertyValue::EnumValue{"Spot"}}}}},
             {"sprite", "Sprite", {BuiltinComponentIds::kSpriteRenderer}, {}},
+            {"text", "Text", {BuiltinComponentIds::kText}, {}},
+            {"text.screen", "Text on Screen", {BuiltinComponentIds::kText, BuiltinComponentIds::kOnScreen}, {}},
             {"mesh.box", "Cube", {BuiltinComponentIds::kMeshRenderer}, {}},
             {"mesh.sphere", "Sphere", {BuiltinComponentIds::kMeshRenderer},
              {{BuiltinComponentIds::kMeshRenderer, "shape", PropertyValue{PropertyValue::EnumValue{"Sphere"}}}}},
@@ -100,6 +102,11 @@ namespace CNA::Studio
         {
             camera->setProperty("projection", PropertyValue::EnumValue{"Perspective"});
             transform->setProperty("rotation", quaternionFromEulerDegrees({-26.0f, 0.0f, 0.0f}));
+        }
+        else if (StudioComponent* text = entity.findComponent(BuiltinComponentIds::kText);
+                 text != nullptr && entity.findComponent(BuiltinComponentIds::kOnScreen) == nullptr)
+        {
+            text->setProperty("size", PropertyValue{0.5f});  // Half a metre, not 24.
         }
         else if (entity.findComponent(BuiltinComponentIds::kLight) != nullptr)
         {

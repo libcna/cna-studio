@@ -250,6 +250,7 @@ namespace CNA::Studio::Editor
         {
             transform->setProperty("position", *position);
         }
+        if (StudioComponent* text = entity.findComponent(BuiltinComponentIds::kText)) { text->setProperty("font", PropertyValue::AssetReference{defaultFont()}); }
         const Uuid id = entity.getId();
         execute(std::make_unique<CreateEntityCommand>(studio_.getScene(), std::move(entity)));
         select(id);
@@ -367,6 +368,14 @@ namespace CNA::Studio::Editor
     {
         auto command = std::make_unique<AddComponentCommand>(studio_.getScene(), studio_.getComponentRegistry(), entity, typeId);
         if (!command->isValid()) { return false; }
+        if (typeId == BuiltinComponentIds::kText)
+        {
+            auto both = std::make_unique<CompositeCommand>(command->getDescription());
+            both->add(std::move(command));
+            both->add(std::make_unique<SetPropertyCommand>(studio_.getScene(), entity, typeId, "font", PropertyValue{PropertyValue::AssetReference{defaultFont()}}));
+            execute(std::move(both));
+            return true;
+        }
         execute(std::move(command));
         return true;
     }
@@ -499,7 +508,12 @@ namespace CNA::Studio::Editor
         for (const Uuid& id : studio_.getSelection())
         {
             auto one = std::make_unique<AddComponentCommand>(studio_.getScene(), studio_.getComponentRegistry(), id, typeId);
-            if (one->isValid()) { all->add(std::move(one)); }
+            if (!one->isValid()) { continue; }
+            all->add(std::move(one));
+            if (typeId == BuiltinComponentIds::kText)
+            {
+                all->add(std::make_unique<SetPropertyCommand>(studio_.getScene(), id, typeId, "font", PropertyValue{PropertyValue::AssetReference{defaultFont()}}));
+            }
         }
         if (all->isEmpty()) { return false; }
         execute(std::move(all));

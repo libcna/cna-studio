@@ -96,7 +96,7 @@ namespace CNA::Studio
                 turned.insert(key);
                 placed[key] = now;
                 for (const char* shape : {BuiltinComponentIds::kModelRenderer, BuiltinComponentIds::kMeshRenderer,
-                                          BuiltinComponentIds::kSpriteRenderer})
+                                          BuiltinComponentIds::kSpriteRenderer, BuiltinComponentIds::kText})
                 {
                     if (entity.findComponent(shape) != nullptr)
                     {

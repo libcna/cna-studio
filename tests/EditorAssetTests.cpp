@@ -326,3 +326,23 @@ CNA_STUDIO_TEST(TheSceneAGameBeginsWithIsChosenWithUndo)
     CNA_STUDIO_EXPECT_EQ(it.session.studio().getProject().getStartupScene(), before);
     CNA_STUDIO_EXPECT(written().find("Scenes/Other.cnascene") == std::string::npos);
 }
+
+CNA_STUDIO_TEST(AFirstTextBringsAFontAndTheNextOneUsesIt)
+{
+    Project3D it{"font"};
+    const auto fontOf = [&](const Uuid& id) {
+        return it.session.scene().findEntity(id)->findComponent(BuiltinComponentIds::kText)->getProperty("font").get<PropertyValue::AssetReference>().id;
+    };
+    const Uuid first = it.session.create("text.screen");
+    CNA_STUDIO_EXPECT_EQ(it.pathOf(fontOf(first)), std::string{"Assets/Fonts/IBMPlexSans-Regular.ttf"});
+    CNA_STUDIO_EXPECT(read(it.root / "Assets/Fonts/IBMPlexSans-Regular.ttf") == read(fs::path{CNA_STUDIO_SOURCE_ROOT} / "third_party/fonts/IBMPlexSans-Regular.ttf"));
+    CNA_STUDIO_EXPECT(read(it.root / "Assets/Fonts/OFL-IBMPlex.txt").find("SIL OPEN FONT LICENSE") != std::string::npos);
+    // Added to an entity there is, the component has it too, in one step of undo.
+    const Uuid box = it.session.create("mesh.box");
+    CNA_STUDIO_EXPECT(it.session.addComponentToSelected(BuiltinComponentIds::kText));
+    CNA_STUDIO_EXPECT(fontOf(box) == fontOf(first));
+    CNA_STUDIO_EXPECT(it.session.undo());
+    CNA_STUDIO_EXPECT(it.session.scene().findEntity(box) != nullptr && it.session.scene().findEntity(box)->findComponent(BuiltinComponentIds::kText) == nullptr);
+    CNA_STUDIO_EXPECT(it.session.redo());
+    CNA_STUDIO_EXPECT(fontOf(box) == fontOf(first));
+}

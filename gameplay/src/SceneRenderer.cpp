@@ -161,6 +161,19 @@ namespace CNA::Gameplay
         std::unordered_map<Uuid, std::unique_ptr<Studio::MaterialDocument>> materials;
         std::map<PrimitiveShape, eng::GpuMesh> primitives;
 
+        /** @brief The characters of a font in one size, white on nothing, drawn when they are first needed. */
+        struct GlyphPage
+        {
+            struct Place { int x = 0, y = 0, width = 0, height = 0, left = 0, top = 0; };
+            int side = 256;
+            int x = 1, y = 1, rowHeight = 0;
+            std::vector<xna::Color> pixels;
+            std::unordered_map<char32_t, Place> places;
+            std::unique_ptr<gfx::Texture2D> texture;
+        };
+        Fonts fonts;
+        std::map<std::pair<Uuid, int>, GlyphPage> pages;
+
         std::unique_ptr<gfx::BasicEffect> spriteEffect;
         std::unique_ptr<gfx::Texture2D> white;
         std::vector<gfx::VertexPositionColorTexture> spriteVertices;
@@ -176,7 +189,7 @@ namespace CNA::Gameplay
 
         Impl(gfx::GraphicsDevice& graphics, const Studio::AssetDatabase& database)
             : device(graphics), assets(database), forward(graphics),
-              binder(std::make_shared<SceneBinder>(graphics, forward.StockBinder()))
+              binder(std::make_shared<SceneBinder>(graphics, forward.StockBinder())), fonts(database)
         {
             forward.SetMaterialBinder(binder);
             spriteEffect = std::make_unique<gfx::BasicEffect>(device);
@@ -572,6 +585,82 @@ namespace CNA::Gameplay
             }
         }
 
+        /** @brief Puts what is missing of @p layout on the page. @return False when the page is full. */
+        bool place(GlyphPage& page, const TextLayout& layout, const Uuid& font, int pixels)
+        {
+            const std::size_t area = static_cast<std::size_t>(page.side) * static_cast<std::size_t>(page.side);
+            if (page.pixels.size() != area) { page.pixels.assign(area, xna::Color(255, 255, 255, 0)); }
+            for (const TextLayout::Glyph& glyph : layout.glyphs)
+            {
+                if (page.places.contains(glyph.character)) { continue; }
+                const GlyphImage image = fonts.glyph(font, glyph.character, pixels);
+                if (page.x + image.width + 1 > page.side) { page.x = 1; page.y += page.rowHeight + 1; page.rowHeight = 0; }
+                if (image.width + 2 > page.side || page.y + image.height + 1 > page.side) { return false; }
+                for (int row = 0; row < image.height; ++row)
+                {
+                    for (int column = 0; column < image.width; ++column)
+                    {
+                        page.pixels[static_cast<std::size_t>((page.y + row) * page.side + page.x + column)] = xna::Color(255, 255, 255, static_cast<int>(image.coverage[static_cast<std::size_t>(row * image.width + column)]));
+                    }
+                }
+                page.places[glyph.character] = {page.x, page.y, image.width, image.height, image.left, image.top};
+                page.x += image.width + 1;
+                page.rowHeight = std::max(page.rowHeight, image.height);
+                page.texture.reset();
+            }
+            return true;
+        }
+
+        /** @brief As large as the text is seen, so that its edges are sharp. */
+        int pixelsOf(const SpriteQuad& quad, const ViewCamera& camera) const
+        {
+            const auto& viewport = device.getViewportProperty();
+            const Vector2 size{static_cast<float>(viewport.getWidthProperty()), static_cast<float>(viewport.getHeightProperty())};
+            const auto top = project(camera, quad.corners[0], size), bottom = project(camera, quad.corners[3], size);
+            if (!top || !bottom || !(quad.layout.size.y > 0.0f)) { return 32; }
+            const float seen = std::hypot(top->x - bottom->x, top->y - bottom->y) * quad.text->size / quad.layout.size.y;
+            const int pixels = static_cast<int>(std::lround(std::clamp(seen, 6.0f, 192.0f)));
+            // A text that grows step by step does not need a page for every step.
+            return pixels <= 40 ? pixels : (pixels + 7) / 8 * 8;
+        }
+
+        gfx::Texture2D* addText(const SpriteQuad& quad, const ViewCamera& camera)
+        {
+            const Uuid font = quad.text->font.id;
+            const int pixels = pixelsOf(quad, camera);
+            if (pages.size() > 32 && !pages.contains({font, pixels})) { pages.clear(); }
+            GlyphPage& page = pages[{font, pixels}];
+            while (!place(page, quad.layout, font, pixels))
+            {
+                const int side = page.side * 2;
+                if (side > 4096) { problem("a text has more characters than fit on a page"); break; }
+                page = {};
+                page.side = side;
+            }
+            if (!page.texture)
+            {
+                page.texture = std::make_unique<gfx::Texture2D>(device, page.side, page.side);
+                page.texture->SetData(page.pixels.data(), static_cast<int>(page.pixels.size()));
+            }
+            const xna::Color tint = toXna(quad.tint);
+            const float unit = quad.text->size / static_cast<float>(pixels), texel = 1.0f / static_cast<float>(page.side);
+            const Vector3 right = (quad.corners[1] - quad.corners[0]) * (1.0f / std::max(quad.layout.size.x, 1e-6f));
+            const Vector3 down = (quad.corners[3] - quad.corners[0]) * (1.0f / quad.layout.size.y);
+            for (const TextLayout::Glyph& glyph : quad.layout.glyphs)
+            {
+                const auto found = page.places.find(glyph.character);
+                if (found == page.places.end()) { continue; }
+                const GlyphPage::Place& at = found->second;
+                for (const auto& [u, v] : {std::pair{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}})
+                {
+                    const float x = glyph.x + static_cast<float>(at.left + u * at.width) * unit, y = glyph.y + static_cast<float>(at.top + v * at.height) * unit;
+                    spriteVertices.emplace_back(toXna(quad.corners[0] + right * x + down * y), tint,
+                                                xna::Vector2{static_cast<float>(at.x + u * at.width) * texel, static_cast<float>(at.y + v * at.height) * texel});
+                }
+            }
+            return page.texture.get();
+        }
+
         int drawSprites(const std::vector<SpriteQuad>& quads, const ViewCamera& camera)
         {
             if (quads.empty()) { return 0; }
@@ -590,7 +679,9 @@ namespace CNA::Gameplay
             {
                 std::size_t end = begin;
                 spriteVertices.clear();
-                for (; end < quads.size() && quads[end].texture == quads[begin].texture && quads[end].missing == quads[begin].missing; ++end)
+                gfx::Texture2D* image = nullptr;
+                if (quads[begin].text != nullptr) { image = addText(quads[begin], camera); ++end; }
+                else for (; end < quads.size() && quads[end].text == nullptr && quads[end].texture == quads[begin].texture && quads[end].missing == quads[begin].missing; ++end)
                 {
                     const SpriteQuad& quad = quads[end];
                     const xna::Color tint = quad.missing ? xna::Color(200, 60, 140, 255) : toXna(quad.tint);
@@ -599,8 +690,9 @@ namespace CNA::Gameplay
                         spriteVertices.emplace_back(toXna(quad.corners[corner]), tint, toXna(quad.uv[corner]));
                     }
                 }
+                if (image == nullptr) { image = quads[begin].missing ? white.get() : texture(quads[begin].texture); }
                 device.getSamplerStatesProperty()[0] = sampler(quads[begin].texture, false);
-                spriteEffect->setTextureProperty(quads[begin].missing ? white.get() : texture(quads[begin].texture));
+                spriteEffect->setTextureProperty(image);
                 auto& passes = spriteEffect->getCurrentTechniqueProperty()->getPassesProperty();
                 for (int pass = 0; pass < passes.getCountProperty(); ++pass)
                 {
@@ -663,10 +755,13 @@ namespace CNA::Gameplay
         for (const eng::RenderItem& item : self.items) { self.queue.Submit(item); }
         self.queue.Sort(eye);
 
-        const std::vector<SpriteQuad> quads = spriteQuads(world, textureSizes());
+        const auto& viewport = self.device.getViewportProperty();
+        const float aspect = static_cast<float>(viewport.getWidthProperty()) / static_cast<float>(std::max(viewport.getHeightProperty(), 1));
+        const std::vector<SpriteQuad> quads = spriteQuads(world, textureSizes(), texts()), over = screenQuads(world, aspect, textureSizes(), texts());
+        world.each<Text>([&](const Text& text) { if (!text.font.isSet()) { self.problem("the text of '" + text.entity().name() + "' has no font"); } });
         int spriteCalls = 0;
         self.forward.AddPass(eng::PassPoint::AfterTransparent, "sprites", [&](gfx::GraphicsDevice&, const eng::Camera&, eng::RenderStatistics&) {
-            spriteCalls = self.drawSprites(quads, camera);
+            spriteCalls = self.drawSprites(quads, camera) + self.drawSprites(over, screenCamera(aspect));
         });
         eng::RenderStatistics counted;
         self.forward.Render(self.queue, view, &counted);
@@ -676,7 +771,7 @@ namespace CNA::Gameplay
         for (const std::string& fallback : self.forward.LastFallbacks()) { self.problem(fallback); }
 
         stats.meshes = static_cast<int>(self.items.size());
-        stats.sprites = static_cast<int>(quads.size());
+        stats.sprites = static_cast<int>(quads.size() + over.size());
         for (const eng::RenderItem& item : self.items) { stats.triangles += item.mesh->PrimitiveCount(); }
         stats.drawCalls = stats.meshes + spriteCalls;
         stats.lights = static_cast<int>(collectLights(world).size());
@@ -692,12 +787,23 @@ namespace CNA::Gameplay
         impl_->reported.clear();
         // Materials and models hold others by reference, so they go whatever changed.
         impl_->materials.clear();
+        impl_->fonts.invalidate(asset);
+        std::erase_if(impl_->pages, [&](const auto& page) { return !asset.isValid() || page.first.first == asset; });
         if (!asset.isValid()) { impl_->textures.clear(); impl_->models.clear(); return; }
         impl_->textures.erase(asset);
         impl_->models.erase(asset);
     }
 
     gfx::Texture2D* SceneRenderer::texture(const Uuid& asset) { return impl_->texture(asset); }
+
+    TextLayoutProvider SceneRenderer::texts()
+    {
+        return [this](const Text& text) {
+            TextLayout made = impl_->fonts.layout(text);
+            for (std::string& problem : impl_->fonts.takeProblems()) { impl_->problem(std::move(problem)); }
+            return made;
+        };
+    }
 
     TextureSizeProvider SceneRenderer::textureSizes()
     {

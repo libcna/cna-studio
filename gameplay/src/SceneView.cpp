@@ -162,7 +162,27 @@ namespace CNA::Gameplay
         }
     }
 
-    std::vector<SpriteQuad> spriteQuads(const World& world, const TextureSizeProvider& sizes)
+    const OnScreen* onScreen(const Entity& entity)
+    {
+        for (const Entity* one = &entity; one != nullptr; one = one->parent())
+        {
+            if (const OnScreen* found = one->get<OnScreen>(); found != nullptr && found->isActive()) { return found; }
+        }
+        return nullptr;
+    }
+
+    ViewCamera screenCamera(float aspectRatio)
+    {
+        ViewCamera view;
+        view.orthographic = true;
+        view.view = lookAlong({}, {0.0f, 0.0f, -1.0f}, {0.0f, 1.0f, 0.0f});
+        view.projection = Studio::createOrthographic(OnScreen::kScreenHeight * (aspectRatio > 0.0f ? aspectRatio : 1.0f), OnScreen::kScreenHeight, -1000.0f, 1000.0f);
+        return view;
+    }
+
+    namespace
+    {
+        std::vector<SpriteQuad> allQuads(const World& world, const TextureSizeProvider& sizes, const TextLayoutProvider& texts)
     {
         std::vector<SpriteQuad> quads;
         world.each<Tilemap>([&](Tilemap& map) {
@@ -213,10 +233,50 @@ namespace CNA::Gameplay
             quad.layerDepth = sprite.layerDepth;
             quads.push_back(quad);
         });
+        world.each<Text>([&](Text& text) {
+            TextLayout layout = texts ? texts(text) : TextLayout{};
+            const bool missing = !(layout.size.y > 0.0f);
+            if (!missing && layout.glyphs.empty()) { return; }
+            QuadShape shape;
+            shape.extent = missing ? Vector2{text.size, text.size} : layout.size;
+            shape.corner = {-shape.extent.x * 0.5f * static_cast<float>(text.alignment), -shape.extent.y * 0.5f * static_cast<float>(text.origin)};
+            SpriteQuad quad = makeQuad(text.entity(), renderMatrix(text.entity()), shape, {});
+            quad.missing = missing;
+            quad.tint = text.color;
+            quad.layerDepth = text.layerDepth;
+            if (!missing) { quad.text = &text; }
+            quad.layout = std::move(layout);
+            quads.push_back(std::move(quad));
+        });
         std::ranges::stable_sort(quads, [](const SpriteQuad& a, const SpriteQuad& b) {
             if (a.layerDepth != b.layerDepth) { return a.layerDepth > b.layerDepth; }
             return a.entity->sortOrder() < b.entity->sortOrder();
         });
+        return quads;
+    }
+    }
+
+    std::vector<SpriteQuad> spriteQuads(const World& world, const TextureSizeProvider& sizes, const TextLayoutProvider& texts)
+    {
+        std::vector<SpriteQuad> quads = allQuads(world, sizes, texts);
+        std::erase_if(quads, [](const SpriteQuad& quad) { return onScreen(*quad.entity) != nullptr; });
+        return quads;
+    }
+
+    std::vector<SpriteQuad> screenQuads(const World& world, float aspectRatio, const TextureSizeProvider& sizes, const TextLayoutProvider& texts)
+    {
+        bool any = false;
+        world.each<OnScreen>([&](OnScreen&) { any = true; });
+        if (!any) { return {}; }
+        std::vector<SpriteQuad> quads = allQuads(world, sizes, texts);
+        std::erase_if(quads, [](const SpriteQuad& quad) { return onScreen(*quad.entity) == nullptr; });
+        const Vector3 half{OnScreen::kScreenHeight * aspectRatio * 0.5f, OnScreen::kScreenHeight * 0.5f, 0.0f};
+        for (SpriteQuad& quad : quads)
+        {
+            const int anchor = static_cast<int>(onScreen(*quad.entity)->anchor);
+            const Vector3 from{half.x * static_cast<float>(anchor % 3 - 1), half.y * static_cast<float>(1 - anchor / 3), 0.0f};
+            for (Vector3& corner : quad.corners) { corner = Vector3{corner.x + from.x, corner.y + from.y, 0.0f}; }
+        }
         return quads;
     }
 
@@ -263,8 +323,22 @@ namespace CNA::Gameplay
         }
     }
 
+    std::vector<PickHit> pickQuads(const std::vector<SpriteQuad>& quads, const Ray& ray)
+    {
+        std::vector<PickHit> hits;
+        // Last drawn is on top.
+        for (auto quad = quads.rbegin(); quad != quads.rend(); ++quad)
+        {
+            const auto& c = quad->corners;
+            std::optional<float> hit = hitTriangle(ray, c[0], c[1], c[2]);
+            if (!hit) { hit = hitTriangle(ray, c[0], c[2], c[3]); }
+            if (hit && std::ranges::find(hits, quad->entity, &PickHit::entity) == hits.end()) { hits.push_back({quad->entity, *hit, ray.origin + ray.direction * *hit}); }
+        }
+        return hits;
+    }
+
     std::vector<PickHit> pick(const World& world, const ViewCamera& camera, const Ray& ray,
-                              const Studio::MeshProvider& meshes, const TextureSizeProvider& sizes)
+                              const Studio::MeshProvider& meshes, const TextureSizeProvider& sizes, const TextLayoutProvider& texts)
     {
         std::vector<PickHit> hits;
         const auto add = [&](Entity& entity, float distance) {
@@ -273,18 +347,9 @@ namespace CNA::Gameplay
             else if (distance < found->distance) { *found = {&entity, distance, ray.origin + ray.direction * distance}; }
         };
 
-        // Last drawn is on top.
-        const std::vector<SpriteQuad> quads = spriteQuads(world, sizes);
-        for (auto quad = quads.rbegin(); quad != quads.rend(); ++quad)
-        {
-            const auto& c = quad->corners;
-            std::optional<float> hit = hitTriangle(ray, c[0], c[1], c[2]);
-            if (!hit) { hit = hitTriangle(ray, c[0], c[2], c[3]); }
-            if (hit && std::ranges::find(hits, quad->entity, &PickHit::entity) == hits.end()) { add(*quad->entity, *hit); }
-        }
-        const std::size_t sprites = hits.size();
+        std::vector<PickHit> onSprites = pickQuads(spriteQuads(world, sizes, texts), ray);
+        const std::size_t sprites = onSprites.size();
 
-        std::vector<PickHit> onSprites = std::exchange(hits, {});
         world.each<MeshRenderer>([&](MeshRenderer& renderer) {
             if (const auto hit = hitMesh(ray, renderMatrix(renderer.entity()), primitiveMesh(renderer.shape), false)) { add(renderer.entity(), *hit); }
         });

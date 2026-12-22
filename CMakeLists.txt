@@ -326,7 +326,23 @@ target_link_libraries(cna-studio-context PUBLIC
 
 # cna-studio-editor-core -- what the CNAUI editor does, without its window: the open project and
 # scene, the game's workflow, the cameras, picking and gizmos of the scene view.
+# The font a first text is given, put into the project with its licence.
+set(_defaultFontSources "")
+foreach(_file IN ITEMS "IBMPlexSans-Regular.ttf|kDefaultFont" "OFL-IBMPlex.txt|kDefaultFontLicence")
+    string(REPLACE "|" ";" _parts "${_file}")
+    list(GET _parts 0 _name)
+    list(GET _parts 1 _symbol)
+    set(_input "${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/${_name}")
+    set(_output "${CMAKE_CURRENT_BINARY_DIR}/generated/${_symbol}.cpp")
+    add_custom_command(OUTPUT "${_output}"
+        COMMAND "${CMAKE_COMMAND}" -DINPUT=${_input} -DOUTPUT=${_output} -DSYMBOL=${_symbol}
+                -DNAMESPACE=CNA::Studio::Generated -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBinary.cmake"
+        DEPENDS "${_input}" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBinary.cmake" VERBATIM)
+    list(APPEND _defaultFontSources "${_output}")
+endforeach()
+
 add_library(cna-studio-editor-core STATIC
+    ${_defaultFontSources}
     src/editor/CodeWorkspace.cpp
     src/editor/EditorSession.cpp
     src/editor/SceneViewport.cpp

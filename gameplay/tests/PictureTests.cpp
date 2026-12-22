@@ -314,6 +314,44 @@ int main(int argc, char** argv)
     const StudioDecodedImage coarse = sprited("mips-off", columns(comb), "[0.125,1,1]", 32), fine = sprited("mips-on", columns(comb, "\"generateMipmaps\":true"), "[0.125,1,1]", 32);
     expect(std::abs(at(fine, 17, 40) - 60) < 12 && std::abs(at(coarse, 17, 40) - 60) > 30, "a small picture is made of smaller copies when it has them: " + std::to_string(at(fine, 17, 40)) + ", else " + std::to_string(at(coarse, 17, 40)));
 
+    // Text in the scene and on the window. An "I" of 100 units is a bar, and its box tells where.
+    fs::create_directories(work / "Assets/Fonts");
+    fs::copy_file(CNA_STUDIO_SOURCE_ROOT "/third_party/fonts/IBMPlexSans-Regular.ttf", work / "Assets/Fonts/Plex.ttf");
+    const std::string font = newId();
+    asset("Fonts/Plex.ttf", font, "Font", "CNA.FontImporter");
+    const auto words = [&](const std::string& position, const std::string& text, double size, const std::string& more = {}) {
+        return entity(position, kUpright, "[1,1,1]", "\"CNA.Text\":{\"text\":\"" + text + "\",\"font\":\"" + font + "\",\"color\":[255,0,0,255],\"size\":" + std::to_string(size) + "}" + more);
+    };
+    struct Seen { int left = kWidth, top = kHeight, right = -1, bottom = -1, count = 0; };
+    const auto seen = [](const StudioDecodedImage& image) {
+        Seen box;
+        for (int y = 0; y < kHeight; ++y)
+        {
+            for (int x = 0; x < kWidth; ++x)
+            {
+                if (at(image, x, y) < 128) { continue; }
+                box = {std::min(box.left, x), std::min(box.top, y), std::max(box.right, x), std::max(box.bottom, y), box.count + 1};
+            }
+        }
+        return box;
+    };
+    const auto say = [](const Seen& box) { return std::to_string(box.left) + "," + std::to_string(box.top) + " to " + std::to_string(box.right) + "," + std::to_string(box.bottom) + ", " + std::to_string(box.count) + " pixels"; };
+    for (const bool yUp : {true, false})
+    {
+        const std::string in = yUp ? " (+Y up)" : " (+Y down)", suffix = yUp ? "up" : "down";
+        const Seen bar = seen(draw("text-" + suffix, yUp, camera(triple(0, 0, yUp ? 100 : -100), 120) + words(triple(-20, yUp ? 50 : -50, 0), "l", 100)));
+        // Upright, to the right of the entity and below it.
+        expect(bar.count > 200 && bar.left >= 60 && bar.right < 95 && bar.top > 10 && bar.bottom - bar.top > 55 && bar.bottom - bar.top < 90 && bar.bottom < 119, "a text stands in the scene" + in + ": " + say(bar));
+        // The window counts 720 units high, so 6 are a pixel here.
+        const Seen corner = seen(draw("text-screen-" + suffix, yUp, camera(triple(5000, 0, yUp ? 100 : -100), 7) + words(triple(-60, yUp ? 300 : -300, 0), "l", 240, ",\"CNA.OnScreen\":{\"anchor\":\"BottomRight\"}")));
+        expect(corner.count > 30 && corner.left >= 148 && corner.top > 68 && corner.bottom < 119, "or on the window, wherever the camera is" + in + ": " + say(corner));
+    }
+    const StudioDecodedImage lines = draw("text-lines", true, camera(triple(0, 0, 100), 120) + words(triple(-70, 50, 0), "Score\\n\u017elu\u0165", 40));
+    const Seen all = seen(lines);
+    int upper = 0, lower = 0;
+    for (int x = 0; x < kWidth; ++x) { for (int y = 0; y < kHeight; ++y) { if (at(lines, x, y) >= 128) { ++(y < 62 ? upper : lower); } } }
+    expect(upper > 200 && lower > 150 && all.left < 20 && all.right > 90, "a text has lines, and letters beyond ASCII: " + std::to_string(upper) + " and " + std::to_string(lower) + " pixels");
+
     std::cout << (failures == 0 ? "all pictures are right\n" : std::to_string(failures) + " failed\n");
     return failures == 0 ? 0 : 1;
 }

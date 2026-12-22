@@ -2,6 +2,7 @@
 #pragma once
 
 #include "CNA/Gameplay/Components.hpp"
+#include "CNA/Gameplay/Fonts.hpp"
 #include "CNA/Gameplay/World.hpp"
 #include "CNA/Studio/Core/MeshData.hpp"
 #include "CNA/Studio/Core/StudioMatrix.hpp"
@@ -74,7 +75,7 @@ namespace CNA::Gameplay
     /** @brief Pixel size of a texture, or zero if it cannot be read. */
     using TextureSizeProvider = std::function<Vector2(const Uuid&)>;
 
-    /** @brief One textured quad: a sprite, an animation frame or a tile. */
+    /** @brief One textured quad: a sprite, an animation frame or a tile; or the box of a text. */
     struct SpriteQuad
     {
         Entity* entity = nullptr;
@@ -84,15 +85,23 @@ namespace CNA::Gameplay
         std::array<Vector2, 4> uv;
         Color tint;
         float layerDepth = 0.0f;
+        const Text* text = nullptr;      ///< With `layout`: draw these characters, not the quad.
+        TextLayout layout;
     };
 
     /**
-     * @brief Every quad of @p world, in the order they are drawn.
+     * @brief Every quad that is in the scene, in the order they are drawn.
      *
      * Larger layerDepth first (further back), then ascending sort order, then the scene's order. One
      * texel is one unit before the entity's scale. The quad lies in the entity's XY plane.
      */
-    [[nodiscard]] std::vector<SpriteQuad> spriteQuads(const World& world, const TextureSizeProvider& sizes);
+    [[nodiscard]] std::vector<SpriteQuad> spriteQuads(const World& world, const TextureSizeProvider& sizes, const TextLayoutProvider& texts = {});
+
+    /** @brief What `OnScreen` puts on a window of the given width / height, as screenCamera() sees it. */
+    [[nodiscard]] std::vector<SpriteQuad> screenQuads(const World& world, float aspectRatio, const TextureSizeProvider& sizes, const TextLayoutProvider& texts = {});
+    [[nodiscard]] ViewCamera screenCamera(float aspectRatio);
+    /** @return The nearest OnScreen that is on, of @p entity or what it is in. */
+    [[nodiscard]] const OnScreen* onScreen(const Entity& entity);
 
     struct PickHit
     {
@@ -101,12 +110,15 @@ namespace CNA::Gameplay
         Vector3 point;  ///< In render space.
     };
 
+    /** @brief Which of @p quads @p ray hits, first the one drawn last. */
+    [[nodiscard]] std::vector<PickHit> pickQuads(const std::vector<SpriteQuad>& quads, const Ray& ray);
+
     /**
-     * @brief What @p ray hits, first the one that is seen: sprites are drawn over meshes in an
+     * @brief What in the scene @p ray hits, first the one that is seen: sprites are drawn over meshes in an
      *        orthographic view, and by distance otherwise.
      */
     [[nodiscard]] std::vector<PickHit> pick(const World& world, const ViewCamera& camera, const Ray& ray,
-                                            const Studio::MeshProvider& meshes, const TextureSizeProvider& sizes);
+                                            const Studio::MeshProvider& meshes, const TextureSizeProvider& sizes, const TextLayoutProvider& texts = {});
 
     /** @brief A light in render space, with its colour already multiplied by the intensity. */
     struct ViewLight

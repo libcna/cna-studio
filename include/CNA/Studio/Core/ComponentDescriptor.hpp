@@ -121,6 +121,9 @@ namespace CNA::Studio
         /** @brief When true the inspector shows the value but does not let the user change it. */
         bool readOnly = false;
 
+        /** @brief Text of several lines. The Inspector gives it room. */
+        bool multiline = false;
+
         /**
          * @brief Which sibling value makes this property mean something (`plan.md` STUDIO-20001).
          *

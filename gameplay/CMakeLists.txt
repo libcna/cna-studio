@@ -62,10 +62,12 @@ add_library(cna-gameplay-core STATIC
     src/Collision.cpp
     src/ComponentMetadata.cpp
     src/PlaySession.cpp
-    src/SceneView.cpp)
+    src/SceneView.cpp
+    src/Fonts.cpp)
 target_include_directories(cna-gameplay-core PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>)
+target_include_directories(cna-gameplay-core SYSTEM PRIVATE "${CNA_STUDIO_SOURCE_ROOT}/third_party/stb")
 target_link_libraries(cna-gameplay-core
     PUBLIC cna-scene-format
     PRIVATE $<BUILD_INTERFACE:cna-studio-settings>)

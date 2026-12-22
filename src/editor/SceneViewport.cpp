@@ -118,10 +118,11 @@ namespace CNA::Studio::Editor
         refresh();
     }
 
-    void SceneViewport::setAssets(MeshProvider meshes, TextureSizeProvider textures)
+    void SceneViewport::setAssets(MeshProvider meshes, TextureSizeProvider textures, TextLayoutProvider texts)
     {
         meshes_ = std::move(meshes);
         textures_ = std::move(textures);
+        texts_ = std::move(texts);
     }
 
     void SceneViewport::setMode(ViewMode mode)
@@ -254,7 +255,12 @@ namespace CNA::Studio::Editor
             }
             if (nearest.isValid()) { return nearest; }
         }
-        for (const PickHit& hit : Gameplay::pick(*world_, view, ray(at), meshes_, textures_))
+        // What is on the window lies over everything in the scene.
+        const float aspect = size_.x / std::max(size_.y, 1.0f);
+        std::vector<PickHit> hits = pickQuads(screenQuads(*world_, aspect, textures_, texts_), pointerRay(screenCamera(aspect), at, size_));
+        const std::vector<PickHit> behind = Gameplay::pick(*world_, view, ray(at), meshes_, textures_, texts_);
+        hits.insert(hits.end(), behind.begin(), behind.end());
+        for (const PickHit& hit : hits)
         {
             // What a prefab brought along is not in the document; its nearest ancestor there is.
             const Entity* entity = hit.entity;
@@ -446,7 +452,8 @@ namespace CNA::Studio::Editor
         if (mode_ == ViewMode::Game || tool_ == Tool::Select || tool_ == Tool::Tiles || session_.selectedRoots().empty()) { return std::nullopt; }
         const Entity* entity = world_->find(session_.studio().getPrimarySelection());
         if (entity == nullptr || isEntityLocked(session_.scene(), entity->id())) { entity = world_->find(session_.selectedRoots().front()); }
-        if (entity == nullptr) { return std::nullopt; }
+        // What is on the window is not where its position would be in the scene.
+        if (entity == nullptr || onScreen(*entity) != nullptr) { return std::nullopt; }
         if (const std::vector<Uuid> roots = session_.selectedRoots(); gizmoInMiddle && roots.size() > 1)
         {
             Vector3 middle;
@@ -886,11 +893,25 @@ namespace CNA::Studio::Editor
         if (mode_ == ViewMode::Game) { return lines; }
         if (showGrid) { addGrid(lines); }
         if (edges != Edges::None || showNormals) { addEdges(lines); }
-        for (const SpriteQuad& quad : spriteQuads(*world_, textures_))
+        for (const SpriteQuad& quad : spriteQuads(*world_, textures_, texts_))
         {
             // Of a tilemap the frame is shown, not every tile's.
             if (quad.entity == nullptr || !session_.studio().isSelected(quad.entity->id()) || quad.entity->get<Gameplay::Tilemap>() != nullptr) { continue; }
             for (std::size_t i = 0; i < 4; ++i) { lines.push_back({quad.corners[i], quad.corners[(i + 1) % 4], kSelected, true}); }
+        }
+        const float aspect = size_.x / std::max(size_.y, 1.0f);
+        const ViewCamera seen = camera();
+        for (const SpriteQuad& quad : screenQuads(*world_, aspect, textures_, texts_))
+        {
+            if (!session_.studio().isSelected(quad.entity->id()) || quad.entity->get<Gameplay::Tilemap>() != nullptr) { continue; }
+            // Guides are drawn in the scene: at the points that are seen where the corners are.
+            std::array<Vector3, 4> corners;
+            for (std::size_t i = 0; i < 4; ++i)
+            {
+                const Ray through = pointerRay(seen, project(screenCamera(aspect), quad.corners[i], size_).value_or(Vector2{}), size_);
+                corners[i] = through.origin + through.direction;
+            }
+            for (std::size_t i = 0; i < 4; ++i) { lines.push_back({corners[i], corners[(i + 1) % 4], kSelected, true}); }
         }
         for (const Entity* entity : world_->entities())
         {
@@ -925,7 +946,7 @@ namespace CNA::Studio::Editor
         {
             if (chosen.empty() ? entity->parent() == nullptr : session_.studio().isSelected(entity->id())) { include(*entity, include); }
         }
-        for (const SpriteQuad& quad : spriteQuads(*world_, textures_))
+        for (const SpriteQuad& quad : spriteQuads(*world_, textures_, texts_))
         {
             if (quad.entity == nullptr || (!chosen.empty() && !session_.studio().isSelected(quad.entity->id()))) { continue; }
             for (const Vector3& corner : quad.corners) { box.add(corner); }

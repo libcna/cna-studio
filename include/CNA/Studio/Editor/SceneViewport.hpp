@@ -50,7 +50,7 @@ namespace CNA::Studio::Editor
         explicit SceneViewport(EditorSession& session);
 
         /** @brief Where models and textures come from; without them neither is picked. */
-        void setAssets(MeshProvider meshes, Gameplay::TextureSizeProvider textures);
+        void setAssets(MeshProvider meshes, Gameplay::TextureSizeProvider textures, Gameplay::TextLayoutProvider texts = {});
         void setSize(StudioVector2 pixels) { size_ = pixels; }
         [[nodiscard]] StudioVector2 size() const { return size_; }
         void setMode(ViewMode mode);
@@ -174,6 +174,7 @@ namespace CNA::Studio::Editor
         std::uint64_t seenScene_ = 0;
         MeshProvider meshes_;
         Gameplay::TextureSizeProvider textures_;
+        Gameplay::TextLayoutProvider texts_;
 
         ViewMode mode_ = ViewMode::ThreeD;
         Tool tool_ = Tool::Move;

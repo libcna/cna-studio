@@ -10,6 +10,7 @@
 #include "CNA/Studio/Assets/AssetCommands.hpp"
 #include "CNA/Studio/Assets/AssetDatabase.hpp"
 #include "CNA/Studio/Assets/AssetReimport.hpp"
+#include "CNA/Studio/Core/StudioFileWrite.hpp"
 #include "CNA/Studio/PrefabWorkflow.hpp"
 #include "CNA/Studio/Project/StudioReveal.hpp"
 #include "CNA/Studio/Scene/AssetDrop.hpp"
@@ -20,6 +21,14 @@
 #include "CNA/Studio/StudioAssetReload.hpp"
 
 namespace fs = std::filesystem;
+
+namespace CNA::Studio::Generated
+{
+    extern const unsigned char kDefaultFont[];
+    extern const unsigned long kDefaultFontSize;
+    extern const unsigned char kDefaultFontLicence[];
+    extern const unsigned long kDefaultFontLicenceSize;
+}
 
 namespace CNA::Studio::Editor
 {
@@ -205,6 +214,34 @@ namespace CNA::Studio::Editor
         studio_.log(LogSeverity::Info, "Imported " + std::to_string(made.size()) + (made.size() == 1 ? " file." : " files."));
         if (made.size() == 1) { selectAsset(made.front()); }
         return made;
+    }
+
+    Uuid EditorSession::defaultFont()
+    {
+        if (!studio_.hasProject()) { return {}; }
+        const auto known = [this]() -> Uuid {
+            const AssetRecord* first = nullptr;
+            for (const AssetRecord* record : studio_.getAssets().getAll())
+            {
+                if (record->type == AssetType::Font && record->sourcePresent && (first == nullptr || record->sourcePath < first->sourcePath)) { first = record; }
+            }
+            return first != nullptr ? first->id : Uuid{};
+        };
+        if (const Uuid found = known(); found.isValid()) { return found; }
+        const auto put = [this](const std::string& path, const unsigned char* data, std::size_t size) {
+            const std::string absolute = studio_.getAssets().resolvePath(path);
+            std::error_code code;
+            if (fs::exists(absolute, code)) { return; }
+            if (const StudioFileWriteResult result = studioWriteFileAtomically(absolute, std::string_view{reinterpret_cast<const char*>(data), size}); !result.succeeded)
+            {
+                studio_.log(LogSeverity::Error, "'" + path + "' could not be written: " + result.error);
+            }
+        };
+        // Its licence goes with it, as the licence asks.
+        put("Assets/Fonts/IBMPlexSans-Regular.ttf", Generated::kDefaultFont, Generated::kDefaultFontSize);
+        put("Assets/Fonts/OFL-IBMPlex.txt", Generated::kDefaultFontLicence, Generated::kDefaultFontLicenceSize);
+        rescanAssets();
+        return known();
     }
 
     Uuid EditorSession::createMaterial(const std::string& folder)

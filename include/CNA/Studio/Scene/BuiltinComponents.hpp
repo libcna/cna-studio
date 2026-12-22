@@ -23,6 +23,8 @@ namespace CNA::Studio
     {
         inline constexpr const char* kTransform = "CNA.Transform";
         inline constexpr const char* kSpriteRenderer = "CNA.SpriteRenderer";
+        inline constexpr const char* kText = "CNA.Text";
+        inline constexpr const char* kOnScreen = "CNA.OnScreen";
         inline constexpr const char* kCamera = "CNA.Camera";
         inline constexpr const char* kAudioSource = "CNA.AudioSource";
         inline constexpr const char* kAudioListener = "CNA.AudioListener";

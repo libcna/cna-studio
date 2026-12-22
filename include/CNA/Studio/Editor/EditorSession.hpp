@@ -151,6 +151,8 @@ namespace CNA::Studio::Editor
         bool deleteAsset(const Uuid& asset);
         /** @brief Copies files of the computer into the project. This is not undone. @return The new assets. */
         std::vector<Uuid> importFiles(const std::vector<std::string>& paths, const std::string& folder = {});
+        /** @brief A font for a new text: one of the project, or else the one Studio brings along, which is put there. */
+        Uuid defaultFont();
         Uuid createMaterial(const std::string& folder = {});
         /** @param field What is edited, for merging the steps of one gesture. */
         void setMaterial(const Uuid& asset, const MaterialDocument& material, const std::string& field, bool interaction = false);

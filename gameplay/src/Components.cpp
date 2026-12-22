@@ -92,6 +92,25 @@ namespace CNA::Gameplay
                         {"FlipVertically", SpriteFlip::Vertical}, {"FlipBoth", SpriteFlip::Both}});
     }
 
+    void Text::describe(ComponentType<Text>& type)
+    {
+        type.field("text", &Text::text);
+        type.field("font", &Text::font).asset("Font");
+        type.field("size", &Text::size);
+        type.field("color", &Text::color);
+        type.enumField("alignment", &Text::alignment, {{"Left", TextAlignment::Left}, {"Center", TextAlignment::Center}, {"Right", TextAlignment::Right}});
+        type.enumField("origin", &Text::origin, {{"Top", TextOrigin::Top}, {"Middle", TextOrigin::Middle}, {"Bottom", TextOrigin::Bottom}});
+        type.field("layerDepth", &Text::layerDepth).range(0, 1);
+    }
+
+    void OnScreen::describe(ComponentType<OnScreen>& type)
+    {
+        type.enumField("anchor", &OnScreen::anchor,
+                       {{"TopLeft", ScreenAnchor::TopLeft}, {"Top", ScreenAnchor::Top}, {"TopRight", ScreenAnchor::TopRight},
+                        {"Left", ScreenAnchor::Left}, {"Center", ScreenAnchor::Center}, {"Right", ScreenAnchor::Right},
+                        {"BottomLeft", ScreenAnchor::BottomLeft}, {"Bottom", ScreenAnchor::Bottom}, {"BottomRight", ScreenAnchor::BottomRight}});
+    }
+
     void SpriteAnimation::describe(ComponentType<SpriteAnimation>& type)
     {
         type.field("sheet", &SpriteAnimation::sheet).asset("Texture2D");
@@ -181,6 +200,8 @@ namespace CNA::Gameplay
         types.add<MeshRenderer>(Ids::kMeshRenderer);
         types.add<ModelRenderer>(Ids::kModelRenderer);
         types.add<SpriteRenderer>(Ids::kSpriteRenderer);
+        types.add<Text>(Ids::kText);
+        types.add<OnScreen>(Ids::kOnScreen);
         types.add<SpriteAnimation>(Ids::kSpriteAnimation);
         types.add<Tilemap>(Ids::kTilemap);
         types.add<AudioSource>(Ids::kAudioSource);

@@ -15,6 +15,7 @@
 #include <CNAUI/scene/control/Label.hpp>
 #include <CNAUI/scene/control/Menu.hpp>
 #include <CNAUI/scene/control/MenuButton.hpp>
+#include <CNAUI/scene/control/TextArea.hpp>
 #include <CNAUI/scene/control/TextField.hpp>
 #include <CNAUI/scene/control/Tooltip.hpp>
 #include <CNAUI/scene/input/Clipboard.hpp>
@@ -707,6 +708,25 @@ namespace CNA::Studio::Editor
             }
             case PropertyType::String:
             case PropertyType::None: break;
+        }
+        if (property.multiline)
+        {
+            // Enter begins a new line here, so what was typed is taken when the field is left.
+            auto area = std::make_shared<TextArea>();
+            area->setId(id);
+            area->setPrefRowCount(3);
+            grow(area);
+            auto was = std::make_shared<std::string>();
+            (void)area->focusedProperty().subscribe([this, was, commit, raw = area.get()] {
+                if (raw->isFocused() || *showing_ || raw->getText() == *was) { return; }
+                *was = raw->getText();
+                commit(PropertyValue{*was}, false);
+            });
+            return {area, [was, raw = area.get()](const PropertyValue& value) {
+                        if (raw->isFocused() && raw->getText() != *was) { return; }
+                        *was = value.get<std::string>();
+                        if (raw->getText() != *was) { raw->setText(*was); }
+                    }};
         }
         auto text = std::make_shared<TextField>();
         text->setId(id);

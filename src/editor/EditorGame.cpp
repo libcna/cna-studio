@@ -62,7 +62,7 @@ namespace CNA::Studio::Editor
     void EditorGame::LoadContent()
     {
         painter_ = std::make_unique<ViewPainter>(getGraphicsDeviceProperty(), session_.studio().getAssets());
-        view_->setAssets(painter_->scene().meshes(), painter_->scene().textureSizes());
+        view_->setAssets(painter_->scene().meshes(), painter_->scene().textureSizes(), painter_->scene().texts());
         Game::LoadContent();
     }
 

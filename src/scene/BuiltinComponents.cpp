@@ -80,6 +80,49 @@ namespace CNA::Studio
             return descriptor;
         }
 
+        ComponentDescriptor makeText()
+        {
+            ComponentDescriptor descriptor;
+            descriptor.typeId = BuiltinComponentIds::kText;
+            descriptor.displayName = "Text";
+            descriptor.category = "Rendering";
+            PropertyDescriptor text = makeProperty("text", "Text", PropertyType::String, PropertyValue{std::string{"Text"}});
+            text.multiline = true;
+            PropertyDescriptor font = makeProperty("font", "Font", PropertyType::AssetReference, PropertyValue{PropertyValue::AssetReference{}},
+                                                   "A TrueType or OpenType font of the project.");
+            font.assetType = "Font";
+            PropertyDescriptor size = makeProperty("size", "Size", PropertyType::Float, PropertyValue{24.0f}, "Of the font, in units of the scene.");
+            size.minimum = 0.0;
+            size.maximum = 10000.0;
+            PropertyDescriptor alignment = makeProperty("alignment", "Alignment", PropertyType::Enum, PropertyValue{PropertyValue::EnumValue{"Left"}},
+                                                        "What of the text is at the entity: its left edge, its middle or its right edge.");
+            alignment.enumOptions = {"Left", "Center", "Right"};
+            PropertyDescriptor origin = makeProperty("origin", "From Top to Bottom", PropertyType::Enum, PropertyValue{PropertyValue::EnumValue{"Top"}},
+                                                     "The same, up and down.");
+            origin.enumOptions = {"Top", "Middle", "Bottom"};
+            PropertyDescriptor layerDepth = makeProperty("layerDepth", "Layer Depth", PropertyType::Float, PropertyValue{0.0f},
+                                                         "Among the sprites: 0 in front, 1 behind.");
+            layerDepth.minimum = 0.0;
+            layerDepth.maximum = 1.0;
+            descriptor.properties = {std::move(text), std::move(font), std::move(size), makeProperty("color", "Color", PropertyType::Color, PropertyValue{StudioColor{}}),
+                                     std::move(alignment), std::move(origin), std::move(layerDepth)};
+            return descriptor;
+        }
+
+        ComponentDescriptor makeOnScreen()
+        {
+            ComponentDescriptor descriptor;
+            descriptor.typeId = BuiltinComponentIds::kOnScreen;
+            descriptor.displayName = "On Screen";
+            descriptor.category = "Rendering";
+            PropertyDescriptor anchor = makeProperty("anchor", "Anchor", PropertyType::Enum, PropertyValue{PropertyValue::EnumValue{"TopLeft"}},
+                                                     "The place of the window that the position is counted from. The window is 720 units high. "
+                                                     "Sprites and texts of this entity, and of those inside it, are shown there.");
+            anchor.enumOptions = {"TopLeft", "Top", "TopRight", "Left", "Center", "Right", "BottomLeft", "Bottom", "BottomRight"};
+            descriptor.properties = {std::move(anchor)};
+            return descriptor;
+        }
+
         ComponentDescriptor makeCamera()
         {
             ComponentDescriptor descriptor;
@@ -484,6 +527,8 @@ namespace CNA::Studio
     {
         registry.registerComponent(makeTransform());
         registry.registerComponent(makeSpriteRenderer());
+        registry.registerComponent(makeText());
+        registry.registerComponent(makeOnScreen());
         registry.registerComponent(makeCamera());
         registry.registerComponent(makeAudioSource());
         registry.registerComponent(makeAudioListener());

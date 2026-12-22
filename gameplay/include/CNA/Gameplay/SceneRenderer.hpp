@@ -58,6 +58,7 @@ namespace CNA::Gameplay
 
         [[nodiscard]] Microsoft::Xna::Framework::Graphics::Texture2D* texture(const Uuid& asset);
         [[nodiscard]] TextureSizeProvider textureSizes();
+        [[nodiscard]] TextLayoutProvider texts();
         /** @brief Imported geometry, as the importer left it: +Y down. */
         [[nodiscard]] Studio::MeshProvider meshes();
 

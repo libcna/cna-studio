@@ -81,6 +81,41 @@ namespace CNA::Gameplay
         SpriteFlip flip = SpriteFlip::None;
     };
 
+    enum class TextAlignment { Left, Center, Right };
+    enum class TextOrigin { Top, Middle, Bottom };
+
+    /** @brief Words in a font of the project. They lie in the entity's XY plane, as a sprite does. */
+    class Text final : public Component
+    {
+    public:
+        static void describe(ComponentType<Text>& type);
+        std::string text = "Text";  ///< UTF-8; lines end with "\n".
+        AssetRef font;
+        float size = 24.0f;         ///< Of the font, in units of the scene.
+        Color color;
+        TextAlignment alignment = TextAlignment::Left;  ///< What of the text is at the entity: its left, its middle...
+        TextOrigin origin = TextOrigin::Top;            ///< and the same from top to bottom.
+        float layerDepth = 0.0f;                        ///< Among the sprites; 0 is in front.
+    };
+
+    /** @brief A place at the edge or in the middle of the window. */
+    enum class ScreenAnchor { TopLeft, Top, TopRight, Left, Center, Right, BottomLeft, Bottom, BottomRight };
+
+    /**
+     * @brief Shows the sprites and texts of its entity, and of those inside it, on the window instead of
+     *        in the scene: a score, a row of hearts.
+     *
+     * The window counts as kScreenHeight units high whatever its size, and the entity's position is
+     * counted from the anchor. Its Y goes the way it goes in the scene.
+     */
+    class OnScreen final : public Component
+    {
+    public:
+        static constexpr float kScreenHeight = 720.0f;
+        static void describe(ComponentType<OnScreen>& type);
+        ScreenAnchor anchor = ScreenAnchor::TopLeft;
+    };
+
     class SpriteAnimation final : public Component
     {
     public:
