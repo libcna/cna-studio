@@ -2,12 +2,14 @@
 #include "CNA/Studio/Editor/SceneViewport.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <string>
 
 #include "CNA/Gameplay/PrimitiveMesh.hpp"
 #include "CNA/Gameplay/SceneInstance.hpp"
+#include "CNA/Studio/Scene/BuiltinComponents.hpp"
 #include "CNA/Studio/Scene/SceneCommands.hpp"
 #include "CNA/Studio/Scene/SceneLock.hpp"
 
@@ -237,6 +239,23 @@ namespace CNA::Studio::Editor
         if (button == PointerButton::Middle) { action_ = Action::Pan; return; }
         if (button == PointerButton::Right) { action_ = mode_ == ViewMode::TwoD ? Action::Pan : Action::Look; return; }
         if (modifiers.alt && mode_ == ViewMode::ThreeD) { action_ = Action::Orbit; return; }
+        if (tool_ == Tool::Tiles && canPaint())
+        {
+            const std::optional<TileCoordinate> cell = cellAt(at);
+            if (!cell) { return; }
+            if (modifiers.alt)
+            {
+                // An empty place is no brush.
+                if (const std::int64_t found = tilemap()->at(cell->x, cell->y); found != kEmptyTile) { tile = found; }
+                return;
+            }
+            ++stroke_;
+            strokeTile_ = modifiers.control ? kEmptyTile : tile;
+            lastCell_ = *cell;
+            action_ = modifiers.shift ? Action::Fill : Action::Paint;
+            if (action_ == Action::Paint) { paintTo(*cell); }
+            return;
+        }
         if (const Handle handle = handleAt(at); handle != Handle::None) { beginGizmo(handle, at); return; }
         action_ = Action::Click;
     }
@@ -244,7 +263,7 @@ namespace CNA::Studio::Editor
     void SceneViewport::drag(StudioVector2 at, Modifiers modifiers)
     {
         const StudioVector2 by = at - last_;
-        last_ = at;
+        last_ = pointer_ = at;
         constexpr float kTurn = 0.005f;
         switch (action_)
         {
@@ -263,6 +282,8 @@ namespace CNA::Studio::Editor
                 break;
             case Action::Pan: pan(by); break;
             case Action::Gizmo: dragGizmo(at, snapping != modifiers.control); break;
+            case Action::Paint: if (const auto cell = cellAt(at)) { paintTo(*cell); } break;
+            case Action::Fill:
             case Action::Click:
             case Action::None: break;
         }
@@ -276,6 +297,13 @@ namespace CNA::Studio::Editor
         {
             session_.select(pick(at), modifiers.control || modifiers.shift);
         }
+        if (action == Action::Fill)
+        {
+            const std::optional<TileCoordinate> cell = cellAt(at);
+            auto command = std::make_unique<PaintTilesCommand>(session_.studio().getScene(), session_.studio().getComponentRegistry(), session_.studio().getPrimarySelection(), stroke_);
+            if (cell && command->paintRectangle(lastCell_, *cell, strokeTile_)) { session_.execute(std::move(command)); }
+        }
+        if (action == Action::Paint) { session_.endInteraction(); }
         if (action == Action::Gizmo)
         {
             session_.endInteraction();
@@ -286,6 +314,7 @@ namespace CNA::Studio::Editor
 
     void SceneViewport::hover(StudioVector2 at)
     {
+        pointer_ = at;
         if (action_ == Action::None) { hovered_ = mode_ == ViewMode::Game ? Handle::None : handleAt(at); }
     }
 
@@ -310,6 +339,11 @@ namespace CNA::Studio::Editor
             session_.endInteraction();
             handle_ = Handle::None;
             starts_.clear();
+            if (std::exchange(edited_, false)) { (void)session_.undo(); }
+        }
+        if (action == Action::Paint)
+        {
+            session_.endInteraction();
             if (std::exchange(edited_, false)) { (void)session_.undo(); }
         }
         return action != Action::None;
@@ -353,7 +387,7 @@ namespace CNA::Studio::Editor
 
     std::optional<Vector3> SceneViewport::gizmoOrigin() const
     {
-        if (mode_ == ViewMode::Game || tool_ == Tool::Select || session_.selectedRoots().empty()) { return std::nullopt; }
+        if (mode_ == ViewMode::Game || tool_ == Tool::Select || tool_ == Tool::Tiles || session_.selectedRoots().empty()) { return std::nullopt; }
         const Entity* entity = world_->find(session_.studio().getPrimarySelection());
         if (entity == nullptr || isEntityLocked(session_.scene(), entity->id())) { entity = world_->find(session_.selectedRoots().front()); }
         if (entity == nullptr) { return std::nullopt; }
@@ -677,6 +711,72 @@ namespace CNA::Studio::Editor
         }
     }
 
+    // --- tiles --------------------------------------------------------------------------------------
+
+    std::optional<TilemapGrid> SceneViewport::tilemap() const
+    {
+        const StudioEntity* entity = session_.scene().findEntity(session_.studio().getPrimarySelection());
+        const StudioComponent* map = entity != nullptr ? entity->findComponent(BuiltinComponentIds::kTilemap) : nullptr;
+        if (map == nullptr) { return std::nullopt; }
+        return readTilemapGrid(*map, session_.studio().getComponentRegistry().find(BuiltinComponentIds::kTilemap));
+    }
+
+    bool SceneViewport::canPaint() const
+    {
+        const StudioEntity* entity = session_.scene().findEntity(session_.studio().getPrimarySelection());
+        return mode_ == ViewMode::TwoD && entity != nullptr && entity->findComponent(BuiltinComponentIds::kTilemap) != nullptr && !isEntityLocked(session_.scene(), entity->getId());
+    }
+
+    std::optional<TileCoordinate> SceneViewport::cellAt(StudioVector2 at) const
+    {
+        const Entity* entity = world_->find(session_.studio().getPrimarySelection());
+        const Gameplay::Tilemap* map = entity != nullptr ? entity->get<Gameplay::Tilemap>() : nullptr;
+        if (map == nullptr || map->tileWidth <= 0 || map->tileHeight <= 0) { return std::nullopt; }
+        const Matrix matrix = Gameplay::renderMatrix(*entity);
+        const std::optional<Matrix> back = Studio::invert(matrix);
+        if (!back) { return std::nullopt; }
+        // In the map's own space it hangs down from its origin, whichever way the scene's Y points.
+        const Vector3 local = Studio::transformPosition(*back, onViewPlane(at, toRender(*world_, entity->transform().worldPosition())));
+        return TileCoordinate{static_cast<int>(std::floor(local.x / static_cast<float>(map->tileWidth))), static_cast<int>(std::floor(-local.y / static_cast<float>(map->tileHeight)))};
+    }
+
+    void SceneViewport::paintTo(TileCoordinate cell)
+    {
+        auto command = std::make_unique<PaintTilesCommand>(session_.studio().getScene(), session_.studio().getComponentRegistry(), session_.studio().getPrimarySelection(), stroke_);
+        const int steps = std::min(std::max({std::abs(cell.x - lastCell_.x), std::abs(cell.y - lastCell_.y), 1}), 4096);
+        for (int i = 0; i <= steps; ++i)
+        {
+            const float part = static_cast<float>(i) / static_cast<float>(steps);
+            const auto between = [part](int from, int to) { return static_cast<int>(std::lround(static_cast<float>(from) + static_cast<float>(to - from) * part)); };
+            (void)command->paint(between(lastCell_.x, cell.x), between(lastCell_.y, cell.y), strokeTile_);
+        }
+        lastCell_ = cell;
+        if (!command->isValid()) { return; }
+        session_.execute(std::move(command), edited_);
+        edited_ = true;
+    }
+
+    void SceneViewport::addTileGuides(std::vector<GuideLine>& lines) const
+    {
+        const Entity* entity = world_->find(session_.studio().getPrimarySelection());
+        const Gameplay::Tilemap* map = entity != nullptr ? entity->get<Gameplay::Tilemap>() : nullptr;
+        if (map == nullptr) { return; }
+        const Matrix matrix = Gameplay::renderMatrix(*entity);
+        const auto frame = [&](int left, int top, int right, int bottom, StudioColor color) {
+            const auto corner = [&](int x, int y) { return Studio::transformPosition(matrix, Vector3{static_cast<float>(x * map->tileWidth), static_cast<float>(-y * map->tileHeight), 0.0f}); };
+            const std::array corners{corner(left, top), corner(right, top), corner(right, bottom), corner(left, bottom)};
+            for (std::size_t i = 0; i < 4; ++i) { lines.push_back({corners[i], corners[(i + 1) % 4], color, true}); }
+        };
+        frame(0, 0, map->columns, map->rows, kSelected);
+        if (tool_ != Tool::Tiles) { return; }
+        const std::optional<TileCoordinate> cell = cellAt(pointer_);
+        if (!cell) { return; }
+        const TileCoordinate from = action_ == Action::Fill ? lastCell_ : *cell;
+        const TileCoordinate low{std::max(std::min(from.x, cell->x), 0), std::max(std::min(from.y, cell->y), 0)};
+        const TileCoordinate high{std::min(std::max(from.x, cell->x), map->columns - 1), std::min(std::max(from.y, cell->y), map->rows - 1)};
+        if (low.x <= high.x && low.y <= high.y) { frame(low.x, low.y, high.x + 1, high.y + 1, {255, 255, 255, 255}); }
+    }
+
     std::vector<GuideLine> SceneViewport::guides() const
     {
         std::vector<GuideLine> lines;
@@ -684,7 +784,8 @@ namespace CNA::Studio::Editor
         addGrid(lines);
         for (const SpriteQuad& quad : spriteQuads(*world_, textures_))
         {
-            if (quad.entity == nullptr || !session_.studio().isSelected(quad.entity->id())) { continue; }
+            // Of a tilemap the frame is shown, not every tile's.
+            if (quad.entity == nullptr || !session_.studio().isSelected(quad.entity->id()) || quad.entity->get<Gameplay::Tilemap>() != nullptr) { continue; }
             for (std::size_t i = 0; i < 4; ++i) { lines.push_back({quad.corners[i], quad.corners[(i + 1) % 4], kSelected, true}); }
         }
         for (const Entity* entity : world_->entities())
@@ -693,6 +794,7 @@ namespace CNA::Studio::Editor
             if (selected) { addOutline(*entity, lines); }
             addIcon(*entity, selected, lines);
         }
+        if (canPaint()) { addTileGuides(lines); }
         if (gizmoOrigin())
         {
             for (const Handle handle : handles())

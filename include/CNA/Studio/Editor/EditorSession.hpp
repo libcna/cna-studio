@@ -26,6 +26,7 @@
 #include "CNA/Studio/Project/RecentProjects.hpp"
 #include "CNA/Studio/Scene/PrefabCommands.hpp"
 #include "CNA/Studio/StudioContext.hpp"
+#include "CNA/Studio/Scene/Tilemap.hpp"
 #include "CNA/Studio/StudioRecovery.hpp"
 #include "CNA/Studio/UiCore/StudioPreferences.hpp"
 #include "CNA/Studio/Ui/StudioLog.hpp"
@@ -63,6 +64,8 @@ namespace CNA::Studio::Editor
 
         /** @param interaction Continues the step that the last edit began, as while something is dragged. */
         void execute(std::unique_ptr<StudioCommand> command, bool interaction = false);
+        /** @brief Changes the size of a tilemap; every tile stays in its row and column. */
+        void resizeTilemap(const Uuid& entity, int columns, int rows, bool interaction = false);
         /** @brief Ends a drag: the next edit is a step of its own. */
         void endInteraction() { studio_.getHistory().endInteraction(); }
         bool undo();
@@ -166,6 +169,9 @@ namespace CNA::Studio::Editor
         StudioRecoverySession recovery_{studio_};
         StudioPreferencesStore preferencesStore_{StudioPreferencesStore::defaultPath()};
         StudioPreferences preferences_;
+        /** @brief The map as it was before a size that is still being dragged, so that a smaller one on the way costs nothing. */
+        struct ResizedTilemap { Uuid entity; TilemapGrid before; std::uint64_t revision = 0; };
+        std::optional<ResizedTilemap> resized_;
         StudioRecentProjectsStore recent_{StudioRecentProjectsStore::defaultPath()};
         AssetWatcher watcher_;
         StudioImportQueue imports_;

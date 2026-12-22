@@ -11,6 +11,7 @@
 #include "CNA/Studio/Editor/SceneViewport.hpp"
 #include "CNA/Studio/Scene/BuiltinComponents.hpp"
 #include "CNA/Studio/Scene/SceneTransform.hpp"
+#include "CNA/Studio/Scene/Tilemap.hpp"
 
 using namespace CNA::Studio;
 using namespace CNA::Studio::Editor;
@@ -249,6 +250,148 @@ CNA_STUDIO_TEST(SeveralEntitiesAreEditedAsOneStep)
     CNA_STUDIO_EXPECT(!edit.session.reparent(parent, child));
     CNA_STUDIO_EXPECT(edit.session.reparent(other, parent));
     CNA_STUDIO_EXPECT(near(computeWorldTransform(edit.session.scene(), other)->position, {3, 0, 0}, 1e-4f));
+}
+
+namespace
+{
+    /** @brief A 2D view with an 8 by 6 map of 20 by 10 pixels a tile, ready to be painted on. */
+    struct Painting : Editing
+    {
+        explicit Painting(SceneCoordinates coordinates) : Editing(coordinates), map(add("empty", {-60, coordinates == SceneCoordinates::YDown ? -20.0f : 20.0f, 0}))
+        {
+            (void)session.addComponent(map, BuiltinComponentIds::kTilemap);
+            for (const auto& [name, value] : {std::pair{TilemapKeys::kColumns, 8}, std::pair{TilemapKeys::kRows, 6}, std::pair{TilemapKeys::kTileWidth, 20}, std::pair{TilemapKeys::kTileHeight, 10}})
+            {
+                session.setProperty(map, BuiltinComponentIds::kTilemap, name, PropertyValue{static_cast<std::int64_t>(value)});
+            }
+            session.select(map);
+            view.setMode(ViewMode::TwoD);
+            view.focus();
+            view.refresh();
+            view.setTool(Tool::Tiles);
+            view.tile = 5;
+        }
+
+        [[nodiscard]] TilemapGrid grid() const { return readTilemapGrid(*session.scene().findEntity(map)->findComponent(BuiltinComponentIds::kTilemap), session.studio().getComponentRegistry().find(BuiltinComponentIds::kTilemap)); }
+        [[nodiscard]] std::size_t painted(std::int64_t tile) const
+        {
+            std::size_t count = 0;
+            const TilemapGrid now = grid();
+            for (int y = 0; y < now.rows; ++y) { for (int x = 0; x < now.columns; ++x) { count += now.at(x, y) == tile ? 1 : 0; } }
+            return count;
+        }
+        /** @brief The middle of a cell on the screen: rows go down, whichever way the scene's Y points. */
+        [[nodiscard]] StudioVector2 cell(int x, int y) const
+        {
+            const StudioVector3 origin = position(map);
+            const float down = session.scene().getCoordinates() == SceneCoordinates::YDown ? 1.0f : -1.0f;
+            return pixel({origin.x + (static_cast<float>(x) + 0.5f) * 20.0f, origin.y + down * (static_cast<float>(y) + 0.5f) * 10.0f, 0.0f});
+        }
+
+        Uuid map;
+    };
+}
+
+CNA_STUDIO_TEST(AStrokeOfTilesHasNoGapsAndIsOneStep)
+{
+    for (const SceneCoordinates way : {SceneCoordinates::YDown, SceneCoordinates::YUp})
+    {
+        Painting edit{way};
+        CNA_STUDIO_EXPECT(edit.view.canPaint());
+        // From end to end in one movement: faster than the pointer is asked for.
+        edit.view.press(PointerButton::Left, edit.cell(0, 1), {});
+        edit.view.drag(edit.cell(7, 1), {});
+        edit.view.release(PointerButton::Left, edit.cell(7, 1), {});
+        for (int x = 0; x < 8; ++x) { CNA_STUDIO_EXPECT_EQ(edit.grid().at(x, 1), std::int64_t{5}); }
+        CNA_STUDIO_EXPECT_EQ(edit.painted(5), std::size_t{8});
+
+        edit.view.tile = 2;
+        edit.dragFrom(edit.cell(0, 3), edit.cell(3, 3));
+        CNA_STUDIO_EXPECT_EQ(edit.painted(2), std::size_t{4});
+        CNA_STUDIO_EXPECT(edit.session.undo());
+        CNA_STUDIO_EXPECT_EQ(edit.painted(2), std::size_t{0});
+        CNA_STUDIO_EXPECT_EQ(edit.painted(5), std::size_t{8});
+        CNA_STUDIO_EXPECT(edit.session.undo());
+        CNA_STUDIO_EXPECT_EQ(edit.painted(5), std::size_t{0});
+        // Painting is no selecting and no moving.
+        CNA_STUDIO_EXPECT(edit.session.studio().getPrimarySelection() == edit.map);
+        CNA_STUDIO_EXPECT(near(edit.position(edit.map).x, -60.0f));
+    }
+}
+
+CNA_STUDIO_TEST(TilesAreFilledErasedAndTaken)
+{
+    Painting edit{SceneCoordinates::YDown};
+    // Up and to the left, and beyond the edge: only what the map has is filled, in one step.
+    edit.dragFrom(edit.cell(2, 2), edit.cell(-3, -3), {.shift = true});
+    CNA_STUDIO_EXPECT_EQ(edit.painted(5), std::size_t{9});
+    edit.dragFrom(edit.cell(1, 1), edit.cell(1, 1), {.control = true});
+    CNA_STUDIO_EXPECT_EQ(edit.grid().at(1, 1), kEmptyTile);
+    CNA_STUDIO_EXPECT_EQ(edit.painted(5), std::size_t{8});
+
+    edit.view.tile = 1;
+    edit.dragFrom(edit.cell(1, 1), edit.cell(1, 1), {.alt = true});
+    CNA_STUDIO_EXPECT_EQ(edit.view.tile, std::int64_t{1});  // Nothing there to take.
+    edit.dragFrom(edit.cell(0, 0), edit.cell(0, 0), {.alt = true});
+    CNA_STUDIO_EXPECT_EQ(edit.view.tile, std::int64_t{5});
+    CNA_STUDIO_EXPECT_EQ(edit.painted(5), std::size_t{8});
+
+    CNA_STUDIO_EXPECT(edit.session.undo());
+    CNA_STUDIO_EXPECT(edit.session.undo());
+    CNA_STUDIO_EXPECT_EQ(edit.painted(5), std::size_t{0});
+}
+
+CNA_STUDIO_TEST(EscapeTakesAnUnfinishedStrokeBack)
+{
+    Painting edit{SceneCoordinates::YDown};
+    edit.dragFrom(edit.cell(0, 0), edit.cell(2, 0));
+    edit.view.press(PointerButton::Left, edit.cell(0, 4), {});
+    edit.view.drag(edit.cell(5, 4), {});
+    CNA_STUDIO_EXPECT_EQ(edit.painted(5), std::size_t{9});
+    edit.view.cancelDrag();
+    CNA_STUDIO_EXPECT_EQ(edit.painted(5), std::size_t{3});
+}
+
+CNA_STUDIO_TEST(AMapThatIsTurnedAndScaledIsPaintedWhereItIsSeen)
+{
+    Painting edit{SceneCoordinates::YDown};
+    edit.session.setProperty(edit.map, BuiltinComponentIds::kTransform, "scale", PropertyValue{StudioVector3{2, 3, 1}});
+    edit.view.refresh();
+    const StudioVector3 origin = edit.position(edit.map);
+    const StudioVector2 at = edit.pixel({origin.x + 2.5f * 20.0f * 2.0f, origin.y + 4.5f * 10.0f * 3.0f, 0.0f});
+    edit.dragFrom(at, at);
+    CNA_STUDIO_EXPECT_EQ(edit.painted(5), std::size_t{1});
+    CNA_STUDIO_EXPECT_EQ(edit.grid().at(2, 4), std::int64_t{5});
+}
+
+CNA_STUDIO_TEST(AnotherSizeOfAMapKeepsEveryTileInItsPlace)
+{
+    Painting edit{SceneCoordinates::YDown};
+    edit.dragFrom(edit.cell(6, 2), edit.cell(6, 2));
+    const auto columns = [&](int count, bool interaction) { edit.session.setProperty(edit.map, BuiltinComponentIds::kTilemap, TilemapKeys::kColumns, PropertyValue{static_cast<std::int64_t>(count)}, interaction); };
+    columns(12, false);
+    CNA_STUDIO_EXPECT_EQ(edit.grid().at(6, 2), std::int64_t{5});
+    CNA_STUDIO_EXPECT_EQ(edit.painted(5), std::size_t{1});
+    // A number that is dragged past a smaller one and back loses nothing on the way.
+    columns(9, false);
+    for (const int count : {5, 3, 10}) { columns(count, true); }
+    edit.session.endInteraction();
+    CNA_STUDIO_EXPECT_EQ(edit.grid().columns, 10);
+    CNA_STUDIO_EXPECT_EQ(edit.grid().at(6, 2), std::int64_t{5});
+    CNA_STUDIO_EXPECT(edit.session.undo());
+    CNA_STUDIO_EXPECT_EQ(edit.grid().columns, 12);
+    CNA_STUDIO_EXPECT_EQ(edit.grid().at(6, 2), std::int64_t{5});
+}
+
+CNA_STUDIO_TEST(TilesArePaintedOnlyWhereThereIsAMapToPaintOn)
+{
+    Painting edit{SceneCoordinates::YDown};
+    edit.view.setMode(ViewMode::ThreeD);
+    CNA_STUDIO_EXPECT(!edit.view.canPaint());
+    edit.view.setMode(ViewMode::TwoD);
+    CNA_STUDIO_EXPECT(edit.view.canPaint());
+    edit.session.select(edit.add("sprite", {0, 0, 0}));
+    CNA_STUDIO_EXPECT(!edit.view.canPaint());
 }
 
 CNA_STUDIO_TEST(ASceneMadeInTheEditorIsTheSameAfterReopening)

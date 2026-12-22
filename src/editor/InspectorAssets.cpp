@@ -10,10 +10,17 @@
 #include <CNAUI/scene/control/Button.hpp>
 #include <CNAUI/scene/control/Label.hpp>
 #include <CNAUI/scene/control/Tooltip.hpp>
+#include <CNAUI/scene/image/ImageView.hpp>
+#include <CNAUI/scene/input/MouseEvent.hpp>
+#include <CNAUI/scene/layout/Pane.hpp>
+#include <CNAUI/scene/shape/Rectangle.hpp>
 
 #include "CNA/Studio/Assets/AssetDatabase.hpp"
+#include "CNA/Studio/Assets/ImageDecode.hpp"
 #include "CNA/Studio/Assets/MaterialDocument.hpp"
+#include "CNA/Studio/Scene/BuiltinComponents.hpp"
 #include "CNA/Studio/Scene/SceneCommands.hpp"
+#include "CNA/Studio/Scene/Tilemap.hpp"
 #include "Widgets.hpp"
 
 namespace CNA::Studio::Editor
@@ -25,6 +32,8 @@ namespace CNA::Studio::Editor
 
     namespace
     {
+        constexpr double kPaletteWidth = 300.0;  ///< As wide as the Inspector usually has room for.
+
         StudioColor colourOf(const StudioVector3& v)
         {
             const auto channel = [](float part) { return static_cast<std::uint8_t>(std::lround(std::clamp(part, 0.0f, 1.0f) * 255.0f)); };
@@ -156,6 +165,76 @@ namespace CNA::Studio::Editor
         auto label = styled(std::make_shared<Label>(text), problem ? "problem" : "hint");
         label->setWrapText(true);
         body.getChildren().add(label);
+    }
+
+    void Inspector::buildPalette(const Uuid& entity, VBox& body)
+    {
+        struct Sheet
+        {
+            std::string key;
+            int tileWidth = 0, tileHeight = 0, columns = 0, rows = 0;
+            double zoom = 1.0;
+            std::shared_ptr<scene::shape::Rectangle> mark;
+        };
+        auto sheet = std::make_shared<Sheet>();
+        auto holder = std::make_shared<VBox>(4);
+        body.getChildren().add(holder);
+
+        // Made anew when the sheet or the size of its tiles is another.
+        rows_.push_back([this, entity, sheet, raw = holder.get()] {
+            const StudioEntity* found = session_.scene().findEntity(entity);
+            const StudioComponent* map = found != nullptr ? found->findComponent(BuiltinComponentIds::kTilemap) : nullptr;
+            if (map == nullptr) { return; }
+            const ComponentDescriptor* type = session_.studio().getComponentRegistry().find(BuiltinComponentIds::kTilemap);
+            const auto number = [&](const char* name) { return static_cast<int>(map->getPropertyOrDefault(name, type).get<std::int64_t>()); };
+            const Uuid image = map->getPropertyOrDefault(TilemapKeys::kTileSet, type).get<PropertyValue::AssetReference>().id;
+            const std::string key = image.toString() + "/" + std::to_string(number(TilemapKeys::kTileWidth)) + "/" + std::to_string(number(TilemapKeys::kTileHeight)) + "/"
+                                    + std::to_string(number(TilemapKeys::kSheetColumns)) + "/" + std::to_string(session_.assetRevision());
+            if (key == sheet->key) { return; }
+            *sheet = {};
+            sheet->key = key;
+            raw->getChildren().clear();
+            const AssetRecord* asset = session_.studio().getAssets().find(image);
+            if (asset == nullptr) { addHint(*raw, "Choose a tile set, then paint in the 2D view."); return; }
+            const StudioDecodedImage picture = studioDecodeImageFile(session_.studio().getAssets().resolvePath(asset->sourcePath)).image;
+            sheet->tileWidth = number(TilemapKeys::kTileWidth);
+            sheet->tileHeight = number(TilemapKeys::kTileHeight);
+            sheet->columns = number(TilemapKeys::kSheetColumns);
+            if (picture.isEmpty() || sheet->tileWidth <= 0 || sheet->tileHeight <= 0 || sheet->columns <= 0) { addHint(*raw, "The tile set cannot be shown.", true); return; }
+            sheet->rows = static_cast<int>(picture.height) / sheet->tileHeight;
+
+            auto view = std::make_shared<scene::image::ImageView>(std::make_shared<scene::image::Image>(static_cast<int>(picture.width), static_cast<int>(picture.height), picture.pixels));
+            sheet->zoom = std::min(kPaletteWidth / static_cast<double>(picture.width), 4.0);
+            view->setFitWidth(picture.width * sheet->zoom);
+            view->setFitHeight(picture.height * sheet->zoom);
+            view->setSmooth(false);
+            sheet->mark = std::make_shared<scene::shape::Rectangle>();
+            sheet->mark->setFill(nullptr);
+            sheet->mark->setStroke(scene::paint::Color::WHITE);
+            sheet->mark->setStrokeWidth(2);
+            sheet->mark->setMouseTransparent(true);
+            sheet->mark->setManaged(false);
+            auto pane = std::make_shared<scene::layout::Pane>(view, sheet->mark);
+            pane->setId("tile-palette");
+            pane->setMaxWidth(scene::layout::Region::USE_PREF_SIZE);
+            pane->setOnMousePressed([this, sheet](scene::input::MouseEvent& event) {
+                const int column = static_cast<int>(event.getX() / (sheet->tileWidth * sheet->zoom)), row = static_cast<int>(event.getY() / (sheet->tileHeight * sheet->zoom));
+                if (column >= 0 && column < sheet->columns && row >= 0 && row < sheet->rows && onTile) { onTile(static_cast<std::int64_t>(row) * sheet->columns + column); }
+                event.consume();
+            });
+            raw->getChildren().add(pane);
+            addHint(*raw, "Drag in the 2D view to paint. Ctrl erases, Shift fills a rectangle, Alt takes a tile.");
+        });
+        showBrush_ = [this, sheet] {
+            if (sheet->mark == nullptr || !brush) { return; }
+            const std::int64_t tile = brush();
+            const double width = sheet->tileWidth * sheet->zoom, height = sheet->tileHeight * sheet->zoom;
+            sheet->mark->setX(static_cast<double>(tile % sheet->columns) * width);
+            sheet->mark->setY(static_cast<double>(tile / sheet->columns) * height);
+            sheet->mark->setWidth(width);
+            sheet->mark->setHeight(height);
+            sheet->mark->setVisible(tile >= 0 && tile / sheet->columns < sheet->rows);
+        };
     }
 
     void Inspector::buildScene()

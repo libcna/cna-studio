@@ -98,6 +98,7 @@ namespace CNA::Studio
 
         [[nodiscard]] bool isEmpty() const { return commands_.empty(); }
         [[nodiscard]] std::size_t getCount() const { return commands_.size(); }
+        [[nodiscard]] const std::vector<std::unique_ptr<StudioCommand>>& getCommands() const { return commands_; }
 
         void execute() override
         {

@@ -17,11 +17,12 @@
 
 #include "CNA/Gameplay/SceneView.hpp"
 #include "CNA/Studio/Editor/EditorSession.hpp"
+#include "CNA/Studio/Scene/Tilemap.hpp"
 
 namespace CNA::Studio::Editor
 {
     enum class ViewMode { TwoD, ThreeD, Game };
-    enum class Tool { Select, Move, Rotate, Scale };
+    enum class Tool { Select, Move, Rotate, Scale, Tiles };
     enum class PointerButton { Left, Middle, Right };
 
     struct GuideLine
@@ -30,6 +31,7 @@ namespace CNA::Studio::Editor
         StudioVector3 to;
         StudioColor color;
         bool inFront = false;  ///< Seen through what stands before it.
+        friend bool operator==(const GuideLine&, const GuideLine&) = default;
     };
 
     struct Modifiers
@@ -57,6 +59,15 @@ namespace CNA::Studio::Editor
         float moveStep = 0.5f;
         float turnStep = 15.0f;
         float scaleStep = 0.1f;
+        /**
+         * @brief What Tool::Tiles paints with, counted through the sheet row by row.
+         *
+         * The tool works on the selected entity's tilemap in the 2D view: dragging paints, with Ctrl it
+         * erases, with Shift it fills a rectangle; Alt takes the tile under the pointer.
+         */
+        std::int64_t tile = 0;
+        /** @brief Whether there is a tilemap to paint on. */
+        [[nodiscard]] bool canPaint() const;
 
         /** @brief Takes over changes of the scene. Before anything of a frame is asked for. */
         void refresh();
@@ -86,7 +97,7 @@ namespace CNA::Studio::Editor
         [[nodiscard]] StudioVector3 placeAt(StudioVector2 at) const;
 
     private:
-        enum class Action { None, Click, Look, Orbit, Pan, Gizmo };
+        enum class Action { None, Click, Look, Orbit, Pan, Gizmo, Paint, Fill };
         enum class Handle { None, X, Y, Z, Free };
 
         struct Start
@@ -120,6 +131,12 @@ namespace CNA::Studio::Editor
         void addIcon(const Gameplay::Entity& entity, bool selected, std::vector<GuideLine>& lines) const;
         void addGrid(std::vector<GuideLine>& lines) const;
         void pan(StudioVector2 by);
+        /** @brief The cell of the selected tilemap under @p at, also outside its edges. */
+        [[nodiscard]] std::optional<TileCoordinate> cellAt(StudioVector2 at) const;
+        [[nodiscard]] std::optional<TilemapGrid> tilemap() const;
+        /** @brief Paints from the cell painted last to this one, so that a fast stroke has no gaps. */
+        void paintTo(TileCoordinate cell);
+        void addTileGuides(std::vector<GuideLine>& lines) const;
 
         EditorSession& session_;
         std::shared_ptr<const Gameplay::ComponentTypes> types_;
@@ -150,5 +167,9 @@ namespace CNA::Studio::Editor
         float dragStart_ = 0.0f;
         bool edited_ = false;
         int dragCount_ = 0;
+        std::uint64_t stroke_ = 0;
+        std::int64_t strokeTile_ = 0;
+        TileCoordinate lastCell_;
+        StudioVector2 pointer_;
     };
 }

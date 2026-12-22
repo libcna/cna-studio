@@ -134,6 +134,27 @@ namespace CNA::Studio::Editor
         changed();
     }
 
+    void EditorSession::resizeTilemap(const Uuid& entity, int columns, int rows, bool interaction)
+    {
+        const StudioEntity* found = scene().findEntity(entity);
+        const StudioComponent* map = found != nullptr ? found->findComponent(BuiltinComponentIds::kTilemap) : nullptr;
+        if (map == nullptr) { return; }
+        if (!interaction || !resized_ || resized_->entity != entity || resized_->revision != revision())
+        {
+            resized_ = ResizedTilemap{entity, readTilemapGrid(*map, studio_.getComponentRegistry().find(BuiltinComponentIds::kTilemap)), 0};
+        }
+        const TilemapGrid grid = resizeTilemapGrid(resized_->before, std::clamp(columns, 0, 4096), std::clamp(rows, 0, 4096));
+        auto command = std::make_unique<CompositeCommand>("Resize Tilemap", "resize-tilemap/" + entity.toString());
+        const auto set = [&](const char* name, PropertyValue value) {
+            command->add(std::make_unique<SetPropertyCommand>(studio_.getScene(), entity, BuiltinComponentIds::kTilemap, name, std::move(value)));
+        };
+        set(TilemapKeys::kColumns, PropertyValue{static_cast<std::int64_t>(grid.columns)});
+        set(TilemapKeys::kRows, PropertyValue{static_cast<std::int64_t>(grid.rows)});
+        set(TilemapKeys::kTiles, grid.toPropertyValue());
+        execute(std::move(command), interaction);
+        resized_->revision = revision();
+    }
+
     void EditorSession::mirror(const StudioCommand* command)
     {
         const auto send = [this](const Uuid& entity, const std::string& component, const std::string& property) {
@@ -142,6 +163,11 @@ namespace CNA::Studio::Editor
             if (holder != nullptr && holder->hasProperty(property)) { (void)game_.mirrorEdit(entity, component, property, holder->getProperty(property)); }
         };
         if (const auto* set = dynamic_cast<const SetPropertyCommand*>(command)) { send(set->getEntityId(), set->getComponentTypeId(), set->getPropertyName()); }
+        else if (const auto* painted = dynamic_cast<const PaintTilesCommand*>(command)) { send(painted->getEntityId(), BuiltinComponentIds::kTilemap, TilemapKeys::kTiles); }
+        else if (const auto* several = dynamic_cast<const CompositeCommand*>(command))
+        {
+            for (const std::unique_ptr<StudioCommand>& one : several->getCommands()) { mirror(one.get()); }
+        }
         else if (const auto* moved = dynamic_cast<const TransformEntitiesCommand*>(command))
         {
             for (const EntityTransformEdit& edit : moved->getEdits())
@@ -285,6 +311,15 @@ namespace CNA::Studio::Editor
         const StudioEntity* found = scene().findEntity(entity);
         const StudioComponent* holder = found != nullptr ? found->findComponent(component) : nullptr;
         if (holder == nullptr || (holder->hasProperty(property) && holder->getProperty(property) == value)) { return; }
+        if (component == BuiltinComponentIds::kTilemap && (property == TilemapKeys::kColumns || property == TilemapKeys::kRows))
+        {
+            const ComponentDescriptor* type = studio_.getComponentRegistry().find(component);
+            const auto other = [&](const char* name) { return static_cast<int>(holder->getPropertyOrDefault(name, type).get<std::int64_t>()); };
+            const int wanted = static_cast<int>(value.get<std::int64_t>());
+            const bool columns = property == TilemapKeys::kColumns;
+            resizeTilemap(entity, columns ? wanted : other(TilemapKeys::kColumns), columns ? other(TilemapKeys::kRows) : wanted, interaction);
+            return;
+        }
         execute(std::make_unique<SetPropertyCommand>(studio_.getScene(), entity, component, property, value), interaction);
     }
 

@@ -163,6 +163,15 @@ namespace CNA::Studio
          */
         bool paint(int x, int y, std::int64_t tile);
 
+        /**
+         * @brief Records every cell between two corners, both included, of a command that has none yet.
+         *
+         * One read of the grid for all of them, where `paint` needs one for each.
+         */
+        bool paintRectangle(TileCoordinate from, TileCoordinate to, std::int64_t tile);
+
+        [[nodiscard]] const Uuid& getEntityId() const { return entityId_; }
+
         /** @brief Returns true when at least one cell was recorded. */
         [[nodiscard]] bool isValid() const { return !cells_.empty(); }
 

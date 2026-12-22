@@ -153,6 +153,21 @@ namespace CNA::Studio
         return true;
     }
 
+    bool PaintTilesCommand::paintRectangle(TileCoordinate from, TileCoordinate to, std::int64_t tile)
+    {
+        const StudioComponent* component = findTilemap(*document_, entityId_);
+        if (component == nullptr || !cells_.empty()) { return false; }
+        const TilemapGrid grid = readTilemapGrid(*component, registry_->find(BuiltinComponentIds::kTilemap));
+        for (int y = std::max(std::min(from.y, to.y), 0); y <= std::min(std::max(from.y, to.y), grid.rows - 1); ++y)
+        {
+            for (int x = std::max(std::min(from.x, to.x), 0); x <= std::min(std::max(from.x, to.x), grid.columns - 1); ++x)
+            {
+                if (grid.at(x, y) != tile) { cells_.push_back(Cell{x, y, grid.at(x, y), tile}); }
+            }
+        }
+        return !cells_.empty();
+    }
+
     void PaintTilesCommand::apply(bool useNewValue)
     {
         StudioComponent* component = findTilemap(*document_, entityId_);

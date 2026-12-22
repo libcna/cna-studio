@@ -28,7 +28,7 @@ menu entry.
 | Named input actions; keyboard, mouse, gamepad | Keyboard tested; mouse and gamepad written, not exercised | `CnaGameplayTests` |
 | Meshes, imported models, textured PBR materials, directional, point and spot lights, shadows of a directional light, on OPENGLES3 and SOFTWARE | Tested by picture, in both kinds of scene. So are base, normal, emissive, roughness and metalness maps and fog; SOFTWARE draws no fog, and the game says so | `CnaGameplayPictures`, `CnaGameRunsWithoutStudio` |
 | Sprites | Tested, by picture too | `SceneViewTests`, `CnaGameplayPictures` |
-| Tilemaps, sprite animation | Tested, by picture too, in both kinds of scene. Painting tiles in the new editor: **missing** | `SceneViewTests`, `CnaGameplayPictures` |
+| Tilemaps, sprite animation | Tested, by picture too, in both kinds of scene. | `SceneViewTests`, `CnaGameplayPictures` |
 | Audio | Written, compiles, **not exercised** | |
 | Sky and environment light | **Missing.** CNA retired what 1.0 used | [DEPENDENCIES](DEPENDENCIES.md) |
 | Create a project, a behaviour, build, find the error, play, crash, stop | Tested | `CnaStudioGameWorkflow` |
@@ -40,6 +40,7 @@ menu entry.
 | Prefabs in the editor: create, place, what differs, apply, revert | Tested | same |
 | Panels moved by their tabs, closed, shown again, kept between runs | Tested. A panel cannot float in a window of its own | `CnaStudioEditor_layout` |
 | Unsaved work offered after a crash; recent projects | Tested | `CnaStudioEditor_recovery` |
+| Tiles: painting, erasing, filling, taking one, a sheet to choose from; another size of the map keeps every tile in its place | Tested | `EditorSessionTests`, `CnaStudioEditor_tiles` |
 | Game > Make Finished Game writes `dist`, which runs without Studio, and removes what the project no longer has | Tested | `CnaStudioEditor_sprites` |
 | Preferences: interface size, external editor, build jobs, rescue copies, reopening the last project | Size, editor and keeping them are tested; build jobs and reopening are written, **not exercised**. The rows of a layout keep their share of the window, so a large interface may leave the picture narrow until View > Reset Layout | `CnaStudioEditor_layout` |
 | Text of a source file: byte-exact files, undo, UTF-8 and UTF-16 positions, tabs, search | Tested | `CodeEditingTests` |
@@ -54,14 +55,23 @@ The old interface can go when this list is empty, or when an entry is given up o
 
 | Missing in the new editor | Note |
 |---|---|
-| Painting, filling, erasing and picking tiles | Tilemaps are drawn, not edited |
-| Selecting several entities; group, ungroup, layers | One entity is selected at a time |
+| Group, ungroup, layers; the values of several entities at once in the Inspector | Several can be selected, moved, copied and deleted |
 | Standard views (top, front, ...), wireframe, unlit and the other debug views, bounds, pivot | |
 | History as a list | Undo and redo work |
 | Changing the shortcuts | The store for it is shared already |
 | Comparing renderers, capturing a frame, the diagnostics report | |
 | Restart of the running game | Stop and Play do it |
 | Plugins | |
+
+## Cost of the idle editor
+
+Measured with MovingCube open, 1440x900, under Xvfb with Mesa's software OpenGL, on a machine that was busy
+with other work: 62 and 72 % of one core and about 260 MB in two runs, where it was 689 % before. Of that the
+editor's own thread takes about 5 %; the rest is Mesa drawing the interface ten times a second, which a
+graphics card would do. Not measured on a graphics card.
+
+At rest the scene's picture is not drawn again and the window ten times a second; for half a second after any
+input, and during a build, up to 120 times. `CnaStudioEditor_editing` checks that it does come to rest.
 
 ## Limits of the renderer
 
@@ -124,4 +134,4 @@ Completion and checking need clangd and the first build, which writes the compil
 ## Next
 
 1. Audio, gamepad and mouse in a running game are written and not exercised.
-2. Milestone 5: packaging, idle cost, and leaving out the 1.0 interface.
+2. Milestone 5: packaging, and leaving out the 1.0 interface.

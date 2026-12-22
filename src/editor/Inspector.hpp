@@ -35,6 +35,9 @@ namespace CNA::Studio::Editor
         std::function<void()> onNewBehaviour;
         /** @brief Shows the source file of a behaviour, given as the project names it. */
         std::function<void(const std::string& path)> onOpenSource;
+        /** @brief The tile that is painted with, and what to do when another is chosen from the sheet. */
+        std::function<std::int64_t()> brush;
+        std::function<void(std::int64_t tile)> onTile;
 
     private:
         /** @param interaction More changes of the same gesture follow. */
@@ -54,6 +57,8 @@ namespace CNA::Studio::Editor
         /** @brief The file a behaviour is written in, as the project names it; empty for other components. */
         [[nodiscard]] std::string sourceOf(const std::string& typeId) const;
         void buildPrefab(const StudioEntity& entity);
+        /** @brief The sheet of a tilemap, to choose a tile from. */
+        void buildPalette(const Uuid& entity, cnaui::scene::layout::VBox& body);
         void buildScene();
         void buildAsset(const AssetRecord& asset);
         void buildMaterial(const AssetRecord& asset);
@@ -82,6 +87,7 @@ namespace CNA::Studio::Editor
         std::vector<std::function<void()>> rows_;  ///< Each shows its value as it is now.
         std::string built_;
         std::uint64_t seen_ = 0;
+        std::function<void()> showBrush_;  ///< Marks the brush in the sheet; empty without one.
         std::shared_ptr<bool> showing_ = std::make_shared<bool>(false);  ///< Nodes are being told values; they must not commit them.
     };
 }

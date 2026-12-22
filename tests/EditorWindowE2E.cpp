@@ -35,6 +35,7 @@
 #include "CNA/GraphicsRendererType.hpp"
 #include "CNA/Studio/Core/UserPaths.hpp"
 #include "CNA/Studio/Scene/BuiltinComponents.hpp"
+#include "CNA/Studio/Scene/Tilemap.hpp"
 #include "EditorGame.hpp"
 
 // Last: Xlib defines words such as None and Bool as macros.
@@ -324,6 +325,15 @@ namespace
         hand.until("the Inspector shows it", [&] { return Hand::textIn("entity-name") == "Cube" && Hand::textIn("CNA.Transform/position/Y") == "0.5"; });
 
         hand.fill("CNA.Transform/scale/Y", "2.5");
+        // Nothing happens: the picture stays as it is, and the window is drawn a few times a second.
+        std::this_thread::sleep_for(std::chrono::milliseconds{800});
+        const int before = hand.ask([&] { return editor.pictures(); });
+        const auto since = std::chrono::steady_clock::now();
+        hand.frames(5);
+        const double each = std::chrono::duration<double>(std::chrono::steady_clock::now() - since).count() / 5.0;
+        std::cout << "at rest: " << each * 1000.0 << " ms between frames" << std::endl;
+        hand.until("the editor rests when nothing happens", [&] { return each > 0.05 && editor.pictures() == before; });
+
         hand.until("a typed value is in the scene", [&] { return near(vectorOf(editor, "Cube", "scale").y, 2.5f); });
         hand.shoot("edited");
 
@@ -592,7 +602,56 @@ namespace
             return std::getline(stream, text) && text.find("MovingCube") != std::string::npos;
         });
         hand.until("preferences are kept", [&] { return near(StudioPreferencesStore{StudioPreferencesStore::defaultPath()}.load().preferences.uiScale, 1.5f); });
+    }
 
+    /** @brief Milestone 5: a level of tiles is painted with the pointer. */
+    void tiles(Hand& hand, const fs::path& work)
+    {
+        EditorGame& editor = hand.editor();
+        // The picture is cut into four.
+        fs::copy_file(work / "HelloSprites/Assets/Textures/player.png", work / "HelloSprites/Assets/sheet.png");
+        hand.until("a 2D project opens", [&] { return editor.session().openProject((work / "HelloSprites" / "HelloSprites.cnaproject").string()) && named(editor, "Player") != nullptr; });
+        const Hand::Test row = [](const cnaui::scene::Node& node) {
+            const auto* cell = dynamic_cast<const cnaui::scene::control::ListCell<AssetRow>*>(&node);
+            return cell != nullptr && !cell->isEmpty() && cell->getItem().name == "sheet.png";
+        };
+        hand.clickText("E_ntity");
+        hand.click("create/empty");
+        hand.click("add-component");
+        hand.clickText("Rendering");
+        hand.clickText("Tilemap");
+        hand.until("a tilemap is added", [&] { return selected(editor) == "Entity" && named(editor, "Entity")->findComponent(BuiltinComponentIds::kTilemap) != nullptr; });
+        for (const auto& [field, value] : {std::pair{"tileWidth", "16"}, std::pair{"tileHeight", "16"}, std::pair{"sheetColumns", "2"}, std::pair{"columns", "8"}, std::pair{"rows", "6"}})
+        {
+            hand.fill(std::string{"CNA.Tilemap/"} + field, value);
+        }
+        hand.clickText("Assets");
+        hand.drag(hand.find("sheet.png", row), hand.find("CNA.Tilemap/tileSet", Hand::id("CNA.Tilemap/tileSet")));
+        hand.click("tile-palette");  // Its middle is the corner of the last tile.
+        hand.until("a tile taken from the sheet turns to painting", [&] { return editor.view().tool() == Tool::Tiles && editor.view().tile == 3; });
+        const auto cell = [&](int x, int y) {
+            return hand.ask([&] {
+                const StudioVector3 origin = vectorOf(editor, "Entity", "position");
+                return onScreen(editor, {origin.x + (static_cast<float>(x) + 0.5f) * 16.0f, origin.y + (static_cast<float>(y) + 0.5f) * 16.0f, 0.0f});
+            });
+        };
+        const auto painted = [&] {
+            std::size_t count = 0;
+            const TilemapGrid grid = readTilemapGrid(*named(editor, "Entity")->findComponent(BuiltinComponentIds::kTilemap), editor.session().studio().getComponentRegistry().find(BuiltinComponentIds::kTilemap));
+            for (int y = 0; y < grid.rows; ++y) { for (int x = 0; x < grid.columns; ++x) { count += grid.at(x, y) == 3 ? 1 : 0; } }
+            return count;
+        };
+        const std::size_t sprites = hand.ask([&] { return static_cast<std::size_t>(editor.drawn().sprites); });
+        hand.drag(cell(0, 0), cell(7, 0));
+        hand.until("a stroke paints a row, which is drawn", [&] { return painted() == 8 && static_cast<std::size_t>(editor.drawn().sprites) == sprites + 8; });
+        hand.hold(XK_Shift_L, true);
+        hand.drag(cell(2, 2), cell(4, 4));
+        hand.hold(XK_Shift_L, false);
+        hand.until("Shift fills a rectangle", [&] { return painted() == 17; });
+        hand.frames(3);
+        hand.shoot("tiles");
+        hand.press("ctrl+z");
+        hand.until("which is one step", [&] { return painted() == 8; });
     }
 
     /** @brief Milestone 3: a 2D game from nothing. A picture becomes a sprite, the sprite walks by keyboard, the game runs alone. */
@@ -676,6 +735,7 @@ namespace
         const int code = std::system(command.c_str());
         const StudioVector3 moved = went(alone);
         std::cout << "alone: " << moved.x << ", " << moved.y << std::endl;
+        hand.focusWindow();  // The game's window had the keyboard, and here is no window manager to give it back.
         // The finished game: made from the menu, run from where it was written.
         const fs::path dist = work / "Glider/dist";
         const auto make = [&](const char* what) {
@@ -702,6 +762,7 @@ namespace
         hand.until("the picture came and went, the note stayed", [&] { return there && !fs::exists(dist / "Assets/spare.png") && fs::exists(dist / "Assets/ship.png") && fs::exists(dist / "notes.txt"); });
 
         hand.until("the game alone does the same", [&] { return code == 0 && near(moved.x, 200.0f, 0.1f) && near(moved.y, 0.0f, 0.1f) && fs::exists(picture); });
+
     }
 
     /** @brief Studio ended with unsaved work: the start page leads back to it. */
@@ -957,7 +1018,7 @@ int main(int argc, char** argv)
         else if (argument.starts_with("--graphics=")) { graphics = argument.substr(11); }
         else { scenario = argument; }
     }
-    const std::map<std::string, void (*)(Hand&, const fs::path&)> scenarios{{"editing", editing}, {"assets", assets}, {"recovery", recovery}, {"layout", layout}, {"code", writing}, {"behaviour", behaviour}, {"sprites", sprites}};
+    const std::map<std::string, void (*)(Hand&, const fs::path&)> scenarios{{"editing", editing}, {"assets", assets}, {"recovery", recovery}, {"layout", layout}, {"code", writing}, {"behaviour", behaviour}, {"sprites", sprites}, {"tiles", tiles}};
     if (work.empty() || (!scenarios.contains(scenario))) { std::cerr << "usage: SCENARIO --work-dir=DIRECTORY\n"; return 2; }
     fs::remove_all(work);
     fs::create_directories(work);

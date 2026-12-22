@@ -128,6 +128,12 @@ namespace CNA::Studio::Editor
         : session_(session), view_(view), stage_(stage), inspector_(session), code_(session), codePane_(code_), assetPane_(session), dock_((std::filesystem::path{getStudioConfigDirectory()} / "editor-layout.json").string())
     {
         inspector_.onNewBehaviour = [this] { newBehaviour(); };
+        inspector_.brush = [this] { return view_.tile; };
+        inspector_.onTile = [this](std::int64_t tile) {
+            view_.tile = tile;
+            if (view_.mode() != ViewMode::TwoD) { showCode(false); view_.setMode(ViewMode::TwoD); }
+            if (view_.canPaint()) { view_.setTool(Tool::Tiles); }
+        };
         inspector_.onOpenSource = [this](const std::string& path) { openCode(path); };
         codePane_.onSave = [this] { save(); };
         codePane_.onProblem = [this](const std::string& title, const std::string& text) { tell(title, text); };
@@ -254,7 +260,8 @@ namespace CNA::Studio::Editor
         bar->getChildren().add(codeMode_);
         gap(false);
         for (const auto& [tool, text, id, tip] : {std::tuple{Tool::Select, "Select", "tool-select", "Select (Q)"}, std::tuple{Tool::Move, "Move", "tool-move", "Move (W)"},
-                                                  std::tuple{Tool::Rotate, "Rotate", "tool-rotate", "Rotate (E)"}, std::tuple{Tool::Scale, "Scale", "tool-scale", "Scale (R)"}})
+                                                  std::tuple{Tool::Rotate, "Rotate", "tool-rotate", "Rotate (E)"}, std::tuple{Tool::Scale, "Scale", "tool-scale", "Scale (R)"},
+                                                  std::tuple{Tool::Tiles, "Tiles", "tool-tiles", "Paint on the selected tilemap (T)"}})
         {
             tools_.emplace_back(tool, toolButton<ToggleButton>(text, id, tip, [this, tool] { view_.setTool(tool); }));
             bar->getChildren().add(tools_.back().second);
@@ -367,6 +374,7 @@ namespace CNA::Studio::Editor
                     case 'W': view_.setTool(Tool::Move); return true;
                     case 'E': view_.setTool(Tool::Rotate); return true;
                     case 'R': view_.setTool(Tool::Scale); return true;
+                    case 'T': if (view_.canPaint()) { view_.setTool(Tool::Tiles); } return true;
                     case 'F': view_.focus(); return true;
                     default: break;
                 }
@@ -493,8 +501,8 @@ namespace CNA::Studio::Editor
             sceneName_->setText(session_.scene().getName());
             refreshTree();
             refreshSelection();
-            inspector_.refresh();
         }
+        inspector_.refresh();  // Every time: the brush is no part of the scene.
         assetPane_.update();
         refreshRecent();
         offerRecovery();
@@ -590,7 +598,8 @@ namespace CNA::Studio::Editor
         convertItem_->setDisable(session_.scene().getCoordinates() == SceneCoordinates::YUp);
         for (const auto& [mode, button] : modes_) { button->setSelected(!coding_ && view_.mode() == mode); }
         codeMode_->setSelected(coding_);
-        for (const auto& [tool, button] : tools_) { button->setSelected(view_.tool() == tool); button->setDisable(coding_); }
+        for (const auto& [tool, button] : tools_) { button->setSelected(view_.tool() == tool); button->setDisable(coding_ || (tool == Tool::Tiles && !view_.canPaint())); }
+        if (view_.tool() == Tool::Tiles && !view_.canPaint()) { view_.setTool(Tool::Move); }
         snap_->setDisable(coding_);
         snap_->setSelected(view_.snapping);
         play_->setDisable(!session_.game().isAvailable() || state == State::Building || state == State::Playing);

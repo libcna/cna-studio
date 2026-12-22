@@ -159,6 +159,7 @@ namespace CNA::Studio::Editor
 
     void Inspector::refresh()
     {
+        if (showBrush_) { showBrush_(); }
         if (seen_ == session_.revision()) { return; }
         seen_ = session_.revision();
         if (std::string now = signature(); now != built_)
@@ -176,6 +177,7 @@ namespace CNA::Studio::Editor
         // A field that loses the keyboard by being removed commits what was typed, so the nodes go first.
         content_->getChildren().clear();
         rows_.clear();
+        showBrush_ = {};
         const StudioEntity* entity = session_.scene().findEntity(session_.studio().getPrimarySelection());
         if (entity == nullptr)
         {
@@ -291,6 +293,7 @@ namespace CNA::Studio::Editor
                             return holder->getPropertyOrDefault(name, known);
                         });
         }
+        if (typeId == BuiltinComponentIds::kTilemap) { buildPalette(id, *body); }
         if (type->properties.empty() && !sourceOf(typeId).empty())
         {
             body->getChildren().add(styled(std::make_shared<Label>("It has no fields. Fields the class declares appear after the next build."), "hint"));
