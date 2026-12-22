@@ -154,15 +154,16 @@ namespace CNA::Studio
             descriptor.category = "Import";
 
             PropertyDescriptor wrap = makeProperty("wrapMode", "Wrap Mode", PropertyType::Enum,
-                                                   PropertyValue{PropertyValue::EnumValue{"Clamp"}},
-                                                   "How coordinates outside 0..1 are sampled. "
-                                                   "Matches XNA's TextureAddressMode.");
-            wrap.enumOptions = {"Clamp", "Wrap", "Mirror"};
+                                                   PropertyValue{PropertyValue::EnumValue{"Auto"}},
+                                                   "What is beyond the edge: the last pixel (Clamp), the "
+                                                   "picture again (Wrap), or mirrored. Auto is Clamp for "
+                                                   "sprites and Wrap on models.");
+            wrap.enumOptions = {"Auto", "Clamp", "Wrap", "Mirror"};
 
             PropertyDescriptor filter = makeProperty("filterMode", "Filter Mode", PropertyType::Enum,
                                                      PropertyValue{PropertyValue::EnumValue{"Linear"}},
-                                                     "Point keeps pixel art crisp; Linear smooths. "
-                                                     "Matches XNA's SamplerState presets.");
+                                                     "Point keeps pixel art crisp; Linear smooths; "
+                                                     "Anisotropic keeps floors sharp far away.");
             filter.enumOptions = {"Point", "Linear", "Anisotropic"};
 
             // Spelled as XNA's TextureProcessorOutputFormat spells it. XNA's third option,
@@ -199,8 +200,9 @@ namespace CNA::Studio
                              "correct answer for a normal map, a mask or a lookup table."),
                 makeProperty("generateMipmaps", "Generate Mipmaps", PropertyType::Boolean,
                              PropertyValue{false},
-                             "Costs a third more memory and is wrong for most 2D art, which is "
-                             "drawn at its native size."),
+                             "Smaller copies for when the picture is drawn small, so that it does "
+                             "not flicker. Costs a third more memory; 2D art drawn at its own size "
+                             "needs none."),
                 makeProperty("premultiplyAlpha", "Premultiply Alpha", PropertyType::Boolean,
                              PropertyValue{true},
                              "XNA's SpriteBatch defaults to premultiplied blending, so this is on "
@@ -297,10 +299,9 @@ namespace CNA::Studio
         {
             PropertyDescriptor volume = makeProperty("importVolume", "Import Volume",
                                                      PropertyType::Float, PropertyValue{1.0f},
-                                                     "Applied once at import rather than at every "
-                                                     "play, so a clip that is simply too loud is "
-                                                     "fixed in one place. The inspector's preview "
-                                                     "plays at this volume, so it can be heard.");
+                                                     "How loud this sound is wherever it is played, "
+                                                     "beside the volume of whoever plays it: one "
+                                                     "that is simply too loud is mended here.");
             volume.minimum = 0.0;
             volume.maximum = 1.0;
             return volume;

@@ -29,6 +29,7 @@ add_library(cna-scene-format STATIC
     ../src/assets/AssetDatabase.cpp
     ../src/assets/ModelImport.cpp
     ../src/assets/ImageDecode.cpp
+    ../src/assets/TextureImport.cpp
     ../src/assets/MaterialDocument.cpp
     ../src/runtime-bridge/StudioProtocol.cpp
     ../src/runtime-bridge/MessageChannel.cpp

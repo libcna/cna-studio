@@ -239,3 +239,26 @@ CNA_STUDIO_TEST(LightsPointTheWayTheirSceneSays)
     down.createEntity("Sun").add<Light>();
     CNA_STUDIO_EXPECT(near(collectLights(down)[0].direction, {0, 0, 1}));
 }
+
+CNA_STUDIO_TEST(TheGameIsSeenByThePrimaryCameraThatIsOn)
+{
+    World world{types()};
+    const ViewCamera without = gameView(world, kAspect);
+    CNA_STUDIO_EXPECT(without.position.z > 0.0f);
+
+    Camera& other = addCamera(world, ProjectionKind::Perspective, {5.0f, 0.0f, 0.0f});
+    other.isPrimary = false;
+    CNA_STUDIO_EXPECT(near(gameView(world, kAspect).position, {5.0f, 0.0f, 0.0f}));
+
+    // One that is carried by something is where it is carried to.
+    Entity& carrier = world.createEntity("Carrier");
+    carrier.transform().position = {0.0f, 2.0f, 0.0f};
+    Camera& main = addCamera(world, ProjectionKind::Perspective, {0.0f, 1.0f, 7.0f});
+    main.clearColor = {1, 2, 3, 255};
+    main.entity().setParent(&carrier, false);
+    CNA_STUDIO_EXPECT(near(gameView(world, kAspect).position, {0.0f, 3.0f, 7.0f}));
+    CNA_STUDIO_EXPECT(gameView(world, kAspect).clearColor == main.clearColor);
+
+    main.entity().setEnabled(false);
+    CNA_STUDIO_EXPECT(near(gameView(world, kAspect).position, {5.0f, 0.0f, 0.0f}));
+}

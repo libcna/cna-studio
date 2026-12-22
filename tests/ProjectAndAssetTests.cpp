@@ -874,7 +874,7 @@ CNA_STUDIO_TEST(TheTextureImporterDeclaresItsSettings)
     // The pixel size is a fact about the file, not a choice about it.
     CNA_STUDIO_EXPECT(property("pixelSize")->readOnly);
 
-    CNA_STUDIO_EXPECT_EQ(property("wrapMode")->enumOptions.size(), std::size_t{3});
+    CNA_STUDIO_EXPECT_EQ(property("wrapMode")->enumOptions.size(), std::size_t{4});
 }
 
 CNA_STUDIO_TEST(ImporterSettingsSurviveTheSidecarAndUndoBackToAbsent)

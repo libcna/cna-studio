@@ -7,6 +7,7 @@
 #include "CNA/Studio/Assets/ImageDecode.hpp"
 #include "CNA/Studio/Assets/MaterialDocument.hpp"
 #include "CNA/Studio/Assets/ModelImport.hpp"
+#include "CNA/Studio/Assets/TextureImport.hpp"
 
 #include "CNA/GraphicsRendererSelection.hpp"
 #include "CnaEngine/Enhanced/PbrMaterialBinder.hpp"
@@ -15,6 +16,7 @@
 #include "CnaEngine/Graphics/LocalLights.hpp"
 #include "CnaEngine/Graphics/ShadowMap.hpp"
 #include "Microsoft/Xna/Framework/Graphics/PunctualLightEXT.hpp"
+#include "Microsoft/Xna/Framework/Graphics/SamplerState.hpp"
 #include "Microsoft/Xna/Framework/Graphics/VertexPositionColorTexture.hpp"
 
 #include <algorithm>
@@ -154,6 +156,7 @@ namespace CNA::Gameplay
         bool shadowsUnavailable = false;
 
         std::unordered_map<Uuid, std::unique_ptr<gfx::Texture2D>> textures;  ///< Null: tried and failed.
+        std::map<std::pair<gfx::TextureAddressMode, gfx::TextureFilter>, gfx::SamplerState> samplers;
         std::unordered_map<Uuid, std::unique_ptr<Model>> models;             ///< Null: tried and failed.
         std::unordered_map<Uuid, std::unique_ptr<Studio::MaterialDocument>> materials;
         std::map<PrimitiveShape, eng::GpuMesh> primitives;
@@ -195,6 +198,56 @@ namespace CNA::Gameplay
             return found;
         }
 
+        /**
+         * @brief How a texture is read, as its import settings say.
+         * @param repeats What a texture does beyond its edge when nothing is said about it.
+         */
+        const gfx::SamplerState& sampler(const Uuid& id, bool repeats)
+        {
+            const Studio::AssetRecord* asset = assets.find(id);
+            const std::string wrap = asset != nullptr ? asset->importerSettings["wrapMode"].asString() : std::string{};
+            const std::string filter = asset != nullptr ? asset->importerSettings["filterMode"].asString() : std::string{};
+            const auto address = wrap == "Mirror" ? gfx::TextureAddressMode::Mirror
+                                 : wrap == "Wrap" || (wrap != "Clamp" && repeats) ? gfx::TextureAddressMode::Wrap : gfx::TextureAddressMode::Clamp;
+            const auto read = filter == "Point" ? gfx::TextureFilter::Point : filter == "Anisotropic" ? gfx::TextureFilter::Anisotropic : gfx::TextureFilter::Linear;
+            const auto [found, isNew] = samplers.try_emplace({address, read});
+            if (isNew)
+            {
+                found->second.setAddressUProperty(address);
+                found->second.setAddressVProperty(address);
+                found->second.setFilterProperty(read);
+            }
+            return found->second;
+        }
+
+        /** @brief Half as wide and high. A transparent pixel gives no colour to its neighbours. */
+        static Studio::StudioDecodedImage halved(const Studio::StudioDecodedImage& image)
+        {
+            Studio::StudioDecodedImage half = image;
+            half.width = std::max(image.width / 2, decltype(image.width){1});
+            half.height = std::max(image.height / 2, decltype(image.height){1});
+            half.pixels.assign(static_cast<std::size_t>(half.width) * static_cast<std::size_t>(half.height) * 4, 0);
+            const auto at = [&image](std::size_t x, std::size_t y) {
+                return image.pixels.data() + (std::min(y, static_cast<std::size_t>(image.height) - 1) * static_cast<std::size_t>(image.width) + std::min(x, static_cast<std::size_t>(image.width) - 1)) * 4;
+            };
+            for (std::size_t y = 0; y < static_cast<std::size_t>(half.height); ++y)
+            {
+                for (std::size_t x = 0; x < static_cast<std::size_t>(half.width); ++x)
+                {
+                    unsigned colour[3]{}, plain[3]{}, alpha = 0;
+                    for (const auto* from : {at(2 * x, 2 * y), at(2 * x + 1, 2 * y), at(2 * x, 2 * y + 1), at(2 * x + 1, 2 * y + 1)})
+                    {
+                        for (int c = 0; c < 3; ++c) { colour[c] += unsigned{from[c]} * from[3]; plain[c] += from[c]; }
+                        alpha += from[3];
+                    }
+                    auto* to = half.pixels.data() + (y * static_cast<std::size_t>(half.width) + x) * 4;
+                    for (int c = 0; c < 3; ++c) { to[c] = static_cast<std::uint8_t>(alpha > 0 ? (colour[c] + alpha / 2) / alpha : (plain[c] + 2) / 4); }
+                    to[3] = static_cast<std::uint8_t>((alpha + 2) / 4);
+                }
+            }
+            return half;
+        }
+
         gfx::Texture2D* texture(const Uuid& id)
         {
             if (!id.isValid()) { return nullptr; }
@@ -204,17 +257,22 @@ namespace CNA::Gameplay
             if (asset == nullptr) { return nullptr; }
             const Studio::StudioImageDecodeResult decoded = Studio::studioDecodeImageFile(assets.resolvePath(asset->sourcePath));
             if (!decoded.succeeded()) { problem("'" + asset->sourcePath + "': " + decoded.error); return nullptr; }
-            const Studio::StudioDecodedImage& image = decoded.image;
-            std::vector<xna::Color> pixels;
-            pixels.reserve(image.pixels.size() / 4);
-            for (std::size_t i = 0; i + 3 < image.pixels.size(); i += 4)
-            {
-                pixels.emplace_back(static_cast<int>(image.pixels[i]), static_cast<int>(image.pixels[i + 1]), static_cast<int>(image.pixels[i + 2]), static_cast<int>(image.pixels[i + 3]));
-            }
+            const bool smaller = Studio::StudioTextureImportSettings::fromJson(asset->importerSettings).generateMipmaps;
+            Studio::StudioDecodedImage image = decoded.image;
             try
             {
-                auto made = std::make_unique<gfx::Texture2D>(device, static_cast<int>(image.width), static_cast<int>(image.height));
-                made->SetData(pixels.data(), static_cast<int>(pixels.size()));
+                auto made = std::make_unique<gfx::Texture2D>(device, static_cast<int>(image.width), static_cast<int>(image.height), smaller, gfx::SurfaceFormat::Color);
+                for (int level = 0; level < made->getLevelCountProperty(); ++level)
+                {
+                    if (level > 0) { image = halved(image); }
+                    std::vector<xna::Color> pixels;
+                    pixels.reserve(image.pixels.size() / 4);
+                    for (std::size_t i = 0; i + 3 < image.pixels.size(); i += 4)
+                    {
+                        pixels.emplace_back(static_cast<int>(image.pixels[i]), static_cast<int>(image.pixels[i + 1]), static_cast<int>(image.pixels[i + 2]), static_cast<int>(image.pixels[i + 3]));
+                    }
+                    made->SetData(level, nullptr, pixels.data(), 0, static_cast<int>(pixels.size()));
+                }
                 slot = std::move(made);
             }
             catch (const std::exception& error) { problem("'" + asset->sourcePath + "': " + error.what()); }
@@ -320,6 +378,11 @@ namespace CNA::Gameplay
             target.normalTexture = texture(source.normalTexture);
             target.emissiveTexture = texture(source.emissiveTexture);
             target.occlusionRoughnessMetallicTexture = texture(source.metallicRoughnessTexture);
+            // One way of reading for all the maps: they lie on each other.
+            for (const Uuid& map : {source.metallicRoughnessTexture, source.emissiveTexture, source.normalTexture, source.diffuseTexture})
+            {
+                if (map.isValid()) { target.sampler = &sampler(map, true); }
+            }
             // The effect reads occlusion from the same image. A separate one is not drawn.
             const bool shared = source.occlusionTexture == source.metallicRoughnessTexture;
             target.occlusionStrength = shared ? 1.0f : 0.0f;
@@ -328,10 +391,12 @@ namespace CNA::Gameplay
 
         void apply(eng::Material& target, const Studio::MeshMaterial& source)
         {
+            target.sampler = nullptr;
             const auto byPath = [&](const std::string& path) -> gfx::Texture2D* {
                 if (path.empty()) { return nullptr; }
                 const Studio::AssetRecord* found = assets.findByPath(path);
                 if (found == nullptr) { problem("material '" + source.name + "': '" + path + "' is not in the project"); return nullptr; }
+                if (target.sampler == nullptr) { target.sampler = &sampler(found->id, true); }
                 return texture(found->id);
             };
             target.name = source.name;
@@ -513,7 +578,6 @@ namespace CNA::Gameplay
             device.setBlendStateProperty(gfx::BlendState::NonPremultiplied);
             device.setDepthStencilStateProperty(camera.orthographic ? gfx::DepthStencilState::None : gfx::DepthStencilState::DepthRead);
             device.setRasterizerStateProperty(gfx::RasterizerState::CullNone);
-            device.getSamplerStatesProperty()[0] = gfx::SamplerState::LinearClamp;
             spriteEffect->setWorldProperty(xna::Matrix::getIdentityProperty());
             spriteEffect->setViewProperty(toXna(camera.view));
             spriteEffect->setProjectionProperty(toXna(camera.projection));
@@ -535,6 +599,7 @@ namespace CNA::Gameplay
                         spriteVertices.emplace_back(toXna(quad.corners[corner]), tint, toXna(quad.uv[corner]));
                     }
                 }
+                device.getSamplerStatesProperty()[0] = sampler(quads[begin].texture, false);
                 spriteEffect->setTextureProperty(quads[begin].missing ? white.get() : texture(quads[begin].texture));
                 auto& passes = spriteEffect->getCurrentTechniqueProperty()->getPassesProperty();
                 for (int pass = 0; pass < passes.getCountProperty(); ++pass)

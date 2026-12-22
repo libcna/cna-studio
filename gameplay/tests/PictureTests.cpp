@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <string>
 #include <string_view>
@@ -77,9 +78,9 @@ namespace
         return entity(position, kUpright, scale, "\"CNA.MeshRenderer\":{\"shape\":\"Box\",\"color\":[255,255,255,255]}");
     }
 
-    void asset(const std::string& file, const std::string& id, const std::string& type, const std::string& importer)
+    void asset(const std::string& file, const std::string& id, const std::string& type, const std::string& importer, const std::string& settings = {})
     {
-        std::ofstream{work / "Assets" / (file + ".cnaasset")} << "{\"formatVersion\":1,\"id\":\"" << id << "\",\"type\":\"" << type << "\",\"importer\":\"" << importer << "\",\"settings\":{}}";
+        std::ofstream{work / "Assets" / (file + ".cnaasset")} << "{\"formatVersion\":1,\"id\":\"" << id << "\",\"type\":\"" << type << "\",\"importer\":\"" << importer << "\",\"settings\":{" << settings << "}}";
     }
 
     std::string newId()
@@ -91,8 +92,8 @@ namespace
 
     struct Rgb { int r, g, b; };
 
-    /** @brief A picture of 32 x 16 pixels, in two halves. @return Its asset id. */
-    std::string picture(const Rgb& left, const Rgb& right)
+    /** @brief A picture of 32 x 16 pixels, every column in its colour. @return Its asset id. */
+    std::string columns(const std::function<Rgb(int)>& colourOf, const std::string& settings = {})
     {
         const std::string id = newId(), file = "Textures/" + id + ".bmp";
         std::string data(54, '\0');
@@ -107,12 +108,17 @@ namespace
         put(26, 1 | 24 << 16);
         for (int i = 0; i < 32 * 16; ++i)
         {
-            const Rgb& colour = i % 32 < 16 ? left : right;
+            const Rgb colour = colourOf(i % 32);
             for (const int channel : {colour.b, colour.g, colour.r}) { data += static_cast<char>(channel); }
         }
         std::ofstream{work / "Assets" / file, std::ios::binary} << data;
-        asset(file, id, "Texture2D", "CNA.TextureImporter");
+        asset(file, id, "Texture2D", "CNA.TextureImporter", settings);
         return id;
+    }
+    /** @brief One in two halves. */
+    std::string picture(const Rgb& left, const Rgb& right, const std::string& settings = {})
+    {
+        return columns([&](int column) { return column < 16 ? left : right; }, settings);
     }
 
     std::string material(const std::string& fields)
@@ -284,6 +290,29 @@ int main(int argc, char** argv)
         const StudioDecodedImage first = draw("frame-a-" + suffix, yUp, animated, 2), second = draw("frame-b-" + suffix, yUp, animated, 9), again = draw("frame-c-" + suffix, yUp, animated, 15);
         expect(at(first, 80, 60) > 240 && std::abs(at(second, 80, 60) - 100) < 5 && at(again, 80, 60) > 240, "a sprite animation shows its frames in time, and again" + in);
     }
+
+    // What the import settings of a texture say. The camera sees 160 x 120 units, a pixel each.
+    const auto sprited = [](const std::string& name, const std::string& texture, const std::string& scale, int width) {
+        return draw(name, true, camera(triple(0, 0, 100), 120) + entity(triple(-64, 32, 0), kUpright, scale, "\"CNA.SpriteRenderer\":{\"texture\":\"" + texture + "\",\"sourceRectangle\":[0,0," + std::to_string(width) + ",16]}"));
+    };
+    const Rgb bright{240, 0, 0}, dim{40, 0, 0};
+    const auto shades = [](const StudioDecodedImage& image) {
+        int between = 0;
+        for (int x = 20; x < 140; ++x) { const int red = at(image, x, 40); between += red > 60 && red < 220 ? 1 : 0; }
+        return between;
+    };
+    const StudioDecodedImage smooth = sprited("filter-linear", picture(bright, dim), "[4,4,1]", 32), crisp = sprited("filter-point", picture(bright, dim, "\"filterMode\":\"Point\""), "[4,4,1]", 32);
+    expect(shades(smooth) >= 2 && shades(crisp) == 0, "a texture is read smoothly, or pixel by pixel when its filter is Point: " + std::to_string(shades(smooth)) + " and " + std::to_string(shades(crisp)) + " shades between");
+    // Twice as wide as the picture: at 20 to 80 it is itself, at 84 to 144 what is beyond its edge.
+    const StudioDecodedImage held = sprited("wrap-auto", picture(bright, dim), "[2,2,1]", 64), again = sprited("wrap-wrap", picture(bright, dim, "\"wrapMode\":\"Wrap\""), "[2,2,1]", 64),
+                             mirrored = sprited("wrap-mirror", picture(bright, dim, "\"wrapMode\":\"Mirror\""), "[2,2,1]", 64);
+    expect(at(held, 95, 40) < 60 && at(held, 130, 40) < 60, "beyond its edge a sprite's texture goes on as it ended");
+    expect(at(again, 95, 40) > 220 && at(again, 130, 40) < 60, "or begins again");
+    expect(at(mirrored, 95, 40) < 60 && at(mirrored, 130, 40) > 220, "or is mirrored");
+    // Every fourth column is bright, and eight columns come to a pixel: without smaller copies it reads two of them.
+    const auto comb = [](int column) { return column % 4 == 0 ? Rgb{240, 0, 0} : Rgb{0, 0, 0}; };
+    const StudioDecodedImage coarse = sprited("mips-off", columns(comb), "[0.125,1,1]", 32), fine = sprited("mips-on", columns(comb, "\"generateMipmaps\":true"), "[0.125,1,1]", 32);
+    expect(std::abs(at(fine, 17, 40) - 60) < 12 && std::abs(at(coarse, 17, 40) - 60) > 30, "a small picture is made of smaller copies when it has them: " + std::to_string(at(fine, 17, 40)) + ", else " + std::to_string(at(coarse, 17, 40)));
 
     std::cout << (failures == 0 ? "all pictures are right\n" : std::to_string(failures) + " failed\n");
     return failures == 0 ? 0 : 1;

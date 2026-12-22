@@ -85,6 +85,9 @@ namespace CNA::Studio::Editor
         }
         bool isSettingShown(const AssetRecord& asset, const ComponentDescriptor& importer, const PropertyDescriptor& property)
         {
+            // 1.0 recorded these for a build of content that never came. The files keep them; no game asks for them.
+            constexpr std::string_view kUnused[] = {"outputFormat", "srgbRead", "premultiplyAlpha", "loadIntoMemory"};
+            if (std::ranges::find(kUnused, property.name) != std::end(kUnused)) { return false; }
             const PropertyDescriptor* other = property.appliesWhen.isAlways() ? nullptr : importer.findProperty(property.appliesWhen.property);
             if (other == nullptr) { return true; }
             const PropertyValue value = settingOf(asset, *other);

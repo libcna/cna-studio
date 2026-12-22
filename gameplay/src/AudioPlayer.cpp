@@ -54,12 +54,19 @@ namespace CNA::Gameplay
             return slot.get();
         }
 
+        /** @brief How loud a file is wherever it is played, from its import settings. */
+        [[nodiscard]] float loudness(const Uuid& id) const
+        {
+            const Studio::AssetRecord* asset = assets.find(id);
+            return asset != nullptr ? static_cast<float>(std::clamp(asset->importerSettings["importVolume"].asNumber(1.0), 0.0, 1.0)) : 1.0f;
+        }
+
         void start(AudioSource& source, Playing& playing, const World& world)
         {
             const xna::Audio::SoundEffect* sound = clip(source.clip.id);
             if (sound == nullptr) { return; }
             CnaEngine::Audio::VoiceOptions options;
-            options.volume = std::clamp(source.volume, 0.0f, 1.0f);
+            options.volume = std::clamp(source.volume, 0.0f, 1.0f) * loudness(source.clip.id);
             options.pitch = std::clamp(source.pitch, -1.0f, 1.0f);
             options.pan = std::clamp(source.pan, -1.0f, 1.0f);
             options.loop = source.loop;
@@ -109,7 +116,7 @@ namespace CNA::Gameplay
             }
             if (playing.voice != 0)
             {
-                self.sounds.SetVolume(playing.voice, std::clamp(source.volume, 0.0f, 1.0f));
+                self.sounds.SetVolume(playing.voice, std::clamp(source.volume, 0.0f, 1.0f) * self.loudness(source.clip.id));
                 if (source.is3D) { self.sounds.SetPosition(playing.voice, toXna(toRender(world, source.entity().transform().worldPosition()))); }
             }
         });
@@ -132,7 +139,7 @@ namespace CNA::Gameplay
         const xna::Audio::SoundEffect* sound = impl_->clip(clip);
         if (sound == nullptr) { impl_->reported.clear(); return; }
         CnaEngine::Audio::VoiceOptions options;
-        options.volume = std::clamp(volume, 0.0f, 1.0f);
+        options.volume = std::clamp(volume, 0.0f, 1.0f) * impl_->loudness(clip);
         options.pitch = std::clamp(pitch, -1.0f, 1.0f);
         options.pan = std::clamp(pan, -1.0f, 1.0f);
         impl_->heard = impl_->sounds.Play(*sound, options);
