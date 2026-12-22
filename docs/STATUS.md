@@ -10,12 +10,12 @@ menu entry.
 
 | | State |
 |---|---|
-| 0 Restore the baseline | Core and CNA-enabled builds work on Linux, and their tests run. The 1.0 desktop starts on CNA 0.3.0 without shadows and sky |
+| 0 Restore the baseline | Core and CNA-enabled builds work on Linux, and their tests run |
 | 1 New CNAUI shell | **Works.** `cna-studio-editor` opens a project, shows its scene in 3D and 2D, selects from the picture or the tree, edits in the Inspector and with the gizmo, undoes, saves, reopens, and stays right after resizing. `CnaStudioEditor_editing` does all of it with a real pointer and keyboard on a virtual screen |
 | 2 Gameplay, the moving cube | **Works**, in the window too: project, cube, behaviour, a compile error with its place, Play, the cube walks by keyboard, the speed is edited meanwhile, Pause, Step, Stop, a crash (`CnaStudioEditor_behaviour`). The game alone gives the same result (`CnaStudioGameWorkflow`, `CnaGameRunsWithoutStudio`) |
 | 3 Editor workflows | **Works**, with the gaps listed below: assets, materials, prefabs, moving panels, recovery, recent projects, preferences (`CnaStudioEditor_assets`, `_layout`, `_recovery`), and a 2D game made from nothing in the window, played by keyboard, then run alone (`CnaStudioEditor_sprites`) |
 | 4 C++ editing | **Works.** The Code mode has the project's files, tabs, colours, find and replace, search in the project, completion, errors as you type, go to definition and back (`CnaStudioEditor_code`, `CnaStudioEditor_behaviour`). Ctrl+Shift+E opens the project or the file in the user's own editor (`CnaStudioEditor_layout`). An input method is written and not exercised |
-| 5 Hardening | Partly: a packaged Studio, an idle editor that rests, the SDK, a stripped 18 MB game, verification in a sandbox |
+| 5 Hardening | Partly: the 1.0 interface is gone, with everything only it used; a packaged Studio, an idle editor that rests, the SDK, a stripped 18 MB game, verification in a sandbox |
 
 ## Feature parity and new features
 
@@ -29,14 +29,20 @@ menu entry.
 | Meshes, imported models, textured PBR materials, directional, point and spot lights, shadows of a directional light, on OPENGLES3 and SOFTWARE | Tested by picture, in both kinds of scene. So are base, normal, emissive, roughness and metalness maps and fog; SOFTWARE draws no fog, and the game says so | `CnaGameplayPictures`, `CnaGameRunsWithoutStudio` |
 | Sprites | Tested, by picture too | `SceneViewTests`, `CnaGameplayPictures` |
 | Tilemaps, sprite animation | Tested, by picture too, in both kinds of scene. | `SceneViewTests`, `CnaGameplayPictures` |
-| Audio | Written, compiles, **not exercised** | |
+| Audio | A sound starts and stops in the editor, on a sound card that is not there (`dummy`). **Nobody has listened to it**, and a game with sounds was not exercised | `CnaStudioEditor_upkeep` |
 | Sky and environment light | **Missing.** CNA retired what 1.0 used | [DEPENDENCIES](DEPENDENCIES.md) |
 | Create a project, a behaviour, build, find the error, play, crash, stop | Tested | `CnaStudioGameWorkflow` |
-| Build and Play in the 1.0 shell for a game with behaviours | The choice of the executable is tested; pressing the button in a window is not | `GameplayProjectTests` |
 | Fields in the Inspector from the build's metadata, undo, save, reopen, live edit | Tested, except that the live edit's effect is checked only inside the runtime | `CnaStudioGameWorkflow`, `PlaySessionTests` |
 | Asset browser: folders, search, pictures, import, rename, move, copy, delete with undo, drop into the scene or onto a field | Tested. Dropping files from another program and the file chooser: written, **not exercised** | `EditorAssetTests`, `CnaStudioEditor_assets` |
 | Files changed by other programs are noticed | Tested | `EditorAssetTests` |
 | Materials and import settings in the Inspector | Tested | `EditorAssetTests`, `CnaStudioEditor_assets` |
+| Assets by kind, favourites, those used last, ordered by name, kind, age or size, large pictures; what uses an asset and what it uses | Tested; the orders only by use | `EditorAssetTests`, `CnaStudioEditor_upkeep` |
+| A file that went away is a problem with a remedy: another file of its name takes its place, in every scene when nothing uses that one, or the scene refers to nothing | Tested | same |
+| How a texture is read (wrap, filter, smaller copies) and how loud a sound is, from the import settings. 1.0 offered these and nothing obeyed them | Textures tested by picture on both renderers; loudness only by use of the code | `CnaGameplayPictures` |
+| Searching the entities, locking, hiding; copying a value from one property to another | Tested | `EditorSessionTests`, `CnaStudioEditor_upkeep` |
+| What the game is built for: several choices of system, renderer, configuration | Tested to the project file, with undo. Only Linux with OPENGLES3 or SOFTWARE was ever built. Copying the build's commands: not tested | same |
+| Sprite animations play in the view | Tested without a window | `EditorSessionTests` |
+| The scene a finished game begins with, chosen from the assets | Tested; the menu item not | `EditorAssetTests` |
 | Prefabs in the editor: create, place, what differs, apply, revert | Tested | same |
 | Panels moved by their tabs, closed, shown again, kept between runs | Tested. A panel cannot float in a window of its own | `CnaStudioEditor_layout` |
 | Unsaved work offered after a crash; recent projects | Tested | `CnaStudioEditor_recovery` |
@@ -71,19 +77,23 @@ menu entry.
 | Prefabs in the runtime | Instantiation and references tested; overrides use 1.0's own code | `SceneInstanceTests` |
 | Windows, macOS, web | **Never built** | |
 
-## What the 1.0 interface has and the new editor does not
+## What 1.0 had and the editor has not
 
-- "Package" of a 1.0 project as C++ sources. `cna-studio --export` still does it, and **Make It a C++ Game**
-  leads to a finished game.
+The 1.0 interface was removed on 2026-12-22; `archive/studio-1.0.0` keeps it. Its panels were compared with the
+editor by what they contain, after a first comparison by menu commands had missed a good deal. What is left:
 
-Things that look missing and are not, or are missing in both:
+- "Package" of a 1.0 project as C++ sources is only in `cna-studio --export`. **Make It a C++ Game** leads to a
+  finished game.
+- The estimate of a texture's memory, and three settings of a texture and one of a sound that nothing ever obeyed
+  (compressed format, sRGB, premultiplied alpha, streaming). The files keep them.
+- Captured pictures of single panels, and the benchmark of the old interface.
 
-- A scene's sky (`.cnaenv`, in the scene's `environment`) is drawn and lights the scene in neither. CNA
-  dropped what 1.0 drew it with; 1.0 still offers the setting. Its values are read and kept.
-- A plugin's panel cannot show pictures, take drops or open context menus. 1.0's native interface did not
-  draw such panels at all.
+Missing in both:
 
-This list was compared command by command, once wrongly: Play of 1.0 projects was missing from it.
+- A scene's sky (`.cnaenv`, in the scene's `environment`) is not drawn and lights nothing. CNA dropped what 1.0
+  drew it with. Its values are read and kept.
+- **No component draws text.** Fonts are listed and described; a behaviour can draw text only with CNA itself.
+- A plugin's panel cannot show pictures, take drops or open context menus.
 
 ## Cost of the idle editor
 
@@ -101,7 +111,7 @@ The editor's window needs OPENGLES3: CNA's SOFTWARE renderer opens no window. Th
 screenshot is asked for.
 
 Three directional lights; one point or spot light per mesh, the strongest; no separate occlusion
-map, only one shared with roughness and metalness; no mipmaps; sprites are filtered linearly. The
+map, only one shared with roughness and metalness. The
 software renderer draws about two 960x540 frames a second and is for tests. It also leaves out some
 pixels on the line that two triangles share; that is in CNA 0.3.0, not here.
 
@@ -124,19 +134,21 @@ cmake --build build --target cna-game-sdk && cmake --build build --target cna-st
 tools/verify-studio-package.sh build       # the packaged Studio, in a sandbox
 ```
 
-Last results, 2026-12-22, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, CNA enabled: **116 of
-116** CTest cases with `-LE slow`, the last failing one after its expectation was corrected and in a run of its
-own. The AddressSanitizer result below is older than the floating panels, the scene player and the
-conversion of 1.0 projects.
+Last results, 2026-12-22, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, after the 1.0 interface was removed:
 
-Without CNA, Debug with AddressSanitizer (`build-asan/`, `-DCNA_STUDIO_WITH_CNA=OFF`): **77 of 77**, nothing
-reported, 259 s with three jobs on a busy machine.
+| | |
+|---|---|
+| CNA enabled, `-LE slow` | 42 of 42, 122 s with four at a time |
+| `-L slow` | 8 of 8, 127 s with a warm compiler cache |
+| Without CNA, Debug with AddressSanitizer (`build-asan/`) | 18 of 18, nothing reported, 26 s |
+
+There are fewer cases than the 116 of before because those of the old interface went with it.
 
 Tests that open windows do so on an Xvfb which CTest starts and stops. `CNA_STUDIO_TEST_DISPLAY` names
 another display; a build directory configured before 2026-12-22 may still name `:0`, your desktop.
 
-The `slow` label: 8 of 8 (every template built and run, the export, and `CnaStudioCoreWorkflow`, which
-compiles all of CNA and took 18 minutes with a cold cache; all eight took 2 minutes with a warm one).
+`slow` builds and runs every template, the export, and `CnaStudioCoreWorkflow`, which compiles all of CNA; that one
+took 18 minutes with a cold cache.
 
 Editing text, RelWithDebInfo, 50 visible lines coloured after each key near the top of the file:
 
@@ -159,7 +171,9 @@ Completion and checking need clangd and the first build, which writes the compil
 
 ## Next
 
-1. Audio, gamepad and mouse in a running game are written and not exercised.
-2. Leaving out the 1.0 interface.
-3. Trying the package on another distribution. It needs CMake,
+1. Text in a game: a component that draws a font of the project.
+2. Audio, gamepad and mouse in a running game are written and not exercised.
+3. The sky and the light of the environment.
+4. Trying the package on another distribution. It needs CMake,
    Ninja and a C++23 compiler there, as for any game project, and the C++ library it was built with or a newer one.
+5. `web/` still presents 1.0. CI is written for the editor and has run nowhere: there is no remote.

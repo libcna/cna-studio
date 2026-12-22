@@ -313,3 +313,16 @@ CNA_STUDIO_TEST(WhatAGameIsBuiltForIsChangedWithUndoAndWrittenToTheProject)
     CNA_STUDIO_EXPECT_EQ(it.session.studio().getProject().getTargetProfiles().size(), profiles.size() - 1);
     CNA_STUDIO_EXPECT(it.session.checkProject().empty());
 }
+
+CNA_STUDIO_TEST(TheSceneAGameBeginsWithIsChosenWithUndo)
+{
+    Project3D it{"start-scene"};
+    const std::string before = it.session.studio().getProject().getStartupScene();
+    CNA_STUDIO_EXPECT(!it.session.setStartScene(before));
+    CNA_STUDIO_EXPECT(it.session.setStartScene("Scenes/Other.cnascene"));
+    const auto written = [&] { return read(it.session.studio().getProject().getFilePath()); };
+    CNA_STUDIO_EXPECT(written().find("Scenes/Other.cnascene") != std::string::npos);
+    CNA_STUDIO_EXPECT(it.session.undo());
+    CNA_STUDIO_EXPECT_EQ(it.session.studio().getProject().getStartupScene(), before);
+    CNA_STUDIO_EXPECT(written().find("Scenes/Other.cnascene") == std::string::npos);
+}

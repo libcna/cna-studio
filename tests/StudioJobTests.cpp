@@ -98,6 +98,16 @@ CNA_STUDIO_TEST(ACancelledJobStillDeliversItsCompletion)
         std::atomic<bool> bodyRan{false};
         StudioJobState state = StudioJobState::Queued;
 
+        // The only worker is kept busy, or it might take the job before it is cancelled.
+        const std::size_t others = mode == StudioJobMode::Threaded ? 1 : 0;
+        std::atomic<bool> release{false};
+        if (others > 0)
+        {
+            (void)jobs.submit("Keeps the worker busy",
+                              [&release](StudioJobContext&) { while (!release.load()) { std::this_thread::yield(); } },
+                              [](const StudioJobStatus&) {});
+        }
+
         const StudioJobId id = jobs.submit(
             "Never starts",
             [&bodyRan](StudioJobContext&) { bodyRan.store(true); },
@@ -105,9 +115,10 @@ CNA_STUDIO_TEST(ACancelledJobStillDeliversItsCompletion)
 
         // Cancelled while still queued, which is the case a worker must not start.
         CNA_STUDIO_EXPECT(jobs.cancel(id));
+        release.store(true);
 
         jobs.waitForIdle();
-        CNA_STUDIO_EXPECT_EQ(jobs.drain(), std::size_t{1});
+        CNA_STUDIO_EXPECT_EQ(jobs.drain(), others + 1);
 
         CNA_STUDIO_EXPECT(state == StudioJobState::Cancelled);
         if (bodyRan.load())
