@@ -148,6 +148,7 @@ namespace CNA::Gameplay
         gfx::GraphicsDevice& device;
         const Studio::AssetDatabase& assets;
         eng::ForwardRenderer forward;
+        MeshView meshView = MeshView::Picture;
         std::shared_ptr<SceneBinder> binder;
         std::unique_ptr<eng::ShadowMap> shadowMap;
         bool shadowsUnavailable = false;
@@ -346,8 +347,33 @@ namespace CNA::Gameplay
             target.occlusionStrength = !source.occlusionTexturePath.empty() && source.occlusionTexturePath == source.metallicRoughnessTexturePath ? 1.0f : 0.0f;
         }
 
+        /** @brief Whether the view shows a number of the surface, which no light may change. */
+        [[nodiscard]] bool isFlat() const { return meshView == MeshView::Color || meshView == MeshView::Metallic || meshView == MeshView::Roughness; }
+
+        void showInstead(eng::Material& surface) const
+        {
+            if (meshView == MeshView::Picture) { return; }
+            const auto grey = [](float part) {
+                const auto byte = static_cast<std::uint8_t>(std::lround(std::clamp(part, 0.0f, 1.0f) * 255.0f));
+                return toLinear(Color{byte, byte, byte, 255});
+            };
+            if (meshView == MeshView::Light) { surface.diffuseColor = {1.0f, 1.0f, 1.0f}; }
+            if (meshView == MeshView::Metallic) { surface.diffuseColor = grey(surface.metallic); }
+            if (meshView == MeshView::Roughness) { surface.diffuseColor = grey(surface.roughness); }
+            if (meshView != MeshView::Color) { surface.baseTexture = nullptr; }
+            if (isFlat()) { surface.normalTexture = nullptr; }
+            surface.occlusionRoughnessMetallicTexture = nullptr;
+            surface.occlusionStrength = 0.0f;
+            surface.emissiveTexture = nullptr;
+            surface.emissiveColor = {0.0f, 0.0f, 0.0f};
+            surface.metallic = 0.0f;
+            if (isFlat()) { surface.roughness = 1.0f; }
+        }
+
         void add(const eng::GpuMesh& mesh, eng::Material& surface, const Matrix& matrix, bool castsShadow, bool receivesShadow)
         {
+            if (meshView == MeshView::Nothing) { return; }
+            showInstead(surface);
             if (determinant3(matrix) < 0.0f) { surface.frontFace = eng::FrontFace::CounterClockwise; }
             eng::RenderItem item;
             item.mesh = &mesh;
@@ -530,7 +556,18 @@ namespace CNA::Gameplay
     {
         impl_->collect(world);
         const std::vector<ViewLight> lights = collectLights(world);
-        impl_->drawShadows(impl_->setLighting(world, lights));
+        const ViewLight* sun = impl_->setLighting(world, lights);
+        if (impl_->isFlat())
+        {
+            eng::ForwardLighting& lighting = impl_->forward.Lighting();
+            lighting = {};
+            lighting.defaultLighting = false;
+            lighting.ambientColor = {1.0f, 1.0f, 1.0f};
+            lighting.lightColor = {0.0f, 0.0f, 0.0f};
+            impl_->binder->lights.clear();
+            sun = nullptr;
+        }
+        impl_->drawShadows(sun);
     }
 
     SceneRenderStats SceneRenderer::draw(const World& world, const ViewCamera& camera)
@@ -581,6 +618,8 @@ namespace CNA::Gameplay
         stats.shadowCasters = self.binder->shadows != nullptr ? self.shadowMap->CastersDrawn() : 0;
         return stats;
     }
+
+    void SceneRenderer::setMeshView(MeshView view) { impl_->meshView = view; }
 
     void SceneRenderer::invalidate(const Uuid& asset)
     {

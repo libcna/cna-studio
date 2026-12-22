@@ -69,11 +69,12 @@ namespace CNA::Studio::Editor
          * @brief A row with the property's name, its editor and a button that takes a change back.
          * @param reset What that button does, instead of setting the default.
          * @param differs When it is there, instead of whenever the value is not the default.
+         * @param mixed Whether the selected entities have different values; the one shown is the first one's.
          */
         void addProperty(cnaui::scene::layout::VBox& body, const PropertyDescriptor& property, const std::string& nodeId, const Commit& commit,
                          std::function<std::optional<PropertyValue>()> read, const std::string& resetTip = "Back to the default", std::function<void()> reset = {},
-                         std::function<bool()> differs = {});
-        void buildAddButton(const StudioEntity& entity);
+                         std::function<bool()> differs = {}, std::function<bool()> mixed = {});
+        void buildAddButton();
         [[nodiscard]] ValueEditor makeEditor(const PropertyDescriptor& property, const std::string& id, Commit commit);
         [[nodiscard]] ValueEditor makeNumbers(const std::vector<std::string>& names, const PropertyDescriptor& property, const std::string& id, bool whole,
                                               std::function<std::vector<double>(const PropertyValue&)> split,

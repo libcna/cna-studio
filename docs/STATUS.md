@@ -40,6 +40,9 @@ menu entry.
 | Prefabs in the editor: create, place, what differs, apply, revert | Tested | same |
 | Panels moved by their tabs, closed, shown again, kept between runs | Tested. A panel cannot float in a window of its own | `CnaStudioEditor_layout` |
 | Unsaved work offered after a crash; recent projects | Tested | `CnaStudioEditor_recovery` |
+| The values of several selected entities at once: only the number that was changed is given to the others; components added and removed | Tested | `EditorSessionTests`, `CnaStudioEditor_editing` |
+| Layers: their list, selecting what is on one. They sort and hide nothing, in the game neither, as in 1.0 | Tested | `EditorSessionTests`, `CnaStudioEditor_editing` |
+| Colour, light, metallic or roughness alone, edges, normals, boxes, the gizmo in the middle. Metallic and roughness show the material's number, not its map | Tested; metallic and roughness only by use of the same code | `EditorSessionTests`, `CnaStudioEditor_editing` (pixels) |
 | The history as a list; a click goes to that step | Tested | `EditorSessionTests`, `CnaStudioEditor_editing` |
 | Group and ungroup; the 3D view from six sides, with or without perspective | Tested | `EditorSessionTests`, `CnaStudioEditor_editing` |
 | Restart of the running game | Tested | `CnaStudioEditor_behaviour` |
@@ -59,11 +62,10 @@ The old interface can go when this list is empty, or when an entry is given up o
 
 | Missing in the new editor | Note |
 |---|---|
-| Layers; the values of several entities at once in the Inspector | Several can be selected, moved, copied and deleted |
-| Wireframe, unlit and the other debug views, bounds, pivot | |
 | Changing the shortcuts | The store for it is shared already |
 | Comparing renderers, capturing a frame, the diagnostics report | |
 | Plugins | |
+| The check of the scene for what is missing or contradictory (`validateScene`) | Build errors are listed under Problems |
 
 ## Cost of the idle editor
 

@@ -129,6 +129,7 @@ namespace CNA::Studio::Editor
             // The view counts in the interface's units, which the pointer has too; the picture in pixels.
             view_->setSize({std::floor(width), std::floor(height)});
             view_->refresh();
+            painter_->setMeshView(window_->meshView());
             painter_->render(*view_, scale, session_.revision());
             const Gameplay::SceneRenderStats& drawn = painter_->stats();
             window_->setViewStatus(std::to_string(drawn.drawCalls) + " draws, " + std::to_string(drawn.triangles) + " triangles, " + std::to_string(drawn.lights) + " lights");

@@ -34,6 +34,7 @@
 #include "CNA/GraphicsRendererSelection.hpp"
 #include "CNA/GraphicsRendererType.hpp"
 #include "CNA/Studio/Core/UserPaths.hpp"
+#include "CNA/Studio/Assets/ImageDecode.hpp"
 #include "CNA/Studio/Scene/BuiltinComponents.hpp"
 #include "CNA/Studio/Scene/Tilemap.hpp"
 #include "EditorGame.hpp"
@@ -355,6 +356,31 @@ namespace
         hand.press("ctrl+shift+z");
         hand.until("and redo brings it", [&] { return near(vectorOf(editor, "Cube", "position").x, moved, 0.0001f); });
 
+        // Two at once: the second keeps its own height.
+        const float floorY = hand.ask([&] { return vectorOf(editor, "Floor", "position").y; });
+        hand.hold(XK_Control_L, true);
+        hand.clickText("Floor");
+        hand.hold(XK_Control_L, false);
+        hand.until("Ctrl adds the floor to the selection", [&] { return editor.session().studio().getSelection().size() == 2 && Hand::textIn("entity-name") == "2 entities"; });
+        hand.fill("CNA.Transform/position/Z", "1.5");
+        hand.until("a value typed for two is given to both", [&] {
+            const StudioVector3 cube = vectorOf(editor, "Cube", "position"), floor = vectorOf(editor, "Floor", "position");
+            return near(cube.z, 1.5f) && near(floor.z, 1.5f) && near(cube.x, moved, 0.0001f) && near(floor.x, 0.0f) && near(floor.y, floorY);
+        });
+        hand.shoot("several");
+        hand.click("undo");  // Ctrl+Z would be the field's, which still has the keyboard.
+        hand.until("in one step", [&] { return near(vectorOf(editor, "Cube", "position").z, 0.0f) && near(vectorOf(editor, "Floor", "position").z, 0.0f); });
+        hand.clickText("E_ntity");
+        hand.click("layers");
+        hand.click("layer-name");
+        hand.type("Front");
+        hand.click("layer-add");
+        hand.shoot("layers");
+        hand.clickText("OK");
+        hand.until("the project has another layer", [&] { return editor.session().studio().getProject().getLayers() == std::vector<std::string>{"Default", "Front"}; });
+        hand.clickText("Cube");
+        hand.until("the cube alone is selected", [&] { return selected(editor) == "Cube" && editor.session().studio().getSelection().size() == 1; });
+
         hand.press("ctrl+g");
         hand.until("Ctrl+G puts it under a group where it stands", [&] {
             const StudioEntity* cube = named(editor, "Cube");
@@ -402,6 +428,35 @@ namespace
         hand.shoot("above");
         hand.click(hand.ask([&] { return onScreen(editor, {-3.0f, 0.0f, 3.0f}); }));
         hand.until("and what is clicked there is selected", [&] { return selected(editor) == "Floor"; });
+
+        // The surfaces' own colour, whatever shines on them; the floor's is written in the scene.
+        const auto pixel = [&](const char* name, const StudioVector3& place) {
+            const Hand::Point at = hand.ask([&] { return onScreen(editor, place); });
+            hand.shoot(name);
+            const StudioDecodedImage seen = studioDecodeImageFile((work / (std::string{name} + ".png")).string()).image;
+            const std::size_t first = (static_cast<std::size_t>(at.second) * seen.width + static_cast<std::size_t>(at.first)) * 4;
+            return StudioColor{seen.pixels.at(first), seen.pixels.at(first + 1), seen.pixels.at(first + 2), 255};
+        };
+        const auto look = [&](const char* menu, const char* item) {
+            hand.click("view-menu");
+            hand.click(menu);
+            hand.click(item);
+            hand.frames(3);
+        };
+        const StudioVector3 place{-3.3f, 0.0f, 3.3f};
+        const auto floorColor = hand.ask([&] { return named(editor, "Floor")->findComponent(BuiltinComponentIds::kMeshRenderer)->getProperty("color").get<StudioColor>(); });
+        look("surfaces", "surfaces-color");
+        const StudioColor own = pixel("color", place);
+        std::cout << "the floor is " << int(own.r) << " " << int(own.g) << " " << int(own.b) << ", written " << int(floorColor.r) << " " << int(floorColor.g) << " " << int(floorColor.b) << std::endl;
+        hand.until("the colour alone is the one that is written", [&] { return std::abs(own.r - floorColor.r) < 6 && std::abs(own.g - floorColor.g) < 6 && std::abs(own.b - floorColor.b) < 6; });
+        look("surfaces", "surfaces-light");
+        const StudioColor lit = pixel("light", place);
+        hand.until("the light alone has no colour of the floor", [&] { return lit.r > own.r + 40 && std::max({lit.r, lit.g, lit.b}) - std::min({lit.r, lit.g, lit.b}) < 8; });  // The floor's own colour spans 18.
+        look("edges", "edges-only");
+        const StudioColor through = pixel("edges", place);
+        hand.until("between edges alone the background is seen", [&] { return std::abs(through.r - 58) < 25 && std::abs(through.b - 70) < 25 && editor.drawn().meshes == 0; });
+        look("edges", "edges-none");
+        look("surfaces", "surfaces-picture");
 
         hand.click("mode-game");
         hand.until("the game's view is shown", [&] { return editor.view().mode() == ViewMode::Game && editor.view().camera().entity != nullptr; });

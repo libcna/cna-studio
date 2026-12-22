@@ -34,6 +34,7 @@ namespace CNA::Studio::Editor
 .component-header { -fx-background-color: #31353c; -fx-background-radius: 3; -fx-padding: 3 4 3 8; }
 .component-body { -fx-padding: 2 0 6 4; }
 .property-name { -fx-text-fill: #b8bec8; }
+.property-name:mixed { -fx-text-fill: #ffb070; }
 .grip { -fx-text-fill: #8a93a0; }
 .hint { -fx-text-fill: #8a93a0; }
 .problem { -fx-text-fill: #ffb070; }

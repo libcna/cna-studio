@@ -30,6 +30,7 @@
 #include "DockArea.hpp"
 #include "Inspector.hpp"
 #include "CNA/Studio/Editor/SceneViewport.hpp"
+#include "CNA/Gameplay/SceneRenderer.hpp"
 
 namespace CNA::Studio::Editor
 {
@@ -76,6 +77,8 @@ namespace CNA::Studio::Editor
 
         /** @brief Asks about unsaved changes, then calls @p go unless the user cancels. */
         void whenSaved(std::function<void()> go);
+        /** @brief What the scene's meshes are shown as in the 2D and the 3D view. */
+        [[nodiscard]] Gameplay::MeshView meshView() const;
         std::function<void()> onQuit;
 
     private:
@@ -105,6 +108,10 @@ namespace CNA::Studio::Editor
         void newProject();
         void openScene();
         void editPreferences();
+        /** @brief The project's layers: their names and their order. */
+        void editLayers();
+        void fillLayerMenu();
+        Gameplay::MeshView surfaces_ = Gameplay::MeshView::Picture;
         void openExternally();
         void makePackage();
         void openRecent(const std::string& path);
@@ -165,7 +172,7 @@ namespace CNA::Studio::Editor
         std::uint64_t recentScene_ = 0;
         std::uint64_t offered_ = 0;  ///< The scene whose unsaved work was offered.
         std::shared_ptr<cnaui::scene::layout::VBox> recent_;
-        std::shared_ptr<cnaui::scene::control::Menu> recentMenu_, viewMenu_;
+        std::shared_ptr<cnaui::scene::control::Menu> recentMenu_, viewMenu_, layerMenu_;
         std::optional<GameWorkflow::State> seenGame_;
         bool syncing_ = false;
         std::set<char> flying_;

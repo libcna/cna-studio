@@ -90,6 +90,14 @@ namespace CNA::Studio::Editor
         device_.SetRenderTarget(static_cast<gfx::RenderTarget2D*>(nullptr));
     }
 
+    void ViewPainter::setMeshView(Gameplay::MeshView view)
+    {
+        if (view == meshView_) { return; }
+        meshView_ = view;
+        scene_.setMeshView(view);
+        drawn_ = false;
+    }
+
     void ViewPainter::drawGuides(const Gameplay::ViewCamera& camera)
     {
         std::vector<gfx::VertexPositionColor> behind, inFront;

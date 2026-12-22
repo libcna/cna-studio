@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <set>
 #include <string>
 
 #include "CNA/Gameplay/PrimitiveMesh.hpp"
@@ -33,6 +34,9 @@ namespace CNA::Studio::Editor
         constexpr Color kFree{230, 224, 120, 255};
         constexpr Color kHovered{255, 255, 255, 255};
         constexpr Color kSelected{255, 170, 40, 255};
+        constexpr Color kBox{92, 176, 168, 255};
+        constexpr Color kEdge{20, 24, 30, 255};
+        constexpr Color kNormal{110, 190, 255, 255};
         constexpr Color kAlsoSelected{200, 130, 40, 255};
         constexpr Color kIcon{190, 200, 215, 255};
         constexpr Color kGrid{96, 102, 112, 90};
@@ -416,6 +420,12 @@ namespace CNA::Studio::Editor
         const Entity* entity = world_->find(session_.studio().getPrimarySelection());
         if (entity == nullptr || isEntityLocked(session_.scene(), entity->id())) { entity = world_->find(session_.selectedRoots().front()); }
         if (entity == nullptr) { return std::nullopt; }
+        if (const std::vector<Uuid> roots = session_.selectedRoots(); gizmoInMiddle && roots.size() > 1)
+        {
+            Vector3 middle;
+            for (const Uuid& id : roots) { middle = middle + toRender(*world_, world_->find(id)->transform().worldPosition()) * (1.0f / static_cast<float>(roots.size())); }
+            return middle;
+        }
         return toRender(*world_, entity->transform().worldPosition());
     }
 
@@ -636,9 +646,51 @@ namespace CNA::Studio::Editor
         return box;
     }
 
+    void SceneViewport::addEdges(std::vector<GuideLine>& lines) const
+    {
+        // More would be a solid colour, and slow.
+        constexpr std::size_t kMost = 60000;
+        const auto add = [&](const Entity& entity, const MeshData& mesh, bool imported) {
+            const Matrix matrix = renderMatrix(entity);
+            const float normals = 12.0f * unitsPerPixel(toRender(*world_, entity.transform().worldPosition()));
+            const auto place = [imported](const Vector3& p) { return Vector3{p.x, imported ? -p.y : p.y, p.z}; };
+            for (const MeshPart& part : mesh.parts)
+            {
+                std::vector<Vector3> points;
+                points.reserve(part.vertices.size());
+                for (const MeshVertex& vertex : part.vertices) { points.push_back(Studio::transformPosition(matrix, place(vertex.position))); }
+                if (edges != Edges::None)
+                {
+                    const Color color = edges == Edges::Only && session_.studio().isSelected(entity.id()) ? kSelected : kEdge;
+                    std::set<std::pair<std::uint32_t, std::uint32_t>> drawn;
+                    for (std::size_t i = 0; i + 2 < part.indices.size() && lines.size() < kMost; i += 3)
+                    {
+                        for (std::size_t k = 0; k < 3; ++k)
+                        {
+                            const auto [a, b] = std::minmax(part.indices[i + k], part.indices[i + (k + 1) % 3]);
+                            if (drawn.emplace(a, b).second) { lines.push_back({points[a], points[b], color, false}); }
+                        }
+                    }
+                }
+                for (std::size_t i = 0; showNormals && i < points.size() && lines.size() < kMost; ++i)
+                {
+                    // Through a point beside it, so that a mirrored or stretched entity shows where it really points.
+                    const Vector3 normal = place(part.vertices[i].normal);
+                    const Vector3 away = Studio::transformPosition(matrix, place(part.vertices[i].position) + normal) - points[i];
+                    if (length(away) > 1e-9f) { lines.push_back({points[i], points[i] + normalize(away) * normals, kNormal, false}); }
+                }
+            }
+        };
+        for (const Entity* entity : world_->entities())
+        {
+            if (const MeshRenderer* mesh = entity->get<MeshRenderer>()) { add(*entity, primitiveMesh(mesh->shape), false); }
+            if (const ModelRenderer* model = entity->get<ModelRenderer>()) { if (const MeshData* mesh = meshes_(model->model.id)) { add(*entity, *mesh, true); } }
+        }
+    }
+
     void SceneViewport::addOutline(const Entity& entity, std::vector<GuideLine>& lines) const
     {
-        const Color color = entity.id() == session_.studio().getPrimarySelection() ? kSelected : kAlsoSelected;
+        const Color color = !session_.studio().isSelected(entity.id()) ? kBox : entity.id() == session_.studio().getPrimarySelection() ? kSelected : kAlsoSelected;
         const Matrix matrix = renderMatrix(entity);
         const auto outline = [&](const MeshData& mesh, bool imported) {
             Box box;
@@ -807,6 +859,7 @@ namespace CNA::Studio::Editor
         std::vector<GuideLine> lines;
         if (mode_ == ViewMode::Game) { return lines; }
         addGrid(lines);
+        if (edges != Edges::None || showNormals) { addEdges(lines); }
         for (const SpriteQuad& quad : spriteQuads(*world_, textures_))
         {
             // Of a tilemap the frame is shown, not every tile's.
@@ -816,7 +869,7 @@ namespace CNA::Studio::Editor
         for (const Entity* entity : world_->entities())
         {
             const bool selected = session_.studio().isSelected(entity->id());
-            if (selected) { addOutline(*entity, lines); }
+            if (selected || showBoxes) { addOutline(*entity, lines); }
             addIcon(*entity, selected, lines);
         }
         if (canPaint()) { addTileGuides(lines); }

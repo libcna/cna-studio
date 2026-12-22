@@ -208,7 +208,11 @@ namespace CNA::Studio::Editor
         entity->getItems().addAll(createItems());
         groupItem_ = menuItem("_Group", "group", "Shortcut+G", [this] { if (!coding_) { (void)session_.groupSelection(); } });
         ungroupItem_ = menuItem("_Ungroup", "ungroup", "Shortcut+Shift+G", [this] { if (!coding_) { (void)session_.ungroupSelection(); } });
-        entity->getItems().addAll(line(), groupItem_, ungroupItem_);
+        layerMenu_ = std::make_shared<Menu>("Select _Layer");
+        layerMenu_->setId("layer-menu");
+        layerMenu_->setOnShowing([this](event::Event&) { fillLayerMenu(); });
+        layerMenu_->getItems().add(line());
+        entity->getItems().addAll(line(), groupItem_, ungroupItem_, line(), layerMenu_, menuItem("La_yers\u2026", "layers", "", [this] { editLayers(); }));
         auto game = std::make_shared<Menu>("_Game");
         game->getItems().addAll(menuItem("_Play", "play-item", "F5", [this] { playOrResume(); }), menuItem("_Stop", "stop-item", "Shift+F5", [this] { session_.game().stop(); }),
                                 menuItem("_Restart", "restart", "Shortcut+Shift+F5", [this] { restart(); }),
@@ -218,11 +222,101 @@ namespace CNA::Studio::Editor
                                 menuItem("New C++ _Behaviour\u2026", "new-behaviour-item", "", [this] { newBehaviour(); }));
         viewMenu_ = std::make_shared<Menu>("_View");
         viewMenu_->setId("view-menu");
-        viewMenu_->setOnShowing([this](event::Event&) { fillViewMenu(); });
+        // Not when a menu inside it opens, which is told here too: its items are in use then.
+        viewMenu_->setOnShowing([this](event::Event& event) { if (event.getTarget() == viewMenu_.get()) { fillViewMenu(); } });
         viewMenu_->getItems().add(line());  // An empty menu does not open; what it shows is made then.
         auto bar = std::make_shared<MenuBar>(file, edit, viewMenu_, entity, game);
         bar->setId("menu");
         return bar;
+    }
+
+    Gameplay::MeshView EditorWindow::meshView() const
+    {
+        if (view_.mode() == ViewMode::Game) { return Gameplay::MeshView::Picture; }
+        return view_.edges == SceneViewport::Edges::Only ? Gameplay::MeshView::Nothing : surfaces_;
+    }
+
+    void EditorWindow::fillLayerMenu()
+    {
+        std::vector<MenuItemPtr> items;
+        for (const std::string& layer : session_.studio().getProject().getLayers())
+        {
+            const std::size_t count = session_.entitiesOnLayer(layer).size();
+            auto item = menuItem(layer + " (" + std::to_string(count) + ")", "layer/" + layer, "", [this, layer] { session_.setSelection(session_.entitiesOnLayer(layer)); });
+            item->setDisable(count == 0);
+            items.push_back(item);
+        }
+        layerMenu_->getItems().setAll(items);
+    }
+
+    void EditorWindow::editLayers()
+    {
+        auto list = makeList("layer-list", "");
+        list->getItems().setAll(session_.studio().getProject().getLayers());
+        list->setPrefHeight(180);
+        auto name = std::make_shared<TextField>();
+        name->setId("layer-name");
+        name->setPromptText("Name of a layer");
+        const auto button = [](const char* text, const char* id, std::function<void()> action) {
+            auto made = std::make_shared<Button>(text);
+            made->setId(id);
+            made->setMaxWidth(1e6);
+            made->setOnAction([action = std::move(action)](event::ActionEvent&) { action(); });
+            return made;
+        };
+        const auto chosen = [raw = list.get()] { return raw->getSelectionModel()->getSelectedIndex(); };
+        const auto free = [raw = list.get(), field = name.get()] {
+            const std::vector<std::string>& there = raw->getItems().asVector();
+            return !field->getText().empty() && std::find(there.begin(), there.end(), field->getText()) == there.end();
+        };
+        const auto put = [raw = list.get()](std::vector<std::string> names, int row) { raw->getItems().setAll(std::move(names)); raw->getSelectionModel()->clearAndSelect(row); };
+        const auto move = [raw = list.get(), chosen, put](int by) {
+            std::vector<std::string> names = raw->getItems().asVector();
+            const int from = chosen(), to = from + by;
+            if (from < 0 || to < 0 || to >= static_cast<int>(names.size())) { return; }
+            std::swap(names[static_cast<std::size_t>(from)], names[static_cast<std::size_t>(to)]);
+            put(std::move(names), to);
+        };
+        auto buttons = std::make_shared<scene::layout::VBox>(4,
+            button("Add", "layer-add", [raw = list.get(), field = name.get(), free, put] {
+                if (!free()) { return; }
+                std::vector<std::string> names = raw->getItems().asVector();
+                names.push_back(field->getText());
+                const int last = static_cast<int>(names.size()) - 1;
+                put(std::move(names), last);
+                field->clear();
+            }),
+            button("Rename", "layer-rename", [raw = list.get(), field = name.get(), chosen, free, put] {
+                const int row = chosen();
+                if (row < 0 || !free()) { return; }
+                std::vector<std::string> names = raw->getItems().asVector();
+                names[static_cast<std::size_t>(row)] = field->getText();
+                put(std::move(names), row);
+                field->clear();
+            }),
+            button("Up", "layer-up", [move] { move(-1); }), button("Down", "layer-down", [move] { move(1); }),
+            button("Remove", "layer-remove", [raw = list.get(), chosen, put] {
+                std::vector<std::string> names = raw->getItems().asVector();
+                const int row = chosen();
+                if (row < 0 || names.size() < 2) { return; }  // Every entity is on one, so there is always one.
+                names.erase(names.begin() + row);
+                put(std::move(names), std::min(row, static_cast<int>(raw->getItems().size()) - 2));
+            }));
+        HBox::setHgrow(list, Priority::ALWAYS);
+        auto hint = std::make_shared<Label>("An entity is put on one by its Layer component. Entities keep the name they have when a layer is renamed or removed.");
+        hint->getStyleClass().add("hint");
+        hint->setWrapText(true);
+        hint->setMaxWidth(380);
+        auto dialog = std::make_shared<Dialog<ButtonType>>();
+        dialog->setTitle("Layers");
+        dialog->getDialogPane()->setContent(std::make_shared<scene::layout::VBox>(8, name, std::make_shared<HBox>(8, list, buttons), hint));
+        dialog->getDialogPane()->getButtonTypes().setAll(ButtonType::OK, ButtonType::CANCEL);
+        dialog->initOwner(&stage_);
+        dialog->setOnHidden([this, list, raw = dialog.get()](DialogEvent&) {
+            if (raw->getResult() == ButtonType::OK) { later([this, names = list->getItems().asVector()] { (void)session_.setLayers(names); }); }
+        });
+        dialog_ = dialog;
+        dialog->show();
     }
 
     void EditorWindow::fillViewMenu()
@@ -242,6 +336,33 @@ namespace CNA::Studio::Editor
         {
             items.push_back(menuItem(std::string{"Look from: "} + title, id, "", [this, side = side] { showCode(false); view_.setMode(ViewMode::ThreeD); view_.lookFrom(side); }));
         }
+        const auto check = [](const char* title, const std::string& id, bool now, std::function<void()> action) {
+            auto item = std::make_shared<CheckMenuItem>(title);
+            item->setId(id);
+            item->setSelected(now);
+            item->setOnAction([action = std::move(action)](event::ActionEvent&) { action(); });
+            return item;
+        };
+        using Edges = SceneViewport::Edges;
+        using Gameplay::MeshView;
+        auto surfaces = std::make_shared<Menu>("Surfaces");
+        surfaces->setId("surfaces");
+        for (const auto& [view, title, id] : {std::tuple{MeshView::Picture, "As in the Game", "surfaces-picture"}, std::tuple{MeshView::Color, "Colour without Light", "surfaces-color"},
+                                              std::tuple{MeshView::Light, "Light without Colour", "surfaces-light"}, std::tuple{MeshView::Metallic, "Metallic", "surfaces-metallic"}, std::tuple{MeshView::Roughness, "Roughness", "surfaces-roughness"}})
+        {
+            surfaces->getItems().add(check(title, id, surfaces_ == view, [this, view = view] { surfaces_ = view; }));
+        }
+        auto wires = std::make_shared<Menu>("Edges");
+        wires->setId("edges");
+        for (const auto& [edges, title, id] : {std::tuple{Edges::None, "None", "edges-none"}, std::tuple{Edges::Over, "Over the Picture", "edges-over"}, std::tuple{Edges::Only, "Only Edges", "edges-only"}})
+        {
+            wires->getItems().add(check(title, id, view_.edges == edges, [this, edges = edges] { view_.edges = edges; }));
+        }
+        items.push_back(surfaces);
+        items.push_back(wires);
+        items.push_back(check("Normals", "view-normals", view_.showNormals, [this] { view_.showNormals = !view_.showNormals; }));
+        items.push_back(check("Boxes round All Meshes", "view-boxes", view_.showBoxes, [this] { view_.showBoxes = !view_.showBoxes; }));
+        items.push_back(check("Gizmo in the Middle of the Selection", "view-middle", view_.gizmoInMiddle, [this] { view_.gizmoInMiddle = !view_.gizmoInMiddle; }));
         auto parallel = std::make_shared<CheckMenuItem>("Parallel Projection");
         parallel->setId("view-parallel");
         parallel->setSelected(view_.isParallel());

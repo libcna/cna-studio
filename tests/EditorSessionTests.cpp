@@ -485,6 +485,107 @@ CNA_STUDIO_TEST(TheHistoryIsWalkedInBothDirections)
     CNA_STUDIO_EXPECT_EQ(edit.session.scene().getEntities().size(), before + 4);
 }
 
+CNA_STUDIO_TEST(SeveralEntitiesTakeOnlyThePartOfAValueThatWasChanged)
+{
+    Editing edit{SceneCoordinates::YUp};
+    const Uuid a = edit.add("mesh.box", {0, 1, 0}), b = edit.add("mesh.box", {2, 5, 0}), light = edit.add("light.point", {9, 9, 9});
+    const auto steps = [&] { return edit.session.studio().getHistory().getCursor(); };
+    edit.session.studio().setSelection({b, light, a});
+    const Uuid first = edit.session.studio().getPrimarySelection();
+    CNA_STUDIO_EXPECT(edit.session.selectedWith(BuiltinComponentIds::kTransform).front() == first);
+    CNA_STUDIO_EXPECT_EQ(edit.session.selectedWith(BuiltinComponentIds::kMeshRenderer).size(), std::size_t{2});
+
+    // As the field does while it is dragged: only X is another one, several times, in one step.
+    const std::size_t before = steps();
+    StudioVector3 at = edit.position(first);
+    for (const float x : {3.0f, 4.0f, 7.0f})
+    {
+        at.x = x;
+        edit.session.setPropertyOfSelected(BuiltinComponentIds::kTransform, "position", PropertyValue{at}, true);
+    }
+    edit.session.endInteraction();
+    CNA_STUDIO_EXPECT(near(edit.position(a), {7, 1, 0}) && near(edit.position(b), {7, 5, 0}) && near(edit.position(light), {7, 9, 9}));
+    CNA_STUDIO_EXPECT_EQ(steps(), before + 1);
+    CNA_STUDIO_EXPECT(edit.session.undo());
+    CNA_STUDIO_EXPECT(near(edit.position(a), {0, 1, 0}) && near(edit.position(b), {2, 5, 0}));
+
+    // Back to the default is the whole value, for all.
+    edit.session.setPropertyOfSelected(BuiltinComponentIds::kTransform, "position", PropertyValue{StudioVector3{}}, false, true);
+    CNA_STUDIO_EXPECT(near(edit.position(b), {0, 0, 0}) && near(edit.position(light), {0, 0, 0}));
+
+    // One angle.
+    edit.session.setProperty(b, BuiltinComponentIds::kTransform, "rotation", PropertyValue{quaternionFromEulerDegrees({0, 30, 0})});
+    edit.session.studio().setSelection({b, a});
+    const auto turn = [&](const Uuid& id) { return eulerDegreesOf(edit.session.scene().findEntity(id)->findComponent(BuiltinComponentIds::kTransform)->getProperty("rotation").get<StudioQuaternion>()); };
+    const StudioVector3 shown = turn(edit.session.studio().getPrimarySelection());
+    edit.session.setPropertyOfSelected(BuiltinComponentIds::kTransform, "rotation", PropertyValue{quaternionFromEulerDegrees({20, shown.y, 0})});
+    CNA_STUDIO_EXPECT(near(turn(a), {20, 0, 0}, 0.05f) && near(turn(b), {20, 30, 0}, 0.05f));
+
+    CNA_STUDIO_EXPECT(edit.session.addComponentToSelected(BuiltinComponentIds::kTags));
+    CNA_STUDIO_EXPECT_EQ(edit.session.selectedWith(BuiltinComponentIds::kTags).size(), std::size_t{2});
+    CNA_STUDIO_EXPECT(edit.session.undo());
+    CNA_STUDIO_EXPECT(edit.session.selectedWith(BuiltinComponentIds::kTags).empty());
+    CNA_STUDIO_EXPECT(edit.session.removeComponentFromSelected(BuiltinComponentIds::kMeshRenderer));
+    CNA_STUDIO_EXPECT(edit.session.selectedWith(BuiltinComponentIds::kMeshRenderer).empty());
+    edit.session.setSelectedEnabled(false);
+    CNA_STUDIO_EXPECT(!edit.session.scene().findEntity(a)->isEnabled() && !edit.session.scene().findEntity(b)->isEnabled());
+}
+
+CNA_STUDIO_TEST(LayersAreChangedAndTheirEntitiesFound)
+{
+    Editing edit{SceneCoordinates::YUp};
+    const std::size_t all = edit.session.scene().getEntities().size() + 2;
+    const Uuid a = edit.add("mesh.box", {0, 0, 0});
+    (void)edit.add("mesh.box", {1, 0, 0});
+    CNA_STUDIO_EXPECT_EQ(edit.session.entitiesOnLayer("Default").size(), all);
+    CNA_STUDIO_EXPECT(!edit.session.setLayers({}));
+    CNA_STUDIO_EXPECT(edit.session.setLayers({"Default", "Front"}));
+    CNA_STUDIO_EXPECT(edit.session.addComponent(a, BuiltinComponentIds::kLayer));
+    edit.session.setProperty(a, BuiltinComponentIds::kLayer, "layer", PropertyValue{PropertyValue::EnumValue{"Front"}});
+    CNA_STUDIO_EXPECT_EQ(edit.session.entitiesOnLayer("Front").size(), std::size_t{1});
+    CNA_STUDIO_EXPECT_EQ(edit.session.entitiesOnLayer("Default").size(), all - 1);
+    const auto options = [&] { return edit.session.studio().getComponentRegistry().find(BuiltinComponentIds::kLayer)->findProperty("layer")->enumOptions.size(); };
+    CNA_STUDIO_EXPECT_EQ(options(), std::size_t{2});
+    for (int i = 0; i < 3; ++i) { CNA_STUDIO_EXPECT(edit.session.undo()); }
+    CNA_STUDIO_EXPECT_EQ(options(), std::size_t{1});
+}
+
+CNA_STUDIO_TEST(TheViewShowsEdgesNormalsAndBoxesOfTheMeshes)
+{
+    Editing edit{SceneCoordinates::YUp};
+    (void)edit.add("mesh.box", {2, 0, 0});
+    edit.session.select({});
+    edit.view.refresh();
+    const std::size_t plain = edit.view.guides().size();
+    edit.view.edges = SceneViewport::Edges::Over;
+    // Twelve edges and six diagonals; every face has corners of its own, so each edge is there twice.
+    CNA_STUDIO_EXPECT_EQ(edit.view.guides().size(), plain + 30);
+    edit.view.edges = SceneViewport::Edges::None;
+    edit.view.showNormals = true;
+    CNA_STUDIO_EXPECT_EQ(edit.view.guides().size(), plain + 24);
+    edit.view.showNormals = false;
+    edit.view.showBoxes = true;
+    CNA_STUDIO_EXPECT_EQ(edit.view.guides().size(), plain + 12);
+}
+
+CNA_STUDIO_TEST(TheGizmoOfSeveralStandsInTheMiddleWhenAsked)
+{
+    Editing edit{SceneCoordinates::YUp};
+    const Uuid a = edit.add("mesh.box", {-2, 0, 0}), b = edit.add("mesh.box", {2, 0, 0});
+    edit.session.studio().setSelection({a, b});
+    edit.view.gizmoInMiddle = true;
+    edit.view.setTool(Tool::Rotate);
+    edit.view.lookFrom(StandardView::Top);
+    edit.view.refresh();
+    // Half round the middle, on the ring round Y: the two change places.
+    const StudioVector2 middle = edit.pixel({0, 0, 0});
+    const auto on = [&](float degrees) { const float r = degrees * 3.14159265f / 180.0f; return middle + StudioVector2{std::cos(r), std::sin(r)} * 90.0f; };
+    edit.view.press(PointerButton::Left, on(45), {});
+    for (int i = 1; i <= 9; ++i) { edit.view.drag(on(45 + 20.0f * static_cast<float>(i)), {}); }
+    edit.view.release(PointerButton::Left, on(225), {});
+    CNA_STUDIO_EXPECT(near(edit.position(a), {2, 0, 0}, 0.1f) && near(edit.position(b), {-2, 0, 0}, 0.1f));
+}
+
 CNA_STUDIO_TEST(ASceneMadeInTheEditorIsTheSameAfterReopening)
 {
     const std::filesystem::path root = std::filesystem::temp_directory_path() / "cna-studio-editor-session";

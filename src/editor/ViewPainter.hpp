@@ -33,6 +33,8 @@ namespace CNA::Studio::Editor
         void render(const SceneViewport& view, float pixelsPerUnit, std::uint64_t revision);
         /** @brief Draws the next picture whatever it is: an asset changed, or the device lost it. */
         void forget() { drawn_ = false; }
+        /** @brief What the meshes are drawn as from now on. */
+        void setMeshView(Gameplay::MeshView view);
         [[nodiscard]] int pictures() const { return pictures_; }
         /** @brief Puts the picture into the window. */
         void show(int x, int y);
@@ -45,6 +47,7 @@ namespace CNA::Studio::Editor
         Gameplay::SceneRenderStats stats_;
         // What the picture was made from.
         bool drawn_ = false;
+        Gameplay::MeshView meshView_ = Gameplay::MeshView::Picture;
         std::uint64_t revision_ = 0;
         StudioMatrix view_, projection_;
         StudioColor background_;

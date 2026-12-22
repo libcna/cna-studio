@@ -58,6 +58,14 @@ namespace CNA::Studio::Editor
         void setTool(Tool tool);
         [[nodiscard]] Tool tool() const { return tool_; }
         /** @brief Steps for moving in units, turning in degrees and scaling; holding Ctrl swaps on and off. */
+        /** @brief The edges of the triangles: not, over the picture, or instead of it. */
+        enum class Edges { None, Over, Only };
+        Edges edges = Edges::None;
+        bool showNormals = false;
+        /** @brief A box round every mesh, not only round the selected ones. */
+        bool showBoxes = false;
+        /** @brief The gizmo of several entities is in their middle, not at the one selected last. */
+        bool gizmoInMiddle = false;
         bool snapping = false;
         float moveStep = 0.5f;
         float turnStep = 15.0f;
@@ -145,6 +153,7 @@ namespace CNA::Studio::Editor
         /** @brief Paints from the cell painted last to this one, so that a fast stroke has no gaps. */
         void paintTo(TileCoordinate cell);
         void addTileGuides(std::vector<GuideLine>& lines) const;
+        void addEdges(std::vector<GuideLine>& lines) const;
 
         EditorSession& session_;
         std::shared_ptr<const Gameplay::ComponentTypes> types_;

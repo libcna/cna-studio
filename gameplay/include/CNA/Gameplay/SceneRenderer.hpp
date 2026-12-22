@@ -21,6 +21,17 @@ namespace CNA::Gameplay
         int shadowCasters = 0;
     };
 
+    /** @brief Something else than the picture, to find out why it is as it is. A game leaves it alone. */
+    enum class MeshView
+    {
+        Picture,
+        Color,      ///< Without any light.
+        Light,      ///< Everything white, so that only the light is seen.
+        Metallic,   ///< The material's number as grey; what a map says is not shown.
+        Roughness,  ///< The same.
+        Nothing     ///< No meshes, for a wireframe.
+    };
+
     /**
      * @brief Draws a world. The only code that does: the editor's view, Play and a shipped game.
      *
@@ -35,6 +46,8 @@ namespace CNA::Gameplay
         ~SceneRenderer();
         SceneRenderer(const SceneRenderer&) = delete;
         SceneRenderer& operator=(const SceneRenderer&) = delete;
+
+        void setMeshView(MeshView view);
 
         /** @brief Shadow maps need render targets, so they are drawn before the target is set and cleared. */
         void prepare(const World& world, const ViewCamera& camera);

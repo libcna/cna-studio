@@ -8,6 +8,7 @@
 #include "CNA/Studio/Project/ProjectCreation.hpp"
 #include "CNA/Studio/Project/ProjectTemplate.hpp"
 #include "CNA/Studio/Project/StudioExternalEditor.hpp"
+#include "CNA/Studio/ProjectCommands.hpp"
 #include "CNA/Studio/Scene/BuiltinComponents.hpp"
 #include "CNA/Studio/Scene/EntityArchetypes.hpp"
 #include "CNA/Studio/Scene/SceneCommands.hpp"
@@ -392,6 +393,163 @@ namespace CNA::Studio::Editor
             return;
         }
         execute(std::make_unique<SetPropertyCommand>(studio_.getScene(), entity, component, property, value), interaction);
+    }
+
+    namespace
+    {
+        /** @brief @p theirs with the parts of @p now in place that differ between @p before and @p now. */
+        PropertyValue withChange(const PropertyValue& before, const PropertyValue& now, const PropertyValue& theirs)
+        {
+            if (before.getType() != now.getType() || theirs.getType() != now.getType()) { return now; }
+            const auto pick = [](auto& into, const auto& a, const auto& b) { if (!(a == b)) { into = b; } };
+            switch (now.getType())
+            {
+                case PropertyType::Vector2:
+                {
+                    const auto a = before.get<StudioVector2>(), b = now.get<StudioVector2>();
+                    auto result = theirs.get<StudioVector2>();
+                    pick(result.x, a.x, b.x); pick(result.y, a.y, b.y);
+                    return PropertyValue{result};
+                }
+                case PropertyType::Vector3:
+                {
+                    const auto a = before.get<StudioVector3>(), b = now.get<StudioVector3>();
+                    auto result = theirs.get<StudioVector3>();
+                    pick(result.x, a.x, b.x); pick(result.y, a.y, b.y); pick(result.z, a.z, b.z);
+                    return PropertyValue{result};
+                }
+                case PropertyType::Vector4:
+                {
+                    const auto a = before.get<StudioVector4>(), b = now.get<StudioVector4>();
+                    auto result = theirs.get<StudioVector4>();
+                    pick(result.x, a.x, b.x); pick(result.y, a.y, b.y); pick(result.z, a.z, b.z); pick(result.w, a.w, b.w);
+                    return PropertyValue{result};
+                }
+                case PropertyType::Rectangle:
+                {
+                    const auto a = before.get<StudioRectangle>(), b = now.get<StudioRectangle>();
+                    auto result = theirs.get<StudioRectangle>();
+                    pick(result.x, a.x, b.x); pick(result.y, a.y, b.y); pick(result.width, a.width, b.width); pick(result.height, a.height, b.height);
+                    return PropertyValue{result};
+                }
+                case PropertyType::Quaternion:
+                {
+                    // Edited as three angles, so the angles are what one of can change.
+                    const StudioVector3 a = eulerDegreesOf(before.get<StudioQuaternion>()), b = eulerDegreesOf(now.get<StudioQuaternion>());
+                    StudioVector3 result = eulerDegreesOf(theirs.get<StudioQuaternion>());
+                    const auto turned = [](float& into, float from, float to) { if (std::fabs(from - to) > 0.001f) { into = to; } };
+                    turned(result.x, a.x, b.x); turned(result.y, a.y, b.y); turned(result.z, a.z, b.z);
+                    return PropertyValue{quaternionFromEulerDegrees(result)};
+                }
+                case PropertyType::Structure:
+                {
+                    const auto a = before.get<PropertyValue::StructureValue>(), b = now.get<PropertyValue::StructureValue>();
+                    auto result = theirs.get<PropertyValue::StructureValue>();
+                    for (const auto& [name, value] : b.fields)
+                    {
+                        const PropertyValue* old = a.find(name);
+                        if (old == nullptr || !(*old == value)) { result.set(name, value); }
+                    }
+                    return PropertyValue{std::move(result)};
+                }
+                default: return now;
+            }
+        }
+    }
+
+    std::vector<Uuid> EditorSession::selectedWith(const std::string& component) const
+    {
+        std::vector<Uuid> found;
+        const auto has = [&](const Uuid& id) {
+            const StudioEntity* entity = scene().findEntity(id);
+            return entity != nullptr && entity->findComponent(component) != nullptr;
+        };
+        const Uuid first = studio_.getPrimarySelection();
+        if (has(first)) { found.push_back(first); }
+        for (const Uuid& id : studio_.getSelection()) { if (id != first && has(id)) { found.push_back(id); } }
+        return found;
+    }
+
+    void EditorSession::setPropertyOfSelected(const std::string& component, const std::string& property, const PropertyValue& value, bool interaction, bool whole)
+    {
+        const std::vector<Uuid> all = selectedWith(component);
+        if (all.empty()) { return; }
+        if (all.size() == 1) { setProperty(all.front(), component, property, value, interaction); return; }
+        const ComponentDescriptor* type = studio_.getComponentRegistry().find(component);
+        const auto valueOf = [&](const Uuid& id) { return scene().findEntity(id)->findComponent(component)->getPropertyOrDefault(property, type); };
+        const PropertyValue before = valueOf(all.front());
+        auto command = std::make_unique<CompositeCommand>("Change " + property + " of " + std::to_string(all.size()) + " entities", "several/" + component + "/" + property);
+        bool changes = false;
+        for (const Uuid& id : all)
+        {
+            const PropertyValue theirs = valueOf(id);
+            PropertyValue wanted = whole ? value : withChange(before, value, theirs);
+            changes = changes || !(wanted == theirs);
+            // Also what stays the same: the steps of one drag are joined only when they are alike.
+            command->add(std::make_unique<SetPropertyCommand>(studio_.getScene(), id, component, property, std::move(wanted)));
+        }
+        if (changes) { execute(std::move(command), interaction); }
+    }
+
+    bool EditorSession::addComponentToSelected(const std::string& typeId)
+    {
+        auto all = std::make_unique<CompositeCommand>("Add " + typeId);
+        for (const Uuid& id : studio_.getSelection())
+        {
+            auto one = std::make_unique<AddComponentCommand>(studio_.getScene(), studio_.getComponentRegistry(), id, typeId);
+            if (one->isValid()) { all->add(std::move(one)); }
+        }
+        if (all->isEmpty()) { return false; }
+        execute(std::move(all));
+        return true;
+    }
+
+    bool EditorSession::removeComponentFromSelected(const std::string& typeId)
+    {
+        auto all = std::make_unique<CompositeCommand>("Remove " + typeId);
+        for (const Uuid& id : selectedWith(typeId))
+        {
+            auto one = std::make_unique<RemoveComponentCommand>(studio_.getScene(), studio_.getComponentRegistry(), id, typeId);
+            if (one->isValid()) { all->add(std::move(one)); }
+        }
+        if (all->isEmpty()) { return false; }
+        execute(std::move(all));
+        return true;
+    }
+
+    void EditorSession::setSelectedEnabled(bool enabled)
+    {
+        auto all = std::make_unique<CompositeCommand>(enabled ? "Enable" : "Disable");
+        for (const Uuid& id : studio_.getSelection())
+        {
+            auto one = std::make_unique<SetEntityEnabledCommand>(studio_.getScene(), id, enabled);
+            if (one->isValid()) { all->add(std::move(one)); }
+        }
+        if (!all->isEmpty()) { execute(std::move(all)); }
+    }
+
+    std::vector<Uuid> EditorSession::entitiesOnLayer(const std::string& layer) const
+    {
+        const std::string first = studio_.getProject().getLayers().front();
+        std::vector<Uuid> found;
+        for (const StudioEntity& entity : scene().getEntities())
+        {
+            const StudioComponent* holder = entity.findComponent(BuiltinComponentIds::kLayer);
+            const PropertyValue value = holder != nullptr ? holder->getProperty("layer") : PropertyValue{};
+            const std::string named = value.getType() == PropertyType::Enum ? value.get<PropertyValue::EnumValue>().name : std::string{};
+            if ((named.empty() ? first : named) == layer) { found.push_back(entity.getId()); }
+        }
+        return found;
+    }
+
+    bool EditorSession::setLayers(std::vector<std::string> layers)
+    {
+        auto command = std::make_unique<SetProjectLayersCommand>(studio_.getProject(), studio_.getComponentRegistry(), std::move(layers));
+        if (!command->isValid()) { return false; }
+        const SetProjectLayersCommand* made = command.get();
+        execute(std::move(command));
+        if (!made->wasSavedToDisk()) { studio_.log(LogSeverity::Warning, "The project file could not be written; the layers are changed until Studio is closed."); }
+        return true;
     }
 
     StudioNewBehaviourResult EditorSession::createBehaviour(const std::string& name, const Uuid& entity)

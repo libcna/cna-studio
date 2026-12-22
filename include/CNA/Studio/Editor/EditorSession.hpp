@@ -96,6 +96,27 @@ namespace CNA::Studio::Editor
         bool removeComponent(const Uuid& entity, const std::string& typeId);
         void setProperty(const Uuid& entity, const std::string& component, const std::string& property,
                          const PropertyValue& value, bool interaction = false);
+
+        /** @brief The selected entities that have @p component, the one the Inspector shows first. */
+        [[nodiscard]] std::vector<Uuid> selectedWith(const std::string& component) const;
+        /**
+         * @brief Sets a value on every selected entity that has the component, as one step.
+         *
+         * Of a value with several numbers only those are changed on the others that differ from what the
+         * first one has: three things of different heights moved to one X keep their heights.
+         * @param whole Gives all of them the value as it is.
+         */
+        void setPropertyOfSelected(const std::string& component, const std::string& property, const PropertyValue& value, bool interaction = false, bool whole = false);
+        /** @brief Adds the component to the selected entities that lack it. */
+        bool addComponentToSelected(const std::string& typeId);
+        bool removeComponentFromSelected(const std::string& typeId);
+        void setSelectedEnabled(bool enabled);
+
+        /** @brief The entities on one of the project's layers; those that name none are on the first. */
+        [[nodiscard]] std::vector<Uuid> entitiesOnLayer(const std::string& layer) const;
+        /** @brief Changes the project's layers. Entities keep the name they have. @return Whether anything changed. */
+        bool setLayers(std::vector<std::string> layers);
+
         /** @brief Writes a behaviour's source file and adds it to @p entity. */
         StudioNewBehaviourResult createBehaviour(const std::string& name, const Uuid& entity);
         /** @brief Turns a +Y down scene into a +Y up one, as one step that can be undone. */

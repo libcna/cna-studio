@@ -136,10 +136,12 @@ namespace CNA::Studio::Editor
         std::string text = std::to_string(session_.sceneRevision());
         if (entity == nullptr) { return text + assetSignature(); }
         text += session_.prefabInstanceOf(entity->getId()).toString();
+        for (const Uuid& id : session_.studio().getSelection()) { text += id.toString(); }
         text += entity->getId().toString();
+        for (const std::string& layer : session_.studio().getProject().getLayers()) { text += "/" + layer; }
         for (const StudioComponent& component : entity->getComponents())
         {
-            text += "|" + component.getTypeId();
+            text += "|" + component.getTypeId() + std::to_string(session_.selectedWith(component.getTypeId()).size());
             const ComponentDescriptor* type = session_.studio().getComponentRegistry().find(component.getTypeId());
             if (type == nullptr) { text += "?" + std::to_string(component.getProperties().size()); continue; }
             for (const PropertyDescriptor& property : type->properties)
@@ -186,9 +188,16 @@ namespace CNA::Studio::Editor
             return;
         }
         buildEntity(*entity);
-        buildPrefab(*entity);
-        for (const StudioComponent& component : entity->getComponents()) { buildComponent(*entity, component); }
-        buildAddButton(*entity);
+        const std::size_t count = session_.studio().getSelection().size();
+        if (count == 1) { buildPrefab(*entity); }
+        std::size_t left = 0;
+        for (const StudioComponent& component : entity->getComponents())
+        {
+            if (session_.selectedWith(component.getTypeId()).size() == count) { buildComponent(*entity, component); }
+            else { ++left; }
+        }
+        if (left > 0) { content_->getChildren().add(styled(std::make_shared<Label>("Components that not all of them have are not shown."), "hint")); }
+        buildAddButton();
     }
 
     void Inspector::buildEntity(const StudioEntity& entity)
@@ -198,11 +207,21 @@ namespace CNA::Studio::Editor
         enabled->setId("entity-enabled");
         enabled->setTooltip(std::make_shared<Tooltip>("Whether it takes part in the game"));
         enabled->setOnAction([this, id, box = enabled.get()](event::ActionEvent&) {
-            if (!*showing_) { session_.execute(std::make_unique<SetEntityEnabledCommand>(session_.studio().getScene(), id, box->isSelected())); }
+            if (!*showing_) { session_.setSelectedEnabled(box->isSelected()); }
         });
         auto name = std::make_shared<TextField>();
         name->setId("entity-name");
         grow(name);
+        if (const std::size_t count = session_.studio().getSelection().size(); count > 1)
+        {
+            name->setText(std::to_string(count) + " entities");
+            name->setDisable(true);
+            auto row = std::make_shared<HBox>(6, enabled, name);
+            row->setAlignment(geometry::Pos::CENTER_LEFT);
+            content_->getChildren().add(row);
+            rows_.push_back([this, id, box = enabled.get()] { if (const StudioEntity* now = session_.scene().findEntity(id)) { box->setSelected(now->isEnabled()); } });
+            return;
+        }
         const auto rename = [this, id, field = name.get()] {
             const StudioEntity* now = session_.scene().findEntity(id);
             if (now != nullptr && !session_.rename(id, field->getText())) { field->setText(now->getName()); }
@@ -254,7 +273,7 @@ namespace CNA::Studio::Editor
             auto remove = styled(std::make_shared<Button>("\u2715"), "flat");
             remove->setId("remove/" + typeId);
             remove->setTooltip(std::make_shared<Tooltip>("Remove the component"));
-            remove->setOnAction([this, id, typeId](event::ActionEvent&) { (void)session_.removeComponent(id, typeId); });
+            remove->setOnAction([this, typeId](event::ActionEvent&) { (void)session_.removeComponentFromSelected(typeId); });
             header->getChildren().add(remove);
         }
         auto body = std::make_shared<VBox>(4);
@@ -274,6 +293,12 @@ namespace CNA::Studio::Editor
             return;
         }
 
+        const bool several = session_.studio().getSelection().size() > 1;
+        if (several && typeId == BuiltinComponentIds::kTilemap)
+        {
+            addHint(*body, "Tilemaps are edited one at a time.");
+            return;
+        }
         for (const PropertyDescriptor& property : type->properties)
         {
             if (!property.appliesWhen.isAlways())
@@ -281,9 +306,28 @@ namespace CNA::Studio::Editor
                 const PropertyValue sibling = component.getPropertyOrDefault(property.appliesWhen.property, type);
                 if (!studioPropertyConditionMet(property, &sibling)) { continue; }
             }
-            Commit commit = [this, id, typeId, name = property.name](PropertyValue value, bool interaction) {
-                if (!*showing_) { session_.setProperty(id, typeId, name, value, interaction); }
+            Commit commit = [this, typeId, name = property.name](PropertyValue value, bool interaction) {
+                if (!*showing_) { session_.setPropertyOfSelected(typeId, name, value, interaction); }
             };
+            std::function<void()> reset;
+            std::function<bool()> differs, mixed;
+            if (several)
+            {
+                const auto any = [this, typeId, name = property.name](const auto& test) {
+                    const ComponentDescriptor* known = session_.studio().getComponentRegistry().find(typeId);
+                    const std::vector<Uuid> all = session_.selectedWith(typeId);
+                    return known != nullptr && std::any_of(all.begin(), all.end(), [&](const Uuid& one) { return test(session_.scene().findEntity(one)->findComponent(typeId)->getPropertyOrDefault(name, known)); });
+                };
+                reset = [this, typeId, name = property.name, first = property.defaultValue] { session_.setPropertyOfSelected(typeId, name, first, false, true); };
+                differs = [any, first = property.defaultValue] { return any([&](const PropertyValue& value) { return !(value == first); }); };
+                mixed = [this, any, id, typeId, name = property.name] {
+                    const StudioEntity* now = session_.scene().findEntity(id);
+                    const StudioComponent* holder = now != nullptr ? now->findComponent(typeId) : nullptr;
+                    if (holder == nullptr) { return false; }
+                    const PropertyValue shown = holder->getPropertyOrDefault(name, session_.studio().getComponentRegistry().find(typeId));
+                    return any([&](const PropertyValue& value) { return !(value == shown); });
+                };
+            }
             addProperty(*body, property, typeId + "/" + property.name, commit,
                         [this, id, typeId, name = property.name]() -> std::optional<PropertyValue> {
                             const StudioEntity* now = session_.scene().findEntity(id);
@@ -291,7 +335,7 @@ namespace CNA::Studio::Editor
                             const ComponentDescriptor* known = session_.studio().getComponentRegistry().find(typeId);
                             if (holder == nullptr || known == nullptr || known->findProperty(name) == nullptr) { return {}; }
                             return holder->getPropertyOrDefault(name, known);
-                        });
+                        }, several ? "Back to the default, all of them" : "Back to the default", reset, differs, mixed);
         }
         if (typeId == BuiltinComponentIds::kTilemap) { buildPalette(id, *body); }
         if (type->properties.empty() && !sourceOf(typeId).empty())
@@ -301,7 +345,7 @@ namespace CNA::Studio::Editor
     }
 
     void Inspector::addProperty(VBox& body, const PropertyDescriptor& property, const std::string& nodeId, const Commit& commit,
-                                std::function<std::optional<PropertyValue>()> read, const std::string& resetTip, std::function<void()> reset, std::function<bool()> differs)
+                                std::function<std::optional<PropertyValue>()> read, const std::string& resetTip, std::function<void()> reset, std::function<bool()> differs, std::function<bool()> mixed)
     {
         ValueEditor editor;
         if (property.readOnly)
@@ -328,28 +372,28 @@ namespace CNA::Studio::Editor
         auto row = std::make_shared<HBox>(4, label, editor.node, back);
         row->setAlignment(property.type == PropertyType::List ? geometry::Pos::TOP_LEFT : geometry::Pos::CENTER_LEFT);
         body.getChildren().add(row);
-        rows_.push_back([show = editor.show, read = std::move(read), differs = std::move(differs), raw = back.get(), first = property.defaultValue, fixed = property.readOnly] {
+        rows_.push_back([show = editor.show, read = std::move(read), differs = std::move(differs), mixed = std::move(mixed), title = label.get(), raw = back.get(), first = property.defaultValue, fixed = property.readOnly] {
             const std::optional<PropertyValue> value = read();
             if (!value) { return; }
             show(*value);
+            if (mixed) { title->pseudoClassStateChanged(css::PseudoClass::getPseudoClass("mixed"), mixed()); }
             raw->setVisible(!fixed && (differs ? differs() : !(*value == first)));
         });
     }
 
-    void Inspector::buildAddButton(const StudioEntity& entity)
+    void Inspector::buildAddButton()
     {
         auto add = std::make_shared<MenuButton>("Add Component");
         add->setId("add-component");
-        const Uuid id = entity.getId();
         const ComponentRegistry& registry = session_.studio().getComponentRegistry();
         std::map<std::string, std::map<std::string, std::string>> byCategory;
         for (const std::string& typeId : registry.getTypeIds())
         {
             const ComponentDescriptor* type = registry.find(typeId);
-            if (type->unique && entity.findComponent(typeId) != nullptr) { continue; }
+            if (type->unique && session_.selectedWith(typeId).size() == session_.studio().getSelection().size()) { continue; }
             byCategory[type->category.empty() ? "Other" : type->category][type->displayName] = typeId;
         }
-        if (session_.game().isAvailable())
+        if (session_.game().isAvailable() && session_.studio().getSelection().size() == 1)
         {
             auto behaviour = std::make_shared<MenuItem>("New C++ Behaviour\u2026");
             behaviour->setId("new-behaviour");
@@ -363,7 +407,7 @@ namespace CNA::Studio::Editor
             {
                 auto item = std::make_shared<MenuItem>(name);
                 item->setId("add/" + typeId);
-                item->setOnAction([this, id, typeId](event::ActionEvent&) { (void)session_.addComponent(id, typeId); });
+                item->setOnAction([this, typeId](event::ActionEvent&) { (void)session_.addComponentToSelected(typeId); });
                 menu->getItems().add(item);
             }
             add->getItems().add(menu);
