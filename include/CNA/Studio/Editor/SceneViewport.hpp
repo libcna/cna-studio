@@ -82,6 +82,8 @@ namespace CNA::Studio::Editor
         void focus();
         /** @brief A place for a new entity, in the scene's own coordinates: what the view is centred on. */
         [[nodiscard]] StudioVector3 placeForNew() const;
+        /** @brief The place under the pointer for something dropped there: on the ground, or on the plane of a 2D scene. */
+        [[nodiscard]] StudioVector3 placeAt(StudioVector2 at) const;
 
     private:
         enum class Action { None, Click, Look, Orbit, Pan, Gizmo };

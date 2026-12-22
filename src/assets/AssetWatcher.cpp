@@ -61,6 +61,16 @@ namespace CNA::Studio
         maxRecordsPerPoll_ = std::max<std::size_t>(1, records);
     }
 
+    void AssetWatcher::accept(AssetDatabase& assets, const Uuid& id)
+    {
+        AssetRecord* record = assets.findMutable(id);
+        if (record == nullptr) { return; }
+        const FileStamp stamp = stampOf(assets.resolvePath(record->sourcePath));
+        if (!stamp.exists) { return; }
+        record->sourceSize = stamp.size;
+        record->sourceModifiedTime = stamp.modifiedTime;
+    }
+
     AssetWatchResult AssetWatcher::poll(AssetDatabase& assets, double deltaSeconds)
     {
         AssetWatchResult result;

@@ -105,6 +105,9 @@ namespace CNA::Studio
         void setMaxRecordsPerPoll(std::size_t records);
         [[nodiscard]] std::size_t getMaxRecordsPerPoll() const { return maxRecordsPerPoll_; }
 
+        /** @brief Takes a file as it is now for known, because Studio itself has just written it. */
+        static void accept(AssetDatabase& assets, const Uuid& id);
+
         /**
          * @brief Advances the clock by @p deltaSeconds and polls when one is due.
          *

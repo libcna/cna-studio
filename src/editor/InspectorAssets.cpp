@@ -1,0 +1,324 @@
+// SPDX-License-Identifier: MS-PL
+//
+// What the Inspector shows of assets, prefabs and the scene itself.
+#include "Inspector.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+
+#include <CNAUI/scene/control/Button.hpp>
+#include <CNAUI/scene/control/Label.hpp>
+#include <CNAUI/scene/control/Tooltip.hpp>
+
+#include "CNA/Studio/Assets/AssetDatabase.hpp"
+#include "CNA/Studio/Assets/MaterialDocument.hpp"
+#include "CNA/Studio/Scene/SceneCommands.hpp"
+#include "Widgets.hpp"
+
+namespace CNA::Studio::Editor
+{
+    using namespace cnaui;
+    using namespace cnaui::scene::control;
+    using scene::layout::HBox;
+    using scene::layout::VBox;
+
+    namespace
+    {
+        StudioColor colourOf(const StudioVector3& v)
+        {
+            const auto channel = [](float part) { return static_cast<std::uint8_t>(std::lround(std::clamp(part, 0.0f, 1.0f) * 255.0f)); };
+            return {channel(v.x), channel(v.y), channel(v.z), 255};
+        }
+        StudioVector3 vectorOf(const StudioColor& c) { return {c.r / 255.0f, c.g / 255.0f, c.b / 255.0f}; }
+
+        PropertyDescriptor describe(std::string name, std::string display, PropertyType type, PropertyValue value, std::string tip, double low = 0.0, double high = 0.0)
+        {
+            PropertyDescriptor property;
+            property.name = std::move(name);
+            property.displayName = std::move(display);
+            property.type = type;
+            property.defaultValue = std::move(value);
+            property.tooltip = std::move(tip);
+            property.minimum = low;
+            property.maximum = high;
+            return property;
+        }
+
+        std::string nameOf(const PrefabOverride& one)
+        {
+            switch (one.kind)
+            {
+                case PrefabOverride::Kind::AddedEntity: return one.entityName + " (added)";
+                case PrefabOverride::Kind::RemovedEntity: return one.entityName + " (removed)";
+                case PrefabOverride::Kind::Property: break;
+            }
+            return one.entityName + "." + one.propertyName;
+        }
+
+        PropertyValue settingOf(const AssetRecord& asset, const PropertyDescriptor& property)
+        {
+            const JsonValue& stored = asset.importerSettings[property.name];
+            return stored.isNull() ? property.defaultValue : propertyValueFromJson(stored, property);
+        }
+        bool isSettingShown(const AssetRecord& asset, const ComponentDescriptor& importer, const PropertyDescriptor& property)
+        {
+            const PropertyDescriptor* other = property.appliesWhen.isAlways() ? nullptr : importer.findProperty(property.appliesWhen.property);
+            if (other == nullptr) { return true; }
+            const PropertyValue value = settingOf(asset, *other);
+            return studioPropertyConditionMet(property, &value);
+        }
+
+        /** @brief A field of a material, named as the file names it. */
+        struct MaterialField
+        {
+            PropertyDescriptor property;
+            std::function<PropertyValue(const MaterialDocument&)> get;
+            std::function<void(MaterialDocument&, const PropertyValue&)> set;
+        };
+
+        const std::vector<MaterialField>& materialFields()
+        {
+            static const std::vector<MaterialField> fields = [] {
+                const MaterialDocument fresh;
+                std::vector<MaterialField> made;
+                const auto add = [&](PropertyDescriptor property, auto get, auto set) {
+                    property.defaultValue = get(fresh);
+                    made.push_back({std::move(property), get, set});
+                };
+                const auto colour = [&](const char* name, const char* display, StudioVector3 MaterialDocument::* member, const char* tip) {
+                    add(describe(name, display, PropertyType::Color, {}, tip), [member](const MaterialDocument& m) { return PropertyValue{colourOf(m.*member)}; },
+                        [member](MaterialDocument& m, const PropertyValue& v) { m.*member = vectorOf(v.get<StudioColor>()); });
+                };
+                const auto number = [&](const char* name, const char* display, float MaterialDocument::* member, const char* tip) {
+                    add(describe(name, display, PropertyType::Float, {}, tip, 0.0, 1.0), [member](const MaterialDocument& m) { return PropertyValue{m.*member}; },
+                        [member](MaterialDocument& m, const PropertyValue& v) { m.*member = v.get<float>(); });
+                };
+                const auto texture = [&](const char* name, const char* display, Uuid MaterialDocument::* member, const char* tip) {
+                    PropertyDescriptor property = describe(name, display, PropertyType::AssetReference, {}, tip);
+                    property.assetType = toString(AssetType::Texture2D);
+                    add(std::move(property), [member](const MaterialDocument& m) { return PropertyValue{PropertyValue::AssetReference{m.*member}}; },
+                        [member](MaterialDocument& m, const PropertyValue& v) { m.*member = v.get<PropertyValue::AssetReference>().id; });
+                };
+                colour("diffuseColor", "Base Colour", &MaterialDocument::diffuseColor, "Multiplied with the base colour map.");
+                texture("diffuseTexture", "Base Colour Map", &MaterialDocument::diffuseTexture, "The picture on the surface.");
+                number("metallic", "Metallic", &MaterialDocument::metallic, "0 for plastic, wood or stone; 1 for metal.");
+                number("roughness", "Roughness", &MaterialDocument::roughness, "0 is a mirror, 1 is chalk.");
+                texture("metallicRoughnessTexture", "Metal/Rough Map", &MaterialDocument::metallicRoughnessTexture, "Roughness in green, metallic in blue.");
+                texture("normalTexture", "Normal Map", &MaterialDocument::normalTexture, "Fine relief without more triangles.");
+                texture("occlusionTexture", "Occlusion Map", &MaterialDocument::occlusionTexture, "Less light in corners, in red.");
+                colour("emissiveColor", "Emissive", &MaterialDocument::emissiveColor, "Light of its own. Multiplied with the emissive map.");
+                texture("emissiveTexture", "Emissive Map", &MaterialDocument::emissiveTexture, "Where the surface glows.");
+                PropertyDescriptor mode = describe("alphaMode", "Alpha Mode", PropertyType::Enum, {}, "Opaque ignores alpha, Mask cuts holes, Blend is see-through.");
+                mode.enumOptions = {"Opaque", "Mask", "Blend"};
+                add(std::move(mode), [](const MaterialDocument& m) { return PropertyValue{PropertyValue::EnumValue{m.alphaMode == MeshAlphaMode::Mask ? "Mask" : m.alphaMode == MeshAlphaMode::Blend ? "Blend" : "Opaque"}}; },
+                    [](MaterialDocument& m, const PropertyValue& v) {
+                        const std::string& name = v.get<PropertyValue::EnumValue>().name;
+                        m.alphaMode = name == "Mask" ? MeshAlphaMode::Mask : name == "Blend" ? MeshAlphaMode::Blend : MeshAlphaMode::Opaque;
+                    });
+                number("alpha", "Alpha", &MaterialDocument::alpha, "For Blend: 0 cannot be seen.");
+                number("alphaCutoff", "Alpha Cutoff", &MaterialDocument::alphaCutoff, "For Mask: what has less alpha is a hole.");
+                return made;
+            }();
+            return fields;
+        }
+    }
+
+    std::string Inspector::assetSignature() const
+    {
+        const StudioContext& studio = session_.studio();
+        const AssetRecord* asset = studio.getAssets().find(studio.getSelectedAsset());
+        if (asset == nullptr) { return "scene"; }
+        std::string text = asset->id.toString() + asset->sourcePath + (asset->sourcePresent ? "+" : "-") + std::to_string(studio.getAssets().getAll().size());
+        MaterialDocument material;
+        if (asset->type == AssetType::Material)
+        {
+            text += std::to_string(static_cast<int>(loadMaterialDocument(studio.getAssets(), asset->id, material))) + material.parent.toString();
+        }
+        if (const ComponentDescriptor* importer = studio.getImporterRegistry().find(asset->importerId))
+        {
+            for (const PropertyDescriptor& property : importer->properties) { text += isSettingShown(*asset, *importer, property) ? "+" : "-"; }
+        }
+        return text;
+    }
+
+    std::shared_ptr<VBox> Inspector::addSection(const std::string& title)
+    {
+        auto name = styled(std::make_shared<Label>(title), "component-title");
+        auto header = styled(std::make_shared<HBox>(4, name), "component-header");
+        auto body = styled(std::make_shared<VBox>(4), "component-body");
+        content_->getChildren().addAll(header, body);
+        return body;
+    }
+
+    void Inspector::addHint(VBox& body, const std::string& text, bool problem)
+    {
+        auto label = styled(std::make_shared<Label>(text), problem ? "problem" : "hint");
+        label->setWrapText(true);
+        body.getChildren().add(label);
+    }
+
+    void Inspector::buildScene()
+    {
+        addHint(*content_, "Nothing is selected.");
+        if (!session_.studio().hasProject() && session_.studio().getScenePath().empty()) { return; }
+        const auto body = addSection("Scene Environment");
+        const SceneEnvironment fresh;
+        const auto add = [&](PropertyDescriptor property, auto member) {
+            using Value = std::remove_cvref_t<decltype(fresh.*member)>;
+            property.defaultValue = PropertyValue{fresh.*member};
+            addProperty(*body, property, "scene/" + property.name,
+                        [this, member, name = property.displayName](PropertyValue value, bool interaction) {
+                            if (*showing_) { return; }
+                            SceneEnvironment next = session_.scene().getEnvironment();
+                            next.*member = value.get<Value>();
+                            session_.execute(std::make_unique<SetSceneEnvironmentCommand>(session_.studio().getScene(), next, name), interaction);
+                        },
+                        [this, member] { return std::optional<PropertyValue>{PropertyValue{session_.scene().getEnvironment().*member}}; });
+        };
+        add(describe("ambientColor", "Ambient Light", PropertyType::Color, {}, "Light that comes from everywhere."), &SceneEnvironment::ambientColor);
+        add(describe("fogEnabled", "Fog", PropertyType::Boolean, {}, "Far things fade into a colour."), &SceneEnvironment::fogEnabled);
+        add(describe("fogColor", "Fog Colour", PropertyType::Color, {}, "What they fade into."), &SceneEnvironment::fogColor);
+        add(describe("fogStart", "Fog Start", PropertyType::Float, {}, "How far from the camera the fog begins."), &SceneEnvironment::fogStart);
+        add(describe("fogEnd", "Fog End", PropertyType::Float, {}, "Where nothing else is seen any more."), &SceneEnvironment::fogEnd);
+    }
+
+    void Inspector::buildPrefab(const StudioEntity& entity)
+    {
+        const Uuid instance = session_.prefabInstanceOf(entity.getId());
+        if (!instance.isValid()) { return; }
+        const Uuid asset = getPrefabAssetOf(session_.scene(), instance);
+        const AssetRecord* record = session_.studio().getAssets().find(asset);
+        const auto body = addSection("Prefab " + (record != nullptr ? std::filesystem::path{record->sourcePath}.stem().string() : std::string{"(missing)"}));
+        auto state = styled(std::make_shared<Label>(), "hint");
+        state->setId("prefab-state");
+        state->setWrapText(true);
+        body->getChildren().add(state);
+        const auto button = [](const char* text, const char* id, const char* tip, std::function<void()> action) {
+            auto made = std::make_shared<Button>(text);
+            made->setId(id);
+            made->setTooltip(std::make_shared<Tooltip>(tip));
+            made->setOnAction([action = std::move(action)](event::ActionEvent&) { action(); });
+            return made;
+        };
+        auto apply = button("Apply", "prefab-apply", "Write what is different here into the prefab", [this, instance] { (void)session_.applyPrefab(instance); });
+        auto revert = button("Revert", "prefab-revert", "Make it like the prefab again", [this, instance] { (void)session_.revertPrefab(instance); });
+        auto show = button("Select", "prefab-select", "Select the whole instance", [this, instance] { session_.select(instance); });
+        show->setVisible(instance != entity.getId());
+        body->getChildren().add(std::make_shared<HBox>(6, apply, revert, show));
+        rows_.push_back([this, instance, state = state.get(), apply = apply.get(), revert = revert.get()] {
+            const std::vector<PrefabOverride> different = session_.prefabOverrides(instance);
+            std::string text = different.empty() ? "Like the prefab." : "Different here: ";
+            for (std::size_t i = 0; i < different.size() && i < 5; ++i) { text += (i > 0 ? ", " : "") + nameOf(different[i]); }
+            if (different.size() > 5) { text += " and " + std::to_string(different.size() - 5) + " more"; }
+            state->setText(text);
+            apply->setDisable(different.empty());
+            revert->setDisable(different.empty());
+        });
+    }
+
+    void Inspector::buildAsset(const AssetRecord& asset)
+    {
+        const std::filesystem::path path{asset.sourcePath};
+        auto name = styled(std::make_shared<Label>(path.filename().string()), "panel-title");
+        name->setId("asset-name");
+        content_->getChildren().add(name);
+        addHint(*content_, std::string{toString(asset.type)} + " in " + path.parent_path().generic_string());
+        if (!asset.sourcePresent) { addHint(*content_, "The file is missing. Put it back, or delete the asset.", true); return; }
+        if (asset.type == AssetType::Material) { buildMaterial(asset); }
+        else { buildImportSettings(asset); }
+    }
+
+    void Inspector::buildMaterial(const AssetRecord& asset)
+    {
+        const Uuid id = asset.id;
+        const auto body = addSection("Material");
+        MaterialDocument stated;
+        const MaterialLoadProblem problem = loadMaterialDocument(session_.studio().getAssets(), id, stated);
+        if (problem != MaterialLoadProblem::None)
+        {
+            // Nothing to edit: what would be written holds less than what is there.
+            addHint(*body, problem == MaterialLoadProblem::Unreadable ? "The file cannot be opened." : "The file is damaged, or a newer Studio wrote it.", true);
+            return;
+        }
+        const bool inherits = stated.parent.isValid();
+        const auto change = [this, id](const std::string& field, bool interaction, const std::function<void(MaterialDocument&)>& edit) {
+            MaterialDocument next;
+            if (*showing_ || loadMaterialDocument(session_.studio().getAssets(), id, next) != MaterialLoadProblem::None) { return; }
+            edit(next);
+            session_.setMaterial(id, next, field, interaction);
+        };
+
+        PropertyDescriptor parent = describe("parent", "Parent", PropertyType::AssetReference, PropertyValue{PropertyValue::AssetReference{}}, "A material whose values this one has, where it states none.");
+        parent.assetType = toString(AssetType::Material);
+        addProperty(*body, parent, "material/parent",
+                    [this, id, change](PropertyValue value, bool) {
+                        const Uuid chosen = value.get<PropertyValue::AssetReference>().id;
+                        if (*showing_) { return; }
+                        if (chosen == id || (chosen.isValid() && studioMaterialChainWouldLoop(session_.studio().getAssets(), id, chosen)))
+                        {
+                            session_.studio().log(LogSeverity::Error, "That material already inherits from this one.");
+                            seen_ = 0;  // Shows the parent there is.
+                            return;
+                        }
+                        change("parent", false, [&](MaterialDocument& next) {
+                            // A material without a parent states everything. What it looks like stays when it gets one.
+                            if (!next.parent.isValid() && chosen.isValid())
+                            {
+                                const MaterialDocument fresh;
+                                for (const MaterialField& field : materialFields()) { if (!(field.get(next) == field.get(fresh))) { next.overridden.insert(field.property.name); } }
+                            }
+                            next.parent = chosen;
+                        });
+                    },
+                    [this, id]() -> std::optional<PropertyValue> {
+                        MaterialDocument now;
+                        if (loadMaterialDocument(session_.studio().getAssets(), id, now) != MaterialLoadProblem::None) { return {}; }
+                        return PropertyValue{PropertyValue::AssetReference{now.parent}};
+                    });
+
+        for (const MaterialField& field : materialFields())
+        {
+            const std::string key = field.property.name;
+            const auto commit = [change, &field, key](PropertyValue value, bool interaction) {
+                change(field.property.displayName, interaction, [&](MaterialDocument& next) {
+                    field.set(next, value);
+                    if (next.parent.isValid()) { next.overridden.insert(key); }
+                });
+            };
+            const auto read = [this, id, &field]() -> std::optional<PropertyValue> {
+                MaterialDocument now;
+                if (resolveMaterialDocument(session_.studio().getAssets(), id, now) == MaterialResolveProblem::Unreadable) { return {}; }
+                return field.get(now);
+            };
+            if (!inherits) { addProperty(*body, field.property, "material/" + key, commit, read); continue; }
+            addProperty(*body, field.property, "material/" + key, commit, read, "Back to the parent's value",
+                        [change, key, &field] { change(field.property.displayName, false, [&](MaterialDocument& next) { next.overridden.erase(key); }); },
+                        [this, id, key] {
+                            MaterialDocument now;
+                            (void)loadMaterialDocument(session_.studio().getAssets(), id, now);
+                            return now.overridden.contains(key);
+                        });
+        }
+    }
+
+    void Inspector::buildImportSettings(const AssetRecord& asset)
+    {
+        const Uuid id = asset.id;
+        const ComponentDescriptor* importer = asset.importerId.empty() ? nullptr : session_.studio().getImporterRegistry().find(asset.importerId);
+        if (importer == nullptr || importer->properties.empty()) { return; }
+        const auto body = addSection(importer->displayName.empty() ? "Import Settings" : importer->displayName);
+        for (const PropertyDescriptor& property : importer->properties)
+        {
+            if (!isSettingShown(asset, *importer, property)) { continue; }
+            addProperty(*body, property, "import/" + property.name,
+                        [this, id, name = property.name](PropertyValue value, bool interaction) {
+                            if (!*showing_) { session_.setImportSetting(id, name, value, interaction); }
+                        },
+                        [this, id, property]() -> std::optional<PropertyValue> {
+                            const AssetRecord* now = session_.studio().getAssets().find(id);
+                            return now != nullptr ? std::optional<PropertyValue>{settingOf(*now, property)} : std::nullopt;
+                        });
+        }
+    }
+}

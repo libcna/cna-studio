@@ -83,6 +83,7 @@ namespace CNA::Studio::Editor
         const std::uint64_t scene = session_.sceneRevision();
         window_->update(static_cast<float>(time.getElapsedGameTimeProperty().getTotalSecondsProperty()));
         if (scene != session_.sceneRevision()) { painter_->scene().invalidate({}); }
+        for (const Uuid& asset : session_.takeChangedAssets()) { painter_->scene().invalidate(asset); }
         for (const std::string& problem : painter_->scene().takeProblems()) { session_.studio().log(LogSeverity::Warning, problem); }
         Game::Update(time);
     }

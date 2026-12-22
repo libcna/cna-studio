@@ -17,12 +17,15 @@
 #include <CNAUI/scene/control/TabPane.hpp>
 #include <CNAUI/scene/control/ToggleButton.hpp>
 #include <CNAUI/scene/control/TreeView.hpp>
+#include <CNAUI/scene/control/Menu.hpp>
 #include <CNAUI/scene/layout/BorderPane.hpp>
 #include <CNAUI/scene/layout/Pane.hpp>
 #include <CNAUI/scene/layout/StackPane.hpp>
+#include <CNAUI/scene/layout/VBox.hpp>
 #include <CNAUI/stage/FileChooser.hpp>
 #include <CNAUI/stage/Stage.hpp>
 
+#include "AssetPane.hpp"
 #include "CodePane.hpp"
 #include "Inspector.hpp"
 #include "CNA/Studio/Editor/SceneViewport.hpp"
@@ -67,6 +70,7 @@ namespace CNA::Studio::Editor
         void openCode(const std::string& path, const std::optional<TextPosition>& at = {});
         [[nodiscard]] CodeWorkspace& code() { return code_; }
         [[nodiscard]] CodePane& codePane() { return codePane_; }
+        [[nodiscard]] AssetPane& assetPane() { return assetPane_; }
 
         /** @brief Asks about unsaved changes, then calls @p go unless the user cancels. */
         void whenSaved(std::function<void()> go);
@@ -87,13 +91,20 @@ namespace CNA::Studio::Editor
         void refreshTree();
         void refreshSelection();
         void refreshToolbar();
-        void refreshAssets();
+        /** @brief The projects opened last, on the start page and in the File menu. */
+        void refreshRecent();
+        void offerRecovery();
         void refreshConsole();
         void refreshProblems();
 
         void openProject();
         void newProject();
         void openScene();
+        void openRecent(const std::string& path);
+        void askName(const std::string& title, const std::string& question, const std::string& name, std::function<void(const std::string&)> done);
+        void importAssets(const std::string& folder);
+        /** @brief What is dropped on the picture or on a row of the tree. */
+        [[nodiscard]] bool dropAsset(const cnaui::scene::input::DragEvent& event, const std::optional<StudioVector2>& at, const Uuid& onto);
         void saveAs(std::function<void()> then = {});
         void save(std::function<void()> then = {});
         void askToSave(const std::string& question, std::function<void()> save, std::function<void()> discard);
@@ -113,6 +124,7 @@ namespace CNA::Studio::Editor
         Inspector inspector_;
         CodeWorkspace code_;
         CodePane codePane_;
+        AssetPane assetPane_;
         bool coding_ = false;
 
         std::shared_ptr<cnaui::scene::Scene> scene_;
@@ -123,7 +135,7 @@ namespace CNA::Studio::Editor
         std::shared_ptr<cnaui::scene::control::TreeView<EntityRow>> tree_;
         std::unordered_map<Uuid, TreeItemPtr> items_;
         std::shared_ptr<cnaui::scene::control::TabPane> panels_;
-        std::shared_ptr<cnaui::scene::control::ListView<std::string>> assets_, console_, problems_, buildLog_;
+        std::shared_ptr<cnaui::scene::control::ListView<std::string>> console_, problems_, buildLog_;
         std::shared_ptr<cnaui::scene::control::Tab> problemsTab_;
         std::shared_ptr<cnaui::scene::control::Label> status_, viewStatus_;
         std::shared_ptr<cnaui::scene::control::Button> undo_, redo_, play_, pause_, step_, stop_;
@@ -142,7 +154,11 @@ namespace CNA::Studio::Editor
 
         std::uint64_t seen_ = 0, seenScene_ = 0, seenLog_ = 0;
         std::string seenTitle_;
-        std::string seenAssets_;
+        bool seenRecent_ = false;
+        std::uint64_t recentScene_ = 0;
+        std::uint64_t offered_ = 0;  ///< The scene whose unsaved work was offered.
+        std::shared_ptr<cnaui::scene::layout::VBox> recent_;
+        std::shared_ptr<cnaui::scene::control::Menu> recentMenu_;
         std::optional<GameWorkflow::State> seenGame_;
         bool syncing_ = false;
         std::set<char> flying_;

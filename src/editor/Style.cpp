@@ -8,6 +8,7 @@ namespace CNA::Studio::Editor
         constexpr const char* kStyle = R"css(
 .root {
     -fx-base: #3a3f47;
+    -fx-hover-base: #464c56;
     -fx-background: #25282d;
     -fx-control-inner-background: #1d2024;
     -fx-control-inner-background-alt: #202328;
@@ -45,6 +46,9 @@ namespace CNA::Studio::Editor
 .code-tab:selected { -fx-background-color: #1b1e22; -fx-text-fill: #e4e8ee; -fx-border-color: #4f93d6 transparent transparent transparent; }
 .code-foot { -fx-padding: 3 8 3 8; -fx-background-color: -fx-background; }
 .code-foot .label:problem { -fx-text-fill: #ff8a80; }
+.asset-letters { -fx-background-color: #31353c; -fx-background-radius: 3; -fx-min-width: 26; -fx-min-height: 26; -fx-alignment: center; -fx-font-size: 11px; -fx-text-fill: #b8bec8; }
+.list-cell:missing { -fx-opacity: 0.5; }
+.recent { -fx-alignment: center-left; }
 .start-title { -fx-font-size: 28px; -fx-font-weight: bold; }
 )css";
         std::string address = "data:text/css,";

@@ -5,9 +5,11 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <utility>
 
 #include "CNA/Studio/Assets/AssetCommands.hpp"
 #include "CNA/Studio/Assets/AssetDatabase.hpp"
+#include "CNA/Studio/Assets/AssetReimport.hpp"
 #include "CNA/Studio/PrefabWorkflow.hpp"
 #include "CNA/Studio/Scene/AssetDrop.hpp"
 #include "CNA/Studio/Scene/BuiltinComponents.hpp"
@@ -56,6 +58,12 @@ namespace CNA::Studio::Editor
 
     namespace
     {
+        constexpr const char* kPlace[] = {"position", "rotation"};
+        bool isPlace(const std::string& component, const std::string& property)
+        {
+            return component == BuiltinComponentIds::kTransform && std::find(std::begin(kPlace), std::end(kPlace), property) != std::end(kPlace);
+        }
+
         /** @brief Differs when a file was added to or taken from a folder. Far cheaper than a scan. */
         std::string folderTimes(const fs::path& top)
         {
@@ -73,8 +81,11 @@ namespace CNA::Studio::Editor
     void EditorSession::rescanAssets()
     {
         const std::string folder = studio_.getProject().getAssetDirectory();
-        for (const std::string& warning : studio_.getAssets().scan(folder).warnings) { studio_.log(LogSeverity::Warning, warning); }
+        // Before the scan: what appears during it is then found by the next one, which a scan that
+        // wrote sidecars brings about anyway.
         folderTimes_ = folderTimes(studio_.getAssets().resolvePath(folder));
+        for (const std::string& warning : studio_.getAssets().scan(folder).warnings) { studio_.log(LogSeverity::Warning, warning); }
+        (void)imports_.request(studioAssetsNeedingReimport(studio_.getAssets()));
         assetChanged({});
     }
 
@@ -95,12 +106,20 @@ namespace CNA::Studio::Editor
                                            [this](const Uuid& asset) { (void)game_.send(StudioMessage::makeReloadAsset(asset)); }};
         const StudioAssetReloadResult result = studioPollAssetChanges(watcher_, studio_, sinks, seconds);
         if (result.removed > 0) { assetChanged({}); }
+        if (!result.needsReimport.empty()) { (void)imports_.request(result.needsReimport); }
+        (void)jobs_.drain();
+        (void)imports_.pump(jobs_, studio_.getAssets());
+        if (std::exchange(seenImports_, imports_.getReadCount()) != imports_.getReadCount()) { ++assetRevision_; changed(); }
+        for (const StudioImportFailure& failure : imports_.takeFailures())
+        {
+            const std::string text = "'" + failure.sourcePath + "' could not be read: " + failure.reason;
+            if (toldFailures_.insert(text).second) { studio_.log(LogSeverity::Warning, text); }
+        }
         sinceScan_ += seconds;
         if (sinceScan_ < 2.0) { return; }
         sinceScan_ = 0.0;
         const std::string now = folderTimes(studio_.getAssets().resolvePath(studio_.getProject().getAssetDirectory()));
-        if (folderTimes_.empty()) { folderTimes_ = now; }
-        else if (now != folderTimes_) { rescanAssets(); }
+        if (now != folderTimes_) { rescanAssets(); }
     }
 
     void EditorSession::selectAsset(const Uuid& asset)
@@ -210,6 +229,7 @@ namespace CNA::Studio::Editor
         const AssetRecord* record = studio_.getAssets().find(asset);
         if (record == nullptr) { return; }
         execute(std::make_unique<SetMaterialCommand>(studio_.getAssets().resolvePath(record->sourcePath), material, field), interaction);
+        AssetWatcher::accept(studio_.getAssets(), asset);
         assetChanged(asset);
         (void)game_.send(StudioMessage::makeReloadAsset(asset));
     }
@@ -259,6 +279,38 @@ namespace CNA::Studio::Editor
         return made;
     }
 
+    std::vector<AssetUsage> EditorSession::usesOf(const Uuid& asset)
+    {
+        AssetDependencyIndex index;
+        (void)index.build(studio_.getAssets(), studio_.getComponentRegistry());
+        // What is edited now stands for its file.
+        const fs::path root = studio_.getProject().getRootPath();
+        const std::string path = studio_.getScenePath().empty() ? std::string{} : fs::path{studio_.getScenePath()}.lexically_relative(root).generic_string();
+        const AssetRecord* own = studio_.getAssets().findByPath(path);
+        index.observeScene(scene(), own != nullptr ? own->id : scene().getSceneId(), path.empty() ? scene().getName() : path);
+        return index.referencedBy(asset);
+    }
+
+    bool EditorSession::assignMaterial(const Uuid& entity, const Uuid& material)
+    {
+        const StudioEntity* target = scene().findEntity(entity);
+        const AssetRecord* record = studio_.getAssets().find(material);
+        if (target == nullptr || record == nullptr || record->type != AssetType::Material) { return false; }
+        for (const StudioComponent& component : target->getComponents())
+        {
+            const ComponentDescriptor* type = studio_.getComponentRegistry().find(component.getTypeId());
+            if (type == nullptr) { continue; }
+            for (const PropertyDescriptor& property : type->properties)
+            {
+                if (property.type != PropertyType::AssetReference || property.assetType != toString(AssetType::Material)) { continue; }
+                setProperty(entity, component.getTypeId(), property.name, PropertyValue{PropertyValue::AssetReference{material}});
+                select(entity);
+                return true;
+            }
+        }
+        return false;
+    }
+
     Uuid EditorSession::createPrefab(const Uuid& entity)
     {
         if (!studio_.hasProject() || scene().findEntity(entity) == nullptr) { return {}; }
@@ -279,13 +331,18 @@ namespace CNA::Studio::Editor
     std::vector<PrefabOverride> EditorSession::prefabOverrides(const Uuid& instance)
     {
         const PrefabDocument* prefab = studio_.getDocuments().prefab(studio_.getAssets(), getPrefabAssetOf(scene(), instance), studio_.getComponentRegistry());
-        return prefab == nullptr ? std::vector<PrefabOverride>{} : findPrefabOverrides(scene(), instance, *prefab, studio_.getComponentRegistry());
+        if (prefab == nullptr) { return {}; }
+        std::vector<PrefabOverride> different = findPrefabOverrides(scene(), instance, *prefab, studio_.getComponentRegistry());
+        // Where an instance stands is its own affair.
+        std::erase_if(different, [&](const PrefabOverride& one) { return one.entityId == instance && isPlace(one.componentTypeId, one.propertyName); });
+        return different;
     }
 
     bool EditorSession::applyPrefab(const Uuid& instance)
     {
         const Uuid asset = getPrefabAssetOf(scene(), instance);
         if (!attempt(std::make_unique<ApplyPrefabInstanceCommand>(studio_.getScene(), studio_.getAssets(), studio_.getComponentRegistry(), instance))) { return false; }
+        AssetWatcher::accept(studio_.getAssets(), asset);
         assetChanged(asset);
         return true;
     }
@@ -296,7 +353,15 @@ namespace CNA::Studio::Editor
         if (prefab == nullptr) { return false; }
         auto command = std::make_unique<RevertPrefabInstanceCommand>(studio_.getScene(), instance, *prefab);
         if (!command->isValid()) { return false; }
-        execute(std::move(command));
+        auto all = std::make_unique<CompositeCommand>(command->getDescription());
+        all->add(std::move(command));
+        const StudioComponent* transform = scene().findEntity(instance)->findComponent(BuiltinComponentIds::kTransform);
+        for (const char* property : kPlace)
+        {
+            if (transform == nullptr || !transform->hasProperty(property)) { continue; }
+            all->add(std::make_unique<SetPropertyCommand>(studio_.getScene(), instance, BuiltinComponentIds::kTransform, property, transform->getProperty(property)));
+        }
+        execute(std::move(all));
         return true;
     }
 }

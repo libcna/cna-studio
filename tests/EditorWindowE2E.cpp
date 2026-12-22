@@ -9,6 +9,7 @@
 // The scenario runs in a thread of its own. It reads the editor only through ask() and until(), which
 // run in the editor's thread between two frames.
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -18,6 +19,7 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <sstream>
@@ -25,6 +27,7 @@
 
 #include <CNAUI/scene/Parent.hpp>
 #include <CNAUI/scene/control/Labeled.hpp>
+#include <CNAUI/scene/control/ListView.hpp>
 #include <CNAUI/scene/control/TextField.hpp>
 #include <CNAUI/stage/Window.hpp>
 
@@ -168,7 +171,7 @@ namespace
         ::Window otherWindow()
         {
             ::Window found = 0;
-            for (int i = 0; i < 600 && found == 0; ++i)
+            for (int i = 0; i < 200 && found == 0; ++i)
             {
                 ::Window root = 0, parent = 0;
                 ::Window* children = nullptr;
@@ -182,7 +185,7 @@ namespace
                 if (children != nullptr) { XFree(children); }
                 std::this_thread::sleep_for(std::chrono::milliseconds{50});
             }
-            if (found == 0) { throw Failure{"no window appears"}; }
+            if (found == 0) { shoot("failed"); throw Failure{"no window appears"}; }
             return found;
         }
         /** @brief What a window manager would do on a click; there is none here. */
@@ -392,6 +395,130 @@ namespace
         hand.until("dropping an entity on another makes it its child", [&] { return named(editor, "Box")->getParentId() == named(editor, "Player")->getId(); });
         hand.press("ctrl+z");
         hand.until("which undo takes back", [&] { return !named(editor, "Box")->getParentId().isValid() && near(vectorOf(editor, "Box", "position").x, crateAt.x); });
+    }
+
+    /** @brief Milestone 3: assets are made, imported, dragged into the scene and edited; prefabs follow their instances. */
+    void assets(Hand& hand, const fs::path& work)
+    {
+        EditorGame& editor = hand.editor();
+        const fs::path folder = work / "MovingCube" / "Assets";
+        const auto database = [&]() -> const AssetDatabase& { return editor.session().studio().getAssets(); };
+        const auto rowOf = [&](const std::string& name) { return hand.find(name, [name](const cnaui::scene::Node& node) {
+            const auto* cell = dynamic_cast<const cnaui::scene::control::ListCell<AssetRow>*>(&node);
+            return cell != nullptr && !cell->isEmpty() && cell->getItem().name == name;
+        }); };
+
+        hand.click("asset-new-material");
+        hand.until("a new material is selected and shown", [&] { return database().find(editor.session().studio().getSelectedAsset()) != nullptr && Hand::textIn("material/metallic") == "0"; });
+        hand.fill("material/metallic", "0.7");
+        hand.until("its file has what was typed", [&] {
+            MaterialDocument material;
+            return loadMaterialDocument(database(), editor.session().studio().getSelectedAsset(), material) == MaterialLoadProblem::None && near(material.metallic, 0.7f);
+        });
+
+        // As if another program had exported them.
+        fs::create_directories(folder / "Props");
+        fs::copy_file(work / "HelloSprites/Assets/Models/Crate.gltf", folder / "Props/Crate.gltf");
+        fs::copy_file(work / "HelloSprites/Assets/Textures/player.png", folder / "Props/face.png");
+        hand.click(hand.find("the new folder", [](const cnaui::scene::Node& node) {
+            const auto* cell = dynamic_cast<const cnaui::scene::control::TreeCell<FolderRow>*>(&node);
+            return cell != nullptr && !cell->isEmpty() && cell->getItem().path == "Assets/Props";
+        }));
+        hand.until("files that appear in the folder are listed", [&] { return database().findByPath("Assets/Props/Crate.gltf") != nullptr && editor.window().assetPane().folder() == "Assets/Props"; });
+        hand.until("with a small picture", [&] { return editor.window().assetPane().pictureCount() == 1; });
+        hand.shoot("assets");
+
+        const auto ground = [&](float x, float z) { return hand.ask([&] { return onScreen(editor, {x, 0.0f, z}); }); };
+        const auto before = hand.ask([&] { return editor.drawn().triangles; });
+        hand.drag(rowOf("Crate.gltf"), ground(-2.0f, 1.0f));
+        hand.until("a model dropped on the picture stands there", [&] {
+            const StudioVector3 at = vectorOf(editor, "Crate", "position");
+            return selected(editor) == "Crate" && near(at.x, -2.0f, 0.1f) && near(at.y, 0.0f) && near(at.z, 1.0f, 0.1f);
+        });
+        hand.until("and is drawn", [&] { return editor.drawn().triangles > before; });
+        // It was made for a scene that counts in pixels, and stands over everything.
+        for (const char* axis : {"X", "Y", "Z"}) { hand.fill(std::string{"CNA.Transform/scale/"} + axis, "0.02"); }
+
+        hand.fill("asset-search", "New Mat");
+        hand.drag(rowOf("New Material.cnamaterial"), hand.ask([&] { return onScreen(editor, {0.0f, 0.5f, 0.0f}); }));
+        const auto materialOf = [&](const std::string& name) {
+            const StudioComponent* mesh = named(editor, name)->findComponent(BuiltinComponentIds::kMeshRenderer);
+            return mesh->getProperty("material").get<PropertyValue::AssetReference>().id;
+        };
+        const Uuid material = hand.ask([&] { return database().findByPath("Assets/New Material.cnamaterial")->id; });
+        hand.until("a material dropped on the cube is the cube's", [&] { return selected(editor) == "Cube" && materialOf("Cube") == material; });
+
+        // The texture goes from the list into the material's field.
+        hand.click(rowOf("New Material.cnamaterial"));
+        hand.until("the material is shown again", [&] { return Hand::textIn("material/roughness") == "1"; });
+        hand.fill("asset-search", "face");
+        hand.drag(rowOf("face.png"), hand.find("material/diffuseTexture", Hand::id("material/diffuseTexture")));
+        hand.until("a texture dropped on a field is taken", [&] {
+            MaterialDocument now;
+            return loadMaterialDocument(database(), material, now) == MaterialLoadProblem::None && now.diffuseTexture == database().findByPath("Assets/Props/face.png")->id;
+        });
+        hand.frames(5);
+        hand.shoot("material");
+
+        // A prefab, and an instance that differs.
+        hand.click(hand.find("Cube", Hand::text("Cube")), 3);
+        hand.clickText("Create Prefab");
+        hand.until("the cube is an instance of a new prefab", [&] { return database().findByPath("Assets/Prefabs/Cube.cnaprefab") != nullptr && Hand::search(Hand::id("prefab-state")) != nullptr; });
+        hand.fill("asset-search", "Cube");
+        hand.drag(rowOf("Cube.cnaprefab"), ground(2.0f, 1.0f));
+        const auto count = [&] {
+            const auto& all = editor.session().scene().getEntities();
+            return std::count_if(all.begin(), all.end(), [&](const StudioEntity& entity) { return getPrefabAssetOf(editor.session().scene(), entity.getId()).isValid(); });
+        };
+        hand.until("the prefab can be placed", [&] { return count() == 2; });
+        const Uuid second = hand.ask([&] { return editor.session().studio().getPrimarySelection(); });
+        const auto state = [] {
+            const auto* label = dynamic_cast<const cnaui::scene::control::Labeled*>(Hand::search(Hand::id("prefab-state")));
+            return label != nullptr ? label->getText() : std::string{};
+        };
+        const auto scaleOf = [&](const Uuid& id) { return editor.session().scene().findEntity(id)->findComponent(BuiltinComponentIds::kTransform)->getProperty("scale").get<StudioVector3>(); };
+        hand.fill("CNA.Transform/scale/Y", "3");
+        hand.until("the Inspector tells what differs", [&] { return near(scaleOf(second).y, 3.0f) && state().find("scale") != std::string::npos; });
+        hand.shoot("prefab");
+        hand.click("prefab-revert");
+        hand.until("Revert takes it back", [&] { return near(scaleOf(second).y, 1.0f) && state() == "Like the prefab."; });
+
+        // Names: a dialog of its own window, and the file with its sidecar.
+        hand.fill("asset-search", "face");
+        hand.click(rowOf("face.png"));
+        hand.press("F2");
+        (void)hand.find("the question for a name", Hand::id("name"));
+        hand.press("ctrl+a");
+        hand.type("smile.png");
+        hand.press("Return");
+        hand.until("F2 renames the asset", [&] { return fs::exists(folder / "Props/smile.png") && !fs::exists(folder / "Props/face.png"); });
+        hand.fill("asset-search", "smile");
+        hand.click(rowOf("smile.png"));
+        hand.press("Delete");
+        (void)hand.find("a question", Hand::text("'smile.png' is used. Delete it?"));
+        hand.shoot("used");
+        hand.press("Escape");
+        hand.frames(3);
+        hand.until("an asset in use is not deleted without a question", [&] { return fs::exists(folder / "Props/smile.png"); });
+
+        hand.press("ctrl+s");
+        hand.until("the scene is saved", [&] { return !editor.session().isModified(); });
+    }
+
+    /** @brief Studio ended with unsaved work: the start page leads back to it. */
+    void recovery(Hand& hand, const fs::path&)
+    {
+        EditorGame& editor = hand.editor();
+        hand.shoot("start");
+        hand.click("recent/MovingCube");
+        hand.until("the project opens", [&] { return named(editor, "Cube") != nullptr; });
+        (void)hand.find("the question", Hand::text("Recover unsaved work?"));
+        hand.shoot("question");
+        hand.press("Return");
+        hand.until("the unsaved entity is back", [&] { return named(editor, "Forgotten") != nullptr && editor.session().isModified(); });
+        hand.press("ctrl+s");
+        hand.until("and is saved", [&] { return !editor.session().isModified() && !editor.session().recovery().hasRecoverable(); });
+        hand.shoot("recovered");
     }
 
     /** @brief Milestone 2, by hand: a project from the dialog, a behaviour, Play, a live edit, Stop. */
@@ -631,15 +758,31 @@ int main(int argc, char** argv)
         else if (argument.starts_with("--graphics=")) { graphics = argument.substr(11); }
         else { scenario = argument; }
     }
-    if (work.empty() || (scenario != "editing" && scenario != "behaviour" && scenario != "code")) { std::cerr << "usage: SCENARIO --work-dir=DIRECTORY\n"; return 2; }
+    const std::map<std::string, void (*)(Hand&, const fs::path&)> scenarios{{"editing", editing}, {"assets", assets}, {"recovery", recovery}, {"code", writing}, {"behaviour", behaviour}};
+    if (work.empty() || (!scenarios.contains(scenario))) { std::cerr << "usage: SCENARIO --work-dir=DIRECTORY\n"; return 2; }
     fs::remove_all(work);
     fs::create_directories(work);
+
+    // Not the settings and the unsaved work of whoever runs this.
+    ::setenv("XDG_CONFIG_HOME", (work / "config").c_str(), 1);
+    ::setenv("XDG_STATE_HOME", (work / "state").c_str(), 1);
 
     EditorSession session;
     if (scenario != "behaviour")
     {
         for (const char* example : {"MovingCube", "HelloSprites"}) { fs::copy(examples / example, work / example, fs::copy_options::recursive); }
-        if (!session.openProject((work / "MovingCube" / "MovingCube.cnaproject").string())) { std::cerr << "the example does not open\n"; return 1; }
+        const std::string project = (work / "MovingCube" / "MovingCube.cnaproject").string();
+        if (scenario == "recovery")
+        {
+            // An editor that is gone before anything was saved.
+            EditorSession earlier;
+            earlier.recovery().setIntervalSeconds(0.001);
+            if (!earlier.openProject(project)) { std::cerr << "the example does not open\n"; return 1; }
+            (void)earlier.rename(earlier.create("mesh.sphere", {}, StudioVector3{2.0f, 0.5f, 0.0f}), "Forgotten");
+            std::this_thread::sleep_for(std::chrono::milliseconds{20});
+            earlier.poll();
+        }
+        else if (!session.openProject(project)) { std::cerr << "the example does not open\n"; return 1; }
     }
     CNA::GraphicsRendererType renderer{};
     if (!graphics.empty() && CNA::tryParseGraphicsRendererName(graphics, renderer)) { CNA::GraphicsRendererSelection::SetPreferred(renderer); }
@@ -659,7 +802,7 @@ int main(int argc, char** argv)
                     try
                     {
                         hand->focusWindow();
-                        (scenario == "editing" ? editing : scenario == "code" ? writing : behaviour)(*hand, work);
+                        scenarios.at(scenario)(*hand, work);
                     }
                     catch (const Failure& failure) { std::cerr << "FAILED: " << failure.what << std::endl; code = 1; }
                     catch (const std::exception& error) { std::cerr << "FAILED: " << error.what() << std::endl; code = 1; }

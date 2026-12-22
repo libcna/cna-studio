@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <filesystem>
 
+#include "CNA/Studio/Assets/AssetReimport.hpp"
 #include "CNA/Studio/Project/ProjectCreation.hpp"
 #include "CNA/Studio/Project/ProjectTemplate.hpp"
 #include "CNA/Studio/Scene/BuiltinComponents.hpp"
@@ -29,8 +30,15 @@ namespace CNA::Studio::Editor
         const bool opened = studio_.openProject(path, &problem);
         if (!opened) { studio_.log(LogSeverity::Error, "Cannot open '" + path + "': " + problem); }
         folderTimes_.clear();
+        toldFailures_.clear();
+        (void)imports_.cancel(jobs_);
         assetChanged({});
-        if (opened) { (void)recovery_.scan(); }
+        if (opened)
+        {
+            (void)imports_.request(studioAssetsNeedingReimport(studio_.getAssets()));
+            (void)recovery_.scan();
+            (void)recent_.remember(studio_.getProject().getFilePath(), studio_.getProject().getName(), std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()));
+        }
         ++sceneRevision_;
         changed();
         return opened;

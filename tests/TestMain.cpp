@@ -28,6 +28,9 @@ int main(int argc, char** argv)
         std::filesystem::temp_directory_path(ignored) / ("cna-studio-tests-" + std::to_string(::getpid()));
     std::filesystem::create_directories(place, ignored);
     ::setenv("TMPDIR", place.c_str(), 1);
+    // Nor does a test write into the user's settings and recovered work.
+    ::setenv("XDG_CONFIG_HOME", (place / "config").c_str(), 1);
+    ::setenv("XDG_STATE_HOME", (place / "state").c_str(), 1);
     const int result = CnaStudioTest::runAll(selection);
     std::filesystem::remove_all(place, ignored);
     return result;

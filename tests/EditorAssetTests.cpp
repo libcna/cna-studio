@@ -138,7 +138,8 @@ CNA_STUDIO_TEST(APrefabIsMadePlacedOverriddenAppliedAndReverted)
     auto overrides = it.session.prefabOverrides(other);
     CNA_STUDIO_EXPECT(std::any_of(overrides.begin(), overrides.end(), isColour));
     CNA_STUDIO_EXPECT(it.session.revertPrefab(other));
-    CNA_STUDIO_EXPECT(colourOf(other) == plain);
+    CNA_STUDIO_EXPECT(colourOf(other) == plain && it.session.prefabOverrides(other).empty());
+    CNA_STUDIO_EXPECT(it.session.scene().findEntity(other)->findComponent(BuiltinComponentIds::kTransform)->getProperty("position").get<StudioVector3>() == (StudioVector3{5, 0, 0}));
     CNA_STUDIO_EXPECT(it.session.undo());
     CNA_STUDIO_EXPECT(colourOf(other) == red);
     CNA_STUDIO_EXPECT(it.session.applyPrefab(other));
@@ -155,7 +156,14 @@ CNA_STUDIO_TEST(FilesThatOtherProgramsAddOrChangeAreNoticed)
     fs::create_directories(it.root / "Assets/New");
     fs::copy_file(kExamples / "Textures/player.png", it.root / "Assets/New/outside.png");
     it.pollFor(2600);
-    CNA_STUDIO_EXPECT(it.session.studio().getAssets().findByPath("Assets/New/outside.png") != nullptr);
+    const AssetRecord* found = it.session.studio().getAssets().findByPath("Assets/New/outside.png");
+    CNA_STUDIO_EXPECT(found != nullptr && !it.session.isImporting());
+    CNA_STUDIO_EXPECT(!found->importerSettings["pixelSize"].isNull());
+    // What Studio wrote beside it is not taken for another change.
+    it.pollFor(2200);
+    const std::uint64_t settled = it.session.assetRevision();
+    it.pollFor(2200);
+    CNA_STUDIO_EXPECT_EQ(it.session.assetRevision(), settled);
 }
 
 CNA_STUDIO_TEST(WorkThatWasNotSavedIsOfferedAgain)

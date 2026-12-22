@@ -510,7 +510,9 @@ if(CNA_STUDIO_WITH_CNA AND CNA_STUDIO_BUILD_EDITOR)
         src/editor/CodePane.cpp
         src/editor/CodeView.cpp
         src/editor/EditorGame.cpp
+        src/editor/AssetPane.cpp
         src/editor/EditorWindow.cpp
+        src/editor/InspectorAssets.cpp
         src/editor/Inspector.cpp
         src/editor/Style.cpp
         src/editor/ViewPainter.cpp)

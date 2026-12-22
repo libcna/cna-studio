@@ -23,6 +23,7 @@
 #include "CNA/Studio/Scene/EntityArchetypes.hpp"
 #include "CNA/Studio/Scene/SceneCommands.hpp"
 #include "Style.hpp"
+#include "Widgets.hpp"
 
 namespace CNA::Studio::Editor
 {
@@ -41,15 +42,6 @@ namespace CNA::Studio::Editor
 
     namespace
     {
-        MenuItemPtr menuItem(const std::string& text, const std::string& id, const std::string& keys, std::function<void()> action)
-        {
-            auto item = std::make_shared<MenuItem>(text);
-            item->setId(id);
-            if (!keys.empty()) { item->setAccelerator(KeyCombination::keyCombination(keys)); }
-            item->setOnAction([action = std::move(action)](event::ActionEvent&) { action(); });
-            return item;
-        }
-
         template <typename ButtonType_ = Button>
         std::shared_ptr<ButtonType_> toolButton(const std::string& text, const std::string& id, const std::string& tip, std::function<void()> action)
         {
@@ -78,7 +70,7 @@ namespace CNA::Studio::Editor
         class EntityCell final : public cell::TextFieldTreeCell<EntityRow>
         {
         public:
-            explicit EntityCell(std::function<bool(const Uuid&, const Uuid&)> move)
+            EntityCell(std::function<bool(const Uuid&, const Uuid&)> move, std::function<bool(const scene::input::DragEvent&, const Uuid&)> dropAsset)
                 : TextFieldTreeCell(util::StringConverter<EntityRow>::of([](const EntityRow& row) { return row.name; },
                                                                          [](const std::string& text) { return EntityRow{{}, text, true}; }))
             {
@@ -89,13 +81,18 @@ namespace CNA::Studio::Editor
                     event.consume();
                 });
                 setOnDragOver([this](DragEvent& event) {
-                    if (entityOf(event).isValid()) { event.acceptTransferModes(TransferMode::MOVE); pseudoClassStateChanged(css::PseudoClass::getPseudoClass("drop"), true); }
+                    if (draggedThing(event, "entity").isValid() || draggedThing(event, "asset").isValid())
+                    {
+                        event.acceptTransferModes(TransferMode::MOVE, TransferMode::COPY); pseudoClassStateChanged(css::PseudoClass::getPseudoClass("drop"), true);
+                    }
                     event.consume();
                 });
                 setOnDragExited([this](DragEvent&) { pseudoClassStateChanged(css::PseudoClass::getPseudoClass("drop"), false); });
-                setOnDragDropped([this, move = std::move(move)](DragEvent& event) {
+                setOnDragDropped([this, move = std::move(move), dropAsset = std::move(dropAsset)](DragEvent& event) {
                     // Onto the empty space below the rows makes it a root.
-                    event.setDropCompleted(move(entityOf(event), isEmpty() ? Uuid{} : getItem().id));
+                    const Uuid onto = isEmpty() ? Uuid{} : getItem().id;
+                    const Uuid entity = draggedThing(event, "entity");
+                    event.setDropCompleted(entity.isValid() ? move(entity, onto) : dropAsset(event, onto));
                     event.consume();
                 });
             }
@@ -105,14 +102,6 @@ namespace CNA::Studio::Editor
             {
                 TextFieldTreeCell::updateItem(row, empty);
                 pseudoClassStateChanged(css::PseudoClass::getPseudoClass("off"), !empty && !row.enabled);
-            }
-
-        private:
-            static Uuid entityOf(const scene::input::DragEvent& event)
-            {
-                if (!event.getDragboard().hasString()) { return {}; }
-                const std::string text = event.getDragboard().getString();
-                return text.starts_with("entity:") ? Uuid::parse(text.substr(7)) : Uuid{};
             }
         };
 
@@ -132,7 +121,7 @@ namespace CNA::Studio::Editor
     }
 
     EditorWindow::EditorWindow(EditorSession& session, SceneViewport& view, stage::Stage& stage)
-        : session_(session), view_(view), stage_(stage), inspector_(session), code_(session), codePane_(code_)
+        : session_(session), view_(view), stage_(stage), inspector_(session), code_(session), codePane_(code_), assetPane_(session)
     {
         inspector_.onNewBehaviour = [this] { newBehaviour(); };
         inspector_.onOpenSource = [this](const std::string& path) { openCode(path); };
@@ -195,9 +184,11 @@ namespace CNA::Studio::Editor
     NodePtr EditorWindow::buildMenus()
     {
         const auto line = [] { return std::make_shared<SeparatorMenuItem>(); };
+        recentMenu_ = std::make_shared<Menu>("Open _Recent");
+        recentMenu_->setId("open-recent");
         auto file = std::make_shared<Menu>("_File");
         file->getItems().addAll(menuItem("_New Project\u2026", "new-project", "Shortcut+Shift+N", [this] { newProject(); }),
-                                menuItem("_Open Project\u2026", "open-project", "Shortcut+Shift+O", [this] { openProject(); }), line(),
+                                menuItem("_Open Project\u2026", "open-project", "Shortcut+Shift+O", [this] { openProject(); }), recentMenu_, line(),
                                 menuItem("New 3D Scene", "new-scene-3d", "Shortcut+N", [this] { whenSaved([this] { session_.newScene("Untitled", SceneCoordinates::YUp); }); }),
                                 menuItem("New 2D Scene", "new-scene-2d", "", [this] { whenSaved([this] { session_.newScene("Untitled", SceneCoordinates::YDown); }); }),
                                 menuItem("Open _Scene\u2026", "open-scene", "Shortcut+O", [this] { openScene(); }),
@@ -270,7 +261,8 @@ namespace CNA::Studio::Editor
         tree_->setFixedCellSize(24);
         tree_->getSelectionModel()->setSelectionMode(SelectionMode::MULTIPLE);
         tree_->setCellFactory([this](TreeView<EntityRow>&) {
-            return std::make_shared<EntityCell>([this](const Uuid& entity, const Uuid& parent) { return session_.reparent(entity, parent); });
+            return std::make_shared<EntityCell>([this](const Uuid& entity, const Uuid& parent) { return session_.reparent(entity, parent); },
+                                                [this](const scene::input::DragEvent& event, const Uuid& parent) { return dropAsset(event, {}, parent); });
         });
         tree_->setOnEditCommit([this](TreeView<EntityRow>::EditEvent& event) { (void)session_.rename(event.getTreeItem()->getValue().id, event.getNewValue().name); });
         subscriptions_.emplace_back(tree_->getSelectionModel()->getSelectedIndices().subscribe([this] {
@@ -293,6 +285,7 @@ namespace CNA::Studio::Editor
                                                   menuItem("Rename", "rename", "", [this] { renameInTree(); }),
                                                   menuItem("Duplicate", "duplicate-entity", "", [this] { session_.duplicateSelection(); }),
                                                   menuItem("Make Root", "make-root", "", [this] { (void)session_.reparent(session_.studio().getPrimarySelection(), {}); }),
+                                                  menuItem("Create Prefab", "create-prefab", "", [this] { (void)session_.createPrefab(session_.studio().getPrimarySelection()); }),
                                                   std::make_shared<SeparatorMenuItem>(), menuItem("Delete", "delete-entity", "", [this] { session_.deleteSelection(); }));
         tree_->setContextMenu(menu);
 
@@ -337,6 +330,14 @@ namespace CNA::Studio::Editor
             view_.wheel(at(event), static_cast<float>(event.getDeltaY() / event.getMultiplierY()));
             event.consume();
         });
+        area_->setOnDragOver([this](scene::input::DragEvent& event) {
+            if (view_.mode() != ViewMode::Game && (event.getDragboard().hasFiles() || draggedThing(event, "asset").isValid()))
+            {
+                event.acceptTransferModes(scene::input::TransferMode::COPY);
+            }
+            event.consume();
+        });
+        area_->setOnDragDropped([this, at](scene::input::DragEvent& event) { event.setDropCompleted(dropAsset(event, at(event), {})); event.consume(); });
         area_->setOnKeyPressed([this](KeyEvent& event) {
             if (event.isControlDown() || event.isAltDown() || event.isMetaDown()) { return; }
             const std::string name = event.getText();
@@ -368,7 +369,6 @@ namespace CNA::Studio::Editor
 
     NodePtr EditorWindow::buildPanels()
     {
-        assets_ = makeList("assets", "The project has no assets.");
         console_ = makeList("console", "Nothing has been said.");
         problems_ = makeList("problems", "No problems.");
         buildLog_ = makeList("build-log", "The game has not been built.");
@@ -378,18 +378,25 @@ namespace CNA::Studio::Editor
             return made;
         };
         problemsTab_ = tab("Problems", problems_);
-        panels_ = std::make_shared<TabPane>(tab("Assets", assets_), tab("Console", console_), tab("Build", buildLog_), problemsTab_);
+        panels_ = std::make_shared<TabPane>(tab("Assets", assetPane_.node()), tab("Console", console_), tab("Build", buildLog_), problemsTab_);
         panels_->setId("panels");
         panels_->setTabClosingPolicy(TabPane::TabClosingPolicy::UNAVAILABLE);
         problems_->setOnMouseClicked([this](MouseEvent&) { openProblem(problems_->getSelectionModel()->getSelectedIndex()); });
-        assets_->setOnMouseClicked([this](MouseEvent& event) {
-            if (event.getClickCount() != 2) { return; }
-            const std::string path = assets_->getSelectionModel()->getSelectedItem();
-            if (path.ends_with(".cnascene"))
-            {
-                whenSaved([this, path] { (void)session_.openScene(session_.studio().getAssets().resolvePath(path)); });
-            }
-        });
+        assetPane_.onOpenScene = [this](const std::string& path) {
+            whenSaved([this, path] { (void)session_.openScene(session_.studio().getAssets().resolvePath(path)); });
+        };
+        assetPane_.onPlace = [this](const Uuid& asset) { view_.refresh(); (void)session_.placeAsset(asset, view_.placeForNew()); };
+        assetPane_.onImport = [this] { importAssets(assetPane_.folder()); };
+        assetPane_.onAskName = [this](const std::string& question, const std::string& name, std::function<void(const std::string&)> done) { askName("Assets", question, name, std::move(done)); };
+        assetPane_.onConfirm = [this](const std::string& question, const std::string& text, std::function<void()> go) {
+            static const ButtonType kDelete{"Delete", ButtonBar::ButtonData::OK_DONE};
+            auto alert = std::make_shared<Alert>(Alert::AlertType::CONFIRMATION, text, std::vector<ButtonType>{kDelete, ButtonType::CANCEL});
+            alert->setHeaderText(question);
+            alert->initOwner(&stage_);
+            alert->setOnHidden([this, go = std::move(go), raw = alert.get()](DialogEvent&) { if (raw->getResult() == kDelete) { later(go); } });
+            dialog_ = alert;
+            alert->show();
+        };
         return panels_;
     }
 
@@ -407,7 +414,10 @@ namespace CNA::Studio::Editor
         open->setOnAction([this](event::ActionEvent&) { openProject(); });
         auto buttons = std::make_shared<HBox>(10, fresh, open);
         buttons->setAlignment(geometry::Pos::CENTER);
-        auto box = std::make_shared<VBox>(16, title, text, buttons);
+        recent_ = std::make_shared<VBox>(4);
+        recent_->setId("recent");
+        recent_->setMaxWidth(520);
+        auto box = std::make_shared<VBox>(16, title, text, buttons, recent_);
         box->setAlignment(geometry::Pos::CENTER);
         box->getStyleClass().add("panel");
         return box;
@@ -450,9 +460,11 @@ namespace CNA::Studio::Editor
             seen_ = session_.revision();
             refreshTree();
             refreshSelection();
-            refreshAssets();
             inspector_.refresh();
         }
+        assetPane_.update();
+        refreshRecent();
+        offerRecovery();
         refreshToolbar();
         refreshConsole();
         if (seenGame_ != session_.game().state() || session_.game().state() == GameWorkflow::State::Building)
@@ -555,14 +567,51 @@ namespace CNA::Studio::Editor
         stop_->setDisable(state == State::Idle);
     }
 
-    void EditorWindow::refreshAssets()
+    void EditorWindow::refreshRecent()
     {
-        std::vector<std::string> paths;
-        for (const auto& [path, id] : session_.studio().getAssets().getPathIndex())
+        if (std::exchange(seenRecent_, true) && seenScene_ == recentScene_) { return; }
+        recentScene_ = seenScene_;
+        recent_->getChildren().clear();
+        recentMenu_->getItems().clear();
+        const std::vector<StudioRecentProject> projects = session_.recent().load();
+        if (!projects.empty()) { recent_->getChildren().add(styled(std::make_shared<Label>("Recent"), "panel-title")); }
+        for (std::size_t i = 0; i < projects.size() && i < 8; ++i)
         {
-            if (!std::filesystem::path{path}.filename().string().starts_with(".")) { paths.push_back(path); }
+            const StudioRecentProject& project = projects[i];
+            auto open = styled(std::make_shared<Button>(project.name + "   " + project.directory()), "recent");
+            open->setId("recent/" + project.name);
+            open->setMaxWidth(1e6);
+            open->setTooltip(std::make_shared<Tooltip>(project.available ? project.path : project.problem));
+            open->setDisable(!project.available);
+            open->setOnAction([this, path = project.path](event::ActionEvent&) { openRecent(path); });
+            recent_->getChildren().add(open);
+            auto item = menuItem(project.name + "   " + project.directory(), "", "", [this, path = project.path] { openRecent(path); });
+            item->setMnemonicParsing(false);
+            item->setDisable(!project.available);
+            recentMenu_->getItems().add(item);
         }
-        replace(*assets_, std::move(paths));
+        recentMenu_->setDisable(projects.empty());
+    }
+
+    void EditorWindow::offerRecovery()
+    {
+        const RecoverySnapshot* snapshot = session_.recovery().recoverable();
+        if (snapshot == nullptr || offered_ == session_.sceneRevision() || (dialog_ != nullptr && dialog_->isShowing())) { return; }
+        offered_ = session_.sceneRevision();
+        static const ButtonType kRecover{"Recover", ButtonBar::ButtonData::OK_DONE};
+        static const ButtonType kDiscard{"Discard", ButtonBar::ButtonData::NO};
+        auto alert = std::make_shared<Alert>(Alert::AlertType::CONFIRMATION, "Studio ended before '" + snapshot->sceneName + "' was saved. What was there on " + formatRecoveryTime(snapshot->savedAtSeconds)
+                                                                                  + " can be shown again. The file does not change until you save.",
+                                             std::vector<ButtonType>{kRecover, kDiscard, ButtonType::CANCEL});
+        alert->setHeaderText("Recover unsaved work?");
+        alert->initOwner(&stage_);
+        alert->setOnHidden([this, raw = alert.get()](DialogEvent&) {
+            const std::optional<ButtonType> answer = raw->getResult();
+            if (answer == kRecover) { later([this] { (void)session_.recover(); offered_ = session_.sceneRevision(); }); }
+            else if (answer == kDiscard) { later([this] { (void)session_.recovery().discard(); }); }
+        });
+        dialog_ = alert;
+        alert->show();
     }
 
     void EditorWindow::refreshConsole()
@@ -748,6 +797,69 @@ namespace CNA::Studio::Editor
                 if (path && !session_.openProject(path->string())) { tell("The project was not opened.", session_.log().entries().back().message); }
             });
         });
+    }
+
+    void EditorWindow::openRecent(const std::string& path)
+    {
+        whenSaved([this, path] {
+            if (!session_.openProject(path)) { tell("The project was not opened.", session_.log().entries().back().message); }
+        });
+    }
+
+    void EditorWindow::askName(const std::string& title, const std::string& question, const std::string& name, std::function<void(const std::string&)> done)
+    {
+        auto dialog = std::make_shared<TextInputDialog>(name);
+        dialog->setTitle(title);
+        dialog->setHeaderText("");
+        dialog->setContentText(question);
+        dialog->getEditor()->setId("name");
+        dialog->initOwner(&stage_);
+        dialog->setOnHidden([this, done = std::move(done), raw = dialog.get()](DialogEvent&) {
+            if (const std::optional<std::string> answer = raw->getResult()) { later([done, answer = *answer] { done(answer); }); }
+        });
+        dialog_ = dialog;
+        dialog->show();
+    }
+
+    void EditorWindow::importAssets(const std::string& folder)
+    {
+        if (!session_.studio().hasProject()) { return; }
+        chooser_.setTitle("Import files");
+        chooser_.getExtensionFilters().setAll(stage::FileChooser::ExtensionFilter("All files", "*.*"));
+        chooser_.showOpenMultipleDialog(&stage_, [this, folder](std::vector<std::filesystem::path> paths) {
+            std::vector<std::string> names;
+            for (const std::filesystem::path& path : paths) { names.push_back(path.string()); }
+            if (!names.empty()) { (void)session_.importFiles(names, folder); }
+        });
+    }
+
+    bool EditorWindow::dropAsset(const scene::input::DragEvent& event, const std::optional<StudioVector2>& at, const Uuid& onto)
+    {
+        std::vector<Uuid> assets;
+        if (event.getDragboard().hasFiles())
+        {
+            std::vector<std::string> paths;
+            for (const std::filesystem::path& path : event.getDragboard().getFiles()) { paths.push_back(path.string()); }
+            assets = session_.importFiles(paths, assetPane_.folder());
+        }
+        else if (const Uuid asset = draggedThing(event, "asset"); asset.isValid()) { assets.push_back(asset); }
+        bool done = false;
+        for (const Uuid& asset : assets)
+        {
+            const AssetRecord* record = session_.studio().getAssets().find(asset);
+            if (record == nullptr) { continue; }
+            if (record->type == AssetType::Material)
+            {
+                const Uuid target = at ? view_.pick(*at) : onto;
+                if (session_.assignMaterial(target, asset)) { done = true; }
+                else { session_.studio().log(LogSeverity::Warning, "Drop a material onto a mesh or a model."); }
+                continue;
+            }
+            // Below a parent the place is counted from it, so there it begins at the parent itself.
+            const StudioVector3 place = at ? view_.placeAt(*at) : onto.isValid() ? StudioVector3{} : view_.placeForNew();
+            done = session_.placeAsset(asset, place, onto).isValid() || done;
+        }
+        return done;
     }
 
     void EditorWindow::newProject()

@@ -12,13 +12,18 @@
 
 #include <chrono>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "CNA/Studio/Assets/AssetDependencies.hpp"
 #include "CNA/Studio/Assets/AssetWatcher.hpp"
+#include "CNA/Studio/Assets/ImportJobs.hpp"
 #include "CNA/Studio/Assets/MaterialDocument.hpp"
+#include "CNA/Studio/Core/StudioJobs.hpp"
 #include "CNA/Studio/GameWorkflow.hpp"
+#include "CNA/Studio/Project/RecentProjects.hpp"
 #include "CNA/Studio/Scene/PrefabCommands.hpp"
 #include "CNA/Studio/StudioContext.hpp"
 #include "CNA/Studio/StudioRecovery.hpp"
@@ -101,6 +106,11 @@ namespace CNA::Studio::Editor
         /** @brief Puts a texture, model or prefab into the scene. @return The new entity. */
         Uuid placeAsset(const Uuid& asset, const std::optional<StudioVector3>& position = {}, const Uuid& parent = {});
 
+        /** @brief Where an asset is used, the scene as it is now included. Reads the project's files. */
+        [[nodiscard]] std::vector<AssetUsage> usesOf(const Uuid& asset);
+        /** @brief Gives an entity a material. @return False when no component takes one. */
+        bool assignMaterial(const Uuid& entity, const Uuid& material);
+
         /** @brief Makes a prefab of an entity and what is below it; the entity becomes its first instance. */
         Uuid createPrefab(const Uuid& entity);
         /** @brief The instance that an entity belongs to, or nothing. */
@@ -112,11 +122,15 @@ namespace CNA::Studio::Editor
 
         /** @brief Assets whose files changed since the last call; what was drawn from them is out of date. */
         [[nodiscard]] std::vector<Uuid> takeChangedAssets() { return std::exchange(changedAssets_, {}); }
+        /** @brief Sizes and formats of new or changed files are being read. */
+        [[nodiscard]] bool isImporting() const { return imports_.isRunning() || imports_.getQueuedCount() > 0; }
         [[nodiscard]] std::uint64_t assetRevision() const { return assetRevision_; }
 
         // --- Work that was not saved when Studio ended ------------------------------------------------
 
         [[nodiscard]] StudioRecoverySession& recovery() { return recovery_; }
+        /** @brief The projects opened last, the newest first. */
+        [[nodiscard]] const StudioRecentProjectsStore& recent() const { return recent_; }
         /** @brief Shows the scene as it was when Studio ended. */
         bool recover();
 
@@ -141,7 +155,12 @@ namespace CNA::Studio::Editor
         StudioContext studio_;
         GameWorkflow game_{studio_};
         StudioRecoverySession recovery_{studio_};
+        StudioRecentProjectsStore recent_{StudioRecentProjectsStore::defaultPath()};
         AssetWatcher watcher_;
+        StudioImportQueue imports_;
+        std::uint64_t seenImports_ = 0;
+        std::set<std::string> toldFailures_;
+        StudioJobSystem jobs_{StudioJobMode::Threaded, 1};  ///< After what its jobs report to, so that it ends first.
         std::vector<Uuid> changedAssets_;
         std::uint64_t assetRevision_ = 1;
         std::chrono::steady_clock::time_point lastPoll_ = std::chrono::steady_clock::now();

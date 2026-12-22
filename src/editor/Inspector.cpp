@@ -23,30 +23,17 @@
 #include "CNA/Studio/Scene/BuiltinComponents.hpp"
 #include "CNA/Studio/Scene/SceneCommands.hpp"
 #include "CNA/Studio/Scene/SceneTransform.hpp"
+#include "Widgets.hpp"
 
 namespace CNA::Studio::Editor
 {
     using namespace cnaui;
     using namespace cnaui::scene::control;
     using scene::layout::HBox;
-    using scene::layout::Priority;
     using scene::layout::VBox;
 
     namespace
     {
-        template <typename NodeType>
-        std::shared_ptr<NodeType> styled(std::shared_ptr<NodeType> node, const char* style)
-        {
-            node->getStyleClass().add(style);
-            return node;
-        }
-
-        void grow(const std::shared_ptr<scene::layout::Region>& node)
-        {
-            node->setMaxWidth(1e6);
-            HBox::setHgrow(node, Priority::ALWAYS);
-        }
-
         /** @brief A number that is typed, or dragged by its name. Handlers share it; it owns no node. */
         struct NumberField
         {
@@ -147,7 +134,8 @@ namespace CNA::Studio::Editor
     {
         const StudioEntity* entity = session_.scene().findEntity(session_.studio().getPrimarySelection());
         std::string text = std::to_string(session_.sceneRevision());
-        if (entity == nullptr) { return text; }
+        if (entity == nullptr) { return text + assetSignature(); }
+        text += session_.prefabInstanceOf(entity->getId()).toString();
         text += entity->getId().toString();
         for (const StudioComponent& component : entity->getComponents())
         {
@@ -191,10 +179,12 @@ namespace CNA::Studio::Editor
         const StudioEntity* entity = session_.scene().findEntity(session_.studio().getPrimarySelection());
         if (entity == nullptr)
         {
-            content_->getChildren().add(styled(std::make_shared<Label>("Nothing is selected."), "hint"));
+            if (const AssetRecord* asset = session_.studio().getAssets().find(session_.studio().getSelectedAsset())) { buildAsset(*asset); }
+            else { buildScene(); }
             return;
         }
         buildEntity(*entity);
+        buildPrefab(*entity);
         for (const StudioComponent& component : entity->getComponents()) { buildComponent(*entity, component); }
         buildAddButton(*entity);
     }
@@ -289,37 +279,58 @@ namespace CNA::Studio::Editor
                 const PropertyValue sibling = component.getPropertyOrDefault(property.appliesWhen.property, type);
                 if (!studioPropertyConditionMet(property, &sibling)) { continue; }
             }
-            const std::string nodeId = typeId + "/" + property.name;
             Commit commit = [this, id, typeId, name = property.name](PropertyValue value, bool interaction) {
                 if (!*showing_) { session_.setProperty(id, typeId, name, value, interaction); }
             };
-            ValueEditor editor = makeEditor(property, nodeId, commit);
-            if (property.readOnly) { editor.node->setDisable(true); }
-
-            auto label = std::make_shared<Label>(property.displayName.empty() ? property.name : property.displayName);
-            label->getStyleClass().add("property-name");
-            label->setPrefWidth(110);
-            label->setMinWidth(110);
-            if (!property.tooltip.empty()) { label->setTooltip(std::make_shared<Tooltip>(property.tooltip)); }
-            auto reset = styled(std::make_shared<Button>("\u21ba"), "flat");
-            reset->setId(nodeId + "/reset");
-            reset->setTooltip(std::make_shared<Tooltip>("Back to the default"));
-            reset->setOnAction([commit, value = property.defaultValue](event::ActionEvent&) { commit(value, false); });
-            auto row = std::make_shared<HBox>(4, label, editor.node, reset);
-            row->setAlignment(property.type == PropertyType::List ? geometry::Pos::TOP_LEFT : geometry::Pos::CENTER_LEFT);
-            body->getChildren().add(row);
-
-            rows_.push_back([this, id, typeId, name = property.name, show = editor.show, back = reset.get(), readOnly = property.readOnly] {
-                const StudioEntity* now = session_.scene().findEntity(id);
-                const StudioComponent* holder = now != nullptr ? now->findComponent(typeId) : nullptr;
-                const ComponentDescriptor* known = session_.studio().getComponentRegistry().find(typeId);
-                const PropertyDescriptor* described = known != nullptr ? known->findProperty(name) : nullptr;
-                if (holder == nullptr || described == nullptr) { return; }
-                const PropertyValue value = holder->getPropertyOrDefault(name, known);
-                show(value);
-                back->setVisible(!readOnly && !(value == described->defaultValue));
-            });
+            addProperty(*body, property, typeId + "/" + property.name, commit,
+                        [this, id, typeId, name = property.name]() -> std::optional<PropertyValue> {
+                            const StudioEntity* now = session_.scene().findEntity(id);
+                            const StudioComponent* holder = now != nullptr ? now->findComponent(typeId) : nullptr;
+                            const ComponentDescriptor* known = session_.studio().getComponentRegistry().find(typeId);
+                            if (holder == nullptr || known == nullptr || known->findProperty(name) == nullptr) { return {}; }
+                            return holder->getPropertyOrDefault(name, known);
+                        });
         }
+        if (type->properties.empty() && !sourceOf(typeId).empty())
+        {
+            body->getChildren().add(styled(std::make_shared<Label>("It has no fields. Fields the class declares appear after the next build."), "hint"));
+        }
+    }
+
+    void Inspector::addProperty(VBox& body, const PropertyDescriptor& property, const std::string& nodeId, const Commit& commit,
+                                std::function<std::optional<PropertyValue>()> read, const std::string& resetTip, std::function<void()> reset, std::function<bool()> differs)
+    {
+        ValueEditor editor;
+        if (property.readOnly)
+        {
+            auto text = std::make_shared<Label>();
+            text->setId(nodeId);
+            grow(text);
+            editor = {text, [raw = text.get()](const PropertyValue& value) {
+                          const std::string shown = value.toDisplayString();
+                          raw->setText(shown.empty() ? "\u2013" : shown);
+                      }};
+        }
+        else { editor = makeEditor(property, nodeId, commit); }
+        auto label = std::make_shared<Label>(property.displayName.empty() ? property.name : property.displayName);
+        label->getStyleClass().add("property-name");
+        label->setPrefWidth(110);
+        label->setMinWidth(110);
+        label->setTooltip(std::make_shared<Tooltip>(property.tooltip.empty() ? label->getText() : property.tooltip));
+        auto back = styled(std::make_shared<Button>("\u21ba"), "flat");
+        back->setId(nodeId + "/reset");
+        back->setTooltip(std::make_shared<Tooltip>(resetTip));
+        if (!reset) { reset = [commit, value = property.defaultValue] { commit(value, false); }; }
+        back->setOnAction([reset = std::move(reset)](event::ActionEvent&) { reset(); });
+        auto row = std::make_shared<HBox>(4, label, editor.node, back);
+        row->setAlignment(property.type == PropertyType::List ? geometry::Pos::TOP_LEFT : geometry::Pos::CENTER_LEFT);
+        body.getChildren().add(row);
+        rows_.push_back([show = editor.show, read = std::move(read), differs = std::move(differs), raw = back.get(), first = property.defaultValue, fixed = property.readOnly] {
+            const std::optional<PropertyValue> value = read();
+            if (!value) { return; }
+            show(*value);
+            raw->setVisible(!fixed && (differs ? differs() : !(*value == first)));
+        });
     }
 
     void Inspector::buildAddButton(const StudioEntity& entity)
@@ -555,7 +566,21 @@ namespace CNA::Studio::Editor
                     if (wanted.empty() || wanted == toString(asset->type)) { options.emplace_back(asset->sourcePath, PropertyValue::AssetReference{asset->id}); }
                 }
                 std::sort(options.begin() + 1, options.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-                return makeChoice(id, std::move(options), std::move(commit));
+                ValueEditor editor = makeChoice(id, std::move(options), commit);
+                const auto fits = [this, wanted](const scene::input::DragEvent& event) {
+                    const AssetRecord* asset = session_.studio().getAssets().find(draggedThing(event, "asset"));
+                    return asset != nullptr && (wanted.empty() || wanted == toString(asset->type)) ? asset->id : Uuid{};
+                };
+                editor.node->setOnDragOver([fits](scene::input::DragEvent& event) {
+                    if (fits(event).isValid()) { event.acceptTransferModes(scene::input::TransferMode::COPY); event.consume(); }
+                });
+                editor.node->setOnDragDropped([fits, commit](scene::input::DragEvent& event) {
+                    const Uuid asset = fits(event);
+                    if (asset.isValid()) { commit(PropertyValue{PropertyValue::AssetReference{asset}}, false); }
+                    event.setDropCompleted(asset.isValid());
+                    event.consume();
+                });
+                return editor;
             }
             case PropertyType::EntityReference:
             {
@@ -581,7 +606,9 @@ namespace CNA::Studio::Editor
                         current->set(name, std::move(value));
                         commit(PropertyValue{*current}, interaction);
                     });
-                    auto row = std::make_shared<HBox>(4, std::make_shared<Label>(field.displayName.empty() ? field.name : field.displayName), editor.node);
+                    auto name = styled(std::make_shared<Label>(field.displayName.empty() ? field.name : field.displayName), "property-name");
+                    name->setMinWidth(scene::layout::Region::USE_PREF_SIZE);
+                    auto row = std::make_shared<HBox>(4, name, editor.node);
                     row->setAlignment(geometry::Pos::CENTER_LEFT);
                     box->getChildren().add(row);
                     shows->emplace_back(field, editor.show);

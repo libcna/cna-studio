@@ -741,4 +741,20 @@ namespace CNA::Studio::Editor
         const Vector3 placed = toRender(*world_, Vector3{round(at.x), round(at.y), round(at.z)});
         return {placed.x + 0.0f, placed.y + 0.0f, placed.z + 0.0f};
     }
+
+    StudioVector3 SceneViewport::placeAt(StudioVector2 at) const
+    {
+        const Ray sight = ray(at);
+        const bool flat = mode_ == ViewMode::TwoD;
+        const float height = flat ? sight.origin.z : sight.origin.y;
+        const float falling = flat ? sight.direction.z : sight.direction.y;
+        const float way = std::fabs(falling) > 1e-4f ? -height / falling : -1.0f;
+        // Towards the sky, or so far that nobody would find it again: as far as what is looked at.
+        const bool lands = way > 0.0f && (flat || way < std::max(distance_, 1.0f) * 20.0f);
+        Vector3 point = lands ? sight.origin + sight.direction * way : onViewPlane(at, flat ? centre_ : pivot_);
+        if (lands) { (flat ? point.z : point.y) = 0.0f; }
+        const auto tidy = [this](float value) { return (snapping && moveStep > 0.0f ? std::round(value / moveStep) * moveStep : std::round(value * 100.0f) / 100.0f) + 0.0f; };
+        const Vector3 placed = toRender(*world_, Vector3{tidy(point.x), tidy(point.y), tidy(point.z)});
+        return {placed.x + 0.0f, placed.y + 0.0f, placed.z + 0.0f};
+    }
 }

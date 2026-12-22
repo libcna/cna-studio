@@ -46,11 +46,28 @@ namespace CNA::Studio::Editor
         };
 
         [[nodiscard]] std::string signature() const;
+        /** @brief Of what is shown when no entity is selected. */
+        [[nodiscard]] std::string assetSignature() const;
         void rebuild();
         void buildEntity(const StudioEntity& entity);
         void buildComponent(const StudioEntity& entity, const StudioComponent& component);
         /** @brief The file a behaviour is written in, as the project names it; empty for other components. */
         [[nodiscard]] std::string sourceOf(const std::string& typeId) const;
+        void buildPrefab(const StudioEntity& entity);
+        void buildScene();
+        void buildAsset(const AssetRecord& asset);
+        void buildMaterial(const AssetRecord& asset);
+        void buildImportSettings(const AssetRecord& asset);
+        [[nodiscard]] std::shared_ptr<cnaui::scene::layout::VBox> addSection(const std::string& title);
+        void addHint(cnaui::scene::layout::VBox& body, const std::string& text, bool problem = false);
+        /**
+         * @brief A row with the property's name, its editor and a button that takes a change back.
+         * @param reset What that button does, instead of setting the default.
+         * @param differs When it is there, instead of whenever the value is not the default.
+         */
+        void addProperty(cnaui::scene::layout::VBox& body, const PropertyDescriptor& property, const std::string& nodeId, const Commit& commit,
+                         std::function<std::optional<PropertyValue>()> read, const std::string& resetTip = "Back to the default", std::function<void()> reset = {},
+                         std::function<bool()> differs = {});
         void buildAddButton(const StudioEntity& entity);
         [[nodiscard]] ValueEditor makeEditor(const PropertyDescriptor& property, const std::string& id, Commit commit);
         [[nodiscard]] ValueEditor makeNumbers(const std::vector<std::string>& names, const PropertyDescriptor& property, const std::string& id, bool whole,
