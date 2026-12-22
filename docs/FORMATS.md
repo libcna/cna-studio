@@ -250,6 +250,11 @@ and is **ignored unless it is exactly as long as `frames`** — a clip that neve
 frame should not carry a list of identical numbers, and a scene written before durations existed has
 no such list at all, so absence has to keep working exactly as it did.
 
+A **text** is `CNA.Text`: `text` (lines end with `\n`), `font` (an asset of type `Font`), `size` in units of the
+scene, `color`, `alignment` (`Left`, `Center`, `Right`), `origin` (`Top`, `Middle`, `Bottom`) and `layerDepth`.
+`CNA.OnScreen` has one property, `anchor`: `TopLeft`, `Top`, `TopRight`, `Left`, `Center`, `Right`, `BottomLeft`,
+`Bottom` or `BottomRight`. Studio 1.0 knows neither, keeps them, and shows nothing for them.
+
 A **tilemap**'s grid is one of these: `CNA.Tilemap.tiles` is a `list` of `int`, row-major, `-1` for
 an empty cell, sized by the component's own `columns` and `rows`. Empty is negative rather than zero
 so that tile 0 — the first tile in every sheet anyone draws — stays usable. A stored list of the

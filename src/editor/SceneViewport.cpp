@@ -917,7 +917,7 @@ namespace CNA::Studio::Editor
         {
             const bool selected = session_.studio().isSelected(entity->id());
             if (selected || showBoxes) { addOutline(*entity, lines); }
-            addIcon(*entity, selected, lines);
+            if (onScreen(*entity) == nullptr) { addIcon(*entity, selected, lines); }
         }
         if (canPaint()) { addTileGuides(lines); }
         if (gizmoOrigin())

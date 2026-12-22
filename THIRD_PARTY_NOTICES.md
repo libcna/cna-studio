@@ -92,6 +92,18 @@ Whoever hands out the editor's binary hands out these notices with it. FreeType 
 
 CNAUI is modelled on the way JavaFX is used. No source, style sheet or test of OpenJFX is in this project.
 
+## stb_truetype and IBM Plex Sans
+
+`third_party/stb/stb_truetype.h` is stb_truetype version 1.26, by Sean Barrett, under the MIT License or the
+Unlicense (`third_party/stb/LICENSE`), a verbatim copy. The gameplay runtime draws the characters of texts with
+it, so it is part of every game. CNA itself reads only fonts that a content pipeline has made into pictures.
+stb_truetype trusts the file it reads: a game must not be made to open fonts from strangers.
+
+`third_party/fonts/IBMPlexSans-Regular.ttf` is IBM Plex Sans, © 2017 IBM Corp., with the reserved font name
+"Plex", under the SIL Open Font License 1.1 (`third_party/fonts/OFL-IBMPlex.txt`). The editor carries it to give
+a project its first font, and puts the licence beside it: whoever hands out the game hands out both. A project
+that has a font is not given another.
+
 ## Icons — none
 
 Studio vendors no icon set. The few signs in the editor are characters of its font or shapes made in code.

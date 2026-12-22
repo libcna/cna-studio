@@ -581,6 +581,13 @@ namespace CNA::Studio
                 checkSprite(entity, *sprite, issues);
             }
 
+            if (const StudioComponent* text = entity.findComponent(BuiltinComponentIds::kText);
+                text != nullptr && !text->getProperty("font").get<PropertyValue::AssetReference>().id.isValid())
+            {
+                issues.push_back(makeIssue(SceneIssue::Severity::Warning, "text-without-font", entity, BuiltinComponentIds::kText,
+                                           "Text has no font, so a box is drawn in place of its words."));
+            }
+
             if (const StudioComponent* tilemap = entity.findComponent(BuiltinComponentIds::kTilemap))
             {
                 checkTilemap(entity, *tilemap, registry.find(BuiltinComponentIds::kTilemap), issues);

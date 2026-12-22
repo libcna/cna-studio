@@ -8,8 +8,11 @@
 #include <string>
 
 #include <CNAUI/scene/control/MenuItem.hpp>
+#include <CNAUI/scene/control/ScrollBar.hpp>
+#include <CNAUI/scene/control/TextArea.hpp>
 #include <CNAUI/scene/input/DragEvent.hpp>
 #include <CNAUI/scene/input/KeyCombination.hpp>
+#include <CNAUI/scene/input/MouseEvent.hpp>
 #include <CNAUI/scene/layout/HBox.hpp>
 #include <CNAUI/scene/layout/Region.hpp>
 
@@ -29,6 +32,30 @@ namespace CNA::Studio::Editor
     {
         node->setMaxWidth(1e6);
         cnaui::scene::layout::HBox::setHgrow(node, cnaui::scene::layout::Priority::ALWAYS);
+    }
+
+    /**
+     * @brief Lets the mouse give a text area the focus, set its caret and select.
+     *
+     * In the pinned CNAUI the scroll pane inside the area keeps presses and drags for itself. Newer
+     * revisions (a268b8a) do not; this goes when the pin moves there.
+     */
+    inline void takeMouse(const std::shared_ptr<cnaui::scene::control::TextArea>& area)
+    {
+        using cnaui::scene::input::MouseEvent;
+        const auto pass = [raw = area.get()](MouseEvent& event) {
+            auto* node = dynamic_cast<cnaui::scene::Node*>(event.getTarget());
+            if (node == raw) { return; }
+            for (; node != nullptr && node != raw; node = node->getParent())
+            {
+                if (dynamic_cast<cnaui::scene::control::ScrollBar*>(node) != nullptr) { return; }
+            }
+            MouseEvent own = event;
+            raw->fireEvent(own);
+            event.consume();
+        };
+        (void)area->addEventFilter(MouseEvent::MOUSE_PRESSED, pass);
+        (void)area->addEventFilter(MouseEvent::MOUSE_DRAGGED, pass);
     }
 
     inline cnaui::scene::control::MenuItemPtr menuItem(const std::string& text, const std::string& id, const std::string& keys, std::function<void()> action)

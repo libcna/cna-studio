@@ -709,6 +709,21 @@ CNA_STUDIO_TEST(ASpriteWithNoTextureIsReported)
                          std::size_t{0});
 }
 
+CNA_STUDIO_TEST(ATextWithNoFontIsReported)
+{
+    const ComponentRegistry registry = makeRegistry();
+    SceneDocument scene;
+    StudioEntity entity = makeEntity(registry, "Score", 0.0f, 0.0f);
+    addComponentWithDefaults(entity, registry, BuiltinComponentIds::kText);
+    SceneDocument right;
+    StudioEntity lettered = entity;
+    lettered.findComponent(BuiltinComponentIds::kText)->setProperty("font", PropertyValue{PropertyValue::AssetReference{Uuid::generate()}});
+    scene.addEntity(std::move(entity));
+    right.addEntity(std::move(lettered));
+    CNA_STUDIO_EXPECT_EQ(countRule(validateScene(scene, registry), "text-without-font"), std::size_t{1});
+    CNA_STUDIO_EXPECT_EQ(countRule(validateScene(right, registry), "text-without-font"), std::size_t{0});
+}
+
 CNA_STUDIO_TEST(ATilemapWithNoTileSizeIsReported)
 {
     const ComponentRegistry registry = makeRegistry();

@@ -1561,6 +1561,7 @@ namespace CNA::Studio::Editor
         }
         auto area = std::make_shared<TextArea>(text.str());
         area->setId("diagnostics-text");
+        takeMouse(area);
         area->setEditable(false);
         area->setPrefWidth(620);
         area->setPrefHeight(260);

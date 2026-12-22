@@ -25,6 +25,11 @@ sides, the grid, and **Play Sprite Animations**.
 
 A scene of a 3D game has +Y up. One of a 2D game counts in pixels, +Y down.
 
+**Text.** "Text" stands in the scene; "Text on Screen" stays in its place on the window, as a score does. The first
+one puts a font and its licence into the project's `Assets/Fonts`; any `.ttf` or `.otf` among the assets can be
+chosen instead. The Inspector takes several lines, and has them once you leave the field. What is on the window is
+moved by the numbers of its position, not by the mouse.
+
 **Tiles.** Select an entity with a Tilemap and the Tiles tool, and choose a tile in the Inspector. The mouse
 paints; with Shift it fills a rectangle, with Ctrl erases, with Alt takes the tile under it.
 

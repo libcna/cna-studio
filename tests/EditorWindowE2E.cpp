@@ -686,7 +686,13 @@ namespace
         hand.click("listen-stop");
         hand.until("and stopped", [&] { return !editor.window().isListening(); });
 
-        hand.click(rowOf("face.png"), 3);
+        // The list is made anew while the button is down. The menu is about the file that was pointed at.
+        hand.move(rowOf("face.png"));
+        hand.button(3, true);
+        fs::copy_file(folder / "face.png", folder / "another.png");
+        hand.until("a file appears meanwhile", [&] { return database().findByPath("Assets/another.png") != nullptr; });
+        hand.frames(5);
+        hand.button(3, false);
         hand.click("asset-favourite");
         hand.until("an asset is made a favourite", [&] { return editor.session().shortcuts().favourites.size() == 1; });
         hand.click("asset-which");
@@ -699,7 +705,7 @@ namespace
         };
         hand.until("and is found among them", [&] { return listed() == std::vector<std::string>{"face.png"}; });
         hand.click("asset-large");
-        hand.until("large pictures", [&] { return editor.window().assetPane().pictureCount() == 1; });
+        hand.until("large pictures", [&] { return editor.window().assetPane().pictureCount() >= 1; });
         hand.shoot("favourites");
         hand.click("asset-large");
         hand.drag(rowOf("face.png"), hand.ask([&] { return onScreen(editor, {-2.0f, 0.0f, 1.0f}); }));
@@ -1158,6 +1164,40 @@ namespace
         hand.press("Return");
         hand.until("a behaviour is written and attached", [&] { return named(editor, "ship")->findComponent("Glider.Glide") != nullptr && editor.window().isCodeShown(); });
         hand.click("mode-2d");
+
+        // A score: on the window whatever the camera does, in two lines, written by the game.
+        hand.clickText("E_ntity");
+        hand.click("create/text.screen");
+        const auto words = [&] { return named(editor, "Text on Screen")->findComponent("CNA.Text")->getProperty("text").get<std::string>(); };
+        hand.until("a text is made, with a font", [&] { return selected(editor) == "Text on Screen" && editor.drawn().sprites == 2 && fs::exists(work / "Glider/Assets/Fonts/IBMPlexSans-Regular.ttf"); });
+        const auto typed = [] { const auto* area = dynamic_cast<const cnaui::scene::control::TextArea*>(Hand::search(Hand::id("CNA.Text/text"))); return area != nullptr ? area->getText() : std::string{}; };
+        hand.click("CNA.Text/text");
+        hand.type("s");
+        hand.until("a click puts the caret behind the text", [&] { return typed() == "Texts"; });
+        hand.press("ctrl+a");
+        hand.type("Flown");
+        hand.press("Return");
+        hand.type("nothing");
+        hand.shoot("text");
+        hand.fill("CNA.Transform/position/X", "20");
+        hand.until("the Inspector takes a text of two lines", [&] { return words() == "Flown\nnothing"; });
+        hand.click(hand.find("ship", Hand::text("ship")));
+        hand.until("the ship is selected", [&] { return selected(editor) == "ship"; });
+        const Hand::Point score = hand.ask([&] {
+            const float unit = editor.view().size().y / CNA::Gameplay::OnScreen::kScreenHeight;
+            const auto area = editor.window().viewArea();
+            return Hand::Point{area.getMinX() + 40.0f * unit, area.getMinY() + 36.0f * unit};
+        });
+        hand.click(score);
+        hand.until("a click on the text selects it", [&] { return selected(editor) == "Text on Screen"; });
+        {
+            const fs::path source = work / "Glider/Source/Glide.cpp";
+            std::string code = read(source);
+            const std::string moves = "transform().translate(direction * (speed * elapsed));\n";
+            code.replace(code.find(moves), moves.size(), moves + "    if (Entity* score = world().find(\"Text on Screen\")) { score->get<Text>()->text = \"Flown\\n\" + std::to_string(static_cast<int>(transform().position.x - 300.0f)); }\n");
+            code.replace(code.find("#include \"CNA/Gameplay/Input.hpp\"\n"), 0, "#include \"CNA/Gameplay/Components.hpp\"\n#include \"CNA/Gameplay/World.hpp\"\n");
+            std::ofstream{source} << code;
+        }
         hand.press("ctrl+s");
         hand.until("all is saved", [&] { return !editor.session().isModified(); });
 

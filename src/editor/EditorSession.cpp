@@ -249,6 +249,11 @@ namespace CNA::Studio::Editor
         if (StudioComponent* transform = entity.findComponent(BuiltinComponentIds::kTransform); transform != nullptr && position)
         {
             transform->setProperty("position", *position);
+            // Counted from a corner of the window: a little inside it.
+            if (entity.findComponent(BuiltinComponentIds::kOnScreen) != nullptr)
+            {
+                transform->setProperty("position", StudioVector3{20.0f, scene().getCoordinates() == SceneCoordinates::YUp ? -20.0f : 20.0f, 0.0f});
+            }
         }
         if (StudioComponent* text = entity.findComponent(BuiltinComponentIds::kText)) { text->setProperty("font", PropertyValue::AssetReference{defaultFont()}); }
         const Uuid id = entity.getId();

@@ -378,6 +378,10 @@ namespace CNA::Studio
                 StudioShortcut{});
         command("studio.entity.create.sprite", "Create Sprite",
                 "Add a 2D sprite renderer with no texture yet.", C::Entity, StudioShortcut{});
+        command("studio.entity.create.text", "Create Text",
+                "Add words that stand in the scene.", C::Entity, StudioShortcut{});
+        command("studio.entity.create.text.screen", "Create Text on Screen",
+                "Add words that keep their place on the window, such as a score.", C::Entity, StudioShortcut{});
         command("studio.entity.create.mesh.box", "Create Cube",
                 "Add a cube of size 1.", C::Entity, StudioShortcut{});
         command("studio.entity.create.mesh.sphere", "Create Sphere",

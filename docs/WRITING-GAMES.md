@@ -69,6 +69,21 @@ switches off that behaviour only.
 `input().axis("MoveX")`, `MoveY`, and the actions `Jump` and `Fire` exist without any setup (WASD,
 arrows, gamepad). `Settings/Input.json` replaces them; see `Input.hpp` for the names.
 
+## Text and what lies on the window
+
+A **Text** shows words in a TrueType or OpenType font of the project. **On Screen** beside it, or on an entity
+around it, puts it on the window instead of in the scene; sprites too. The window counts as 720 units high whatever
+its size, and the position is counted from the anchor. A behaviour writes the score:
+
+```cpp
+#include "CNA/Gameplay/Components.hpp"
+#include "CNA/Gameplay/World.hpp"
+
+if (Entity* score = world().find("Score")) { score->get<Text>()->text = "Score " + std::to_string(points); }
+```
+
+There is no wrapping of long lines, and no shaping: scripts such as Arabic or Devanagari come out wrong.
+
 ## CNA itself
 
 Include `CNA/Gameplay/CnaAccess.hpp` to reach the `Game`, the `GraphicsDevice` and a draw pass of

@@ -28,6 +28,7 @@ menu entry.
 | Named input actions; keyboard, mouse, gamepad | Keyboard tested; mouse and gamepad written, not exercised | `CnaGameplayTests` |
 | Meshes, imported models, textured PBR materials, directional, point and spot lights, shadows of a directional light, on OPENGLES3 and SOFTWARE | Tested by picture, in both kinds of scene. So are base, normal, emissive, roughness and metalness maps and fog; SOFTWARE draws no fog, and the game says so | `CnaGameplayPictures`, `CnaGameRunsWithoutStudio` |
 | Sprites | Tested, by picture too | `SceneViewTests`, `CnaGameplayPictures` |
+| Text in a font of the project, in the scene or on the window, written by a behaviour while the game runs. No wrapping, no shaping | Tested, by picture on both renderers, and in a finished game | `TextTests`, `CnaGameplayPictures`, `CnaStudioEditor_sprites` |
 | Tilemaps, sprite animation | Tested, by picture too, in both kinds of scene. | `SceneViewTests`, `CnaGameplayPictures` |
 | Audio | A sound starts and stops in the editor, on a sound card that is not there (`dummy`). **Nobody has listened to it**, and a game with sounds was not exercised | `CnaStudioEditor_upkeep` |
 | Sky and environment light | **Missing.** CNA retired what 1.0 used | [DEPENDENCIES](DEPENDENCIES.md) |
@@ -171,9 +172,8 @@ Completion and checking need clangd and the first build, which writes the compil
 
 ## Next
 
-1. Text in a game: a component that draws a font of the project.
-2. Audio, gamepad and mouse in a running game are written and not exercised.
-3. The sky and the light of the environment.
-4. Trying the package on another distribution. It needs CMake,
+1. Audio, gamepad and mouse in a running game are written and not exercised.
+2. The sky and the light of the environment.
+3. Trying the package on another distribution. It needs CMake,
    Ninja and a C++23 compiler there, as for any game project, and the C++ library it was built with or a newer one.
-5. `web/` still presents 1.0. CI is written for the editor and has run nowhere: there is no remote.
+4. `web/` still presents 1.0. CI is written for the editor and has run nowhere: there is no remote.

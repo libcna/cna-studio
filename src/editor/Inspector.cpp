@@ -715,6 +715,7 @@ namespace CNA::Studio::Editor
             auto area = std::make_shared<TextArea>();
             area->setId(id);
             area->setPrefRowCount(3);
+            takeMouse(area);
             grow(area);
             auto was = std::make_shared<std::string>();
             (void)area->focusedProperty().subscribe([this, was, commit, raw = area.get()] {

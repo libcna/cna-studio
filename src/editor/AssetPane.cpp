@@ -179,7 +179,7 @@ namespace CNA::Studio::Editor
         subscriptions_.emplace_back(list_->getSelectionModel()->getSelectedIndices().subscribe([this] {
             if (!syncing_ && !pressed_) { takeSelection(); }
         }));
-        (void)list_->addEventFilter(MouseEvent::MOUSE_PRESSED, [this](MouseEvent&) { pressed_ = true; });
+        (void)list_->addEventFilter(MouseEvent::MOUSE_PRESSED, [this](MouseEvent& event) { pressed_ = event.getButton() == MouseButton::PRIMARY; });
         (void)list_->addEventFilter(MouseEvent::MOUSE_RELEASED, [this](MouseEvent&) { if (std::exchange(pressed_, false)) { takeSelection(); } });
         (void)list_->addEventFilter(DragEvent::DRAG_DONE, [this](DragEvent&) { pressed_ = false; refreshSelection(); });
         list_->setOnMouseClicked([this](MouseEvent& event) {
@@ -368,7 +368,8 @@ namespace CNA::Studio::Editor
             refreshList();
             refreshSelection();
         }
-        else if (listChanged_) { refreshList(); refreshSelection(); }
+        // Not while the button is down: the new list would select again what the session still has.
+        else if (listChanged_ && !pressed_) { refreshList(); refreshSelection(); }
         refreshPictures();
     }
 
