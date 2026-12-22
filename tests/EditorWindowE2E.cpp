@@ -676,6 +676,31 @@ namespace
         const int code = std::system(command.c_str());
         const StudioVector3 moved = went(alone);
         std::cout << "alone: " << moved.x << ", " << moved.y << std::endl;
+        // The finished game: made from the menu, run from where it was written.
+        const fs::path dist = work / "Glider/dist";
+        const auto make = [&](const char* what) {
+            hand.clickText("_Game");
+            hand.click("package");
+            hand.until(what, [&] { return state() == GameWorkflow::State::Building; });
+            hand.until("and it is made", [&] { return state() == GameWorkflow::State::Idle && editor.session().game().lastBuildSucceeded() == true; }, 300);
+        };
+        make("Make Finished Game builds");
+        const fs::path elsewhere = work / "shipped";
+        fs::copy(dist, elsewhere, fs::copy_options::recursive);
+        const fs::path away = work / "away.json";
+        const int shipped = std::system(("cd / && env -u CNA_GAMEPLAY_SDK \"" + (elsewhere / fs::path{game}.filename()).string() + "\" --headless --lockstep --frames=90 \"--input-script=" + (work / "keys.txt").string() + "\" \"--dump-world=" + away.string() + "\"").c_str());
+        const StudioVector3 sailed = went(away);
+        hand.until("copied away from the project it runs the same", [&] { return shipped == 0 && near(sailed.x, 200.0f, 0.1f); });
+
+        // What is gone from the project goes from there too; what the user put there stays.
+        std::ofstream{dist / "notes.txt"} << "mine";
+        fs::copy_file(work / "Glider/Assets/ship.png", work / "Glider/Assets/spare.png");
+        make("again with one more picture");
+        const bool there = fs::exists(dist / "Assets/spare.png");
+        fs::remove(work / "Glider/Assets/spare.png");
+        make("and once more without it");
+        hand.until("the picture came and went, the note stayed", [&] { return there && !fs::exists(dist / "Assets/spare.png") && fs::exists(dist / "Assets/ship.png") && fs::exists(dist / "notes.txt"); });
+
         hand.until("the game alone does the same", [&] { return code == 0 && near(moved.x, 200.0f, 0.1f) && near(moved.y, 0.0f, 0.1f) && fs::exists(picture); });
     }
 

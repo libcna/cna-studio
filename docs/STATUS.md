@@ -40,12 +40,28 @@ menu entry.
 | Prefabs in the editor: create, place, what differs, apply, revert | Tested | same |
 | Panels moved by their tabs, closed, shown again, kept between runs | Tested. A panel cannot float in a window of its own | `CnaStudioEditor_layout` |
 | Unsaved work offered after a crash; recent projects | Tested | `CnaStudioEditor_recovery` |
+| Game > Make Finished Game writes `dist`, which runs without Studio, and removes what the project no longer has | Tested | `CnaStudioEditor_sprites` |
 | Preferences: interface size, external editor, build jobs, rescue copies, reopening the last project | Size, editor and keeping them are tested; build jobs and reopening are written, **not exercised**. The rows of a layout keep their share of the window, so a large interface may leave the picture narrow until View > Reset Layout | `CnaStudioEditor_layout` |
 | Text of a source file: byte-exact files, undo, UTF-8 and UTF-16 positions, tabs, search | Tested | `CodeEditingTests` |
 | clangd: completion, diagnostics, go to definition, hover | Tested against clangd 19 | `CodeEditingTests` |
 | The game without Studio, SDK and checkout | Tested on Linux x86-64 | `CnaGameRunsWithoutStudio` |
 | Prefabs in the runtime | Instantiation and references tested; overrides use 1.0's own code | `SceneInstanceTests` |
 | Windows, macOS, web | **Never built** | |
+
+## What the 1.0 interface has and the new editor does not
+
+The old interface can go when this list is empty, or when an entry is given up on purpose.
+
+| Missing in the new editor | Note |
+|---|---|
+| Painting, filling, erasing and picking tiles | Tilemaps are drawn, not edited |
+| Selecting several entities; group, ungroup, layers | One entity is selected at a time |
+| Standard views (top, front, ...), wireframe, unlit and the other debug views, bounds, pivot | |
+| History as a list | Undo and redo work |
+| Changing the shortcuts | The store for it is shared already |
+| Comparing renderers, capturing a frame, the diagnostics report | |
+| Restart of the running game | Stop and Play do it |
+| Plugins | |
 
 ## Limits of the renderer
 
@@ -77,6 +93,9 @@ tools/verify-standalone-game.sh build/sdk  # the shipped game, in a sandbox
 Last results, 2026-12-22, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, CNA enabled: **111 of
 111** CTest cases in 82 s with `-LE slow`, while another build was running.
 
+Without CNA, Debug with AddressSanitizer (`build-asan/`, `-DCNA_STUDIO_WITH_CNA=OFF`): **77 of 77**, nothing
+reported, 259 s with three jobs on a busy machine.
+
 Tests that open windows do so on an Xvfb which CTest starts and stops. `CNA_STUDIO_TEST_DISPLAY` names
 another display; a build directory configured before 2026-12-22 may still name `:0`, your desktop.
 
@@ -104,6 +123,5 @@ Completion and checking need clangd and the first build, which writes the compil
 
 ## Next
 
-1. Build and test the configuration without CNA again (`build-asan/`, AddressSanitizer).
-2. Audio, gamepad and mouse in a running game are written and not exercised.
-3. Milestone 5: packaging, idle cost, and leaving out the 1.0 interface.
+1. Audio, gamepad and mouse in a running game are written and not exercised.
+2. Milestone 5: packaging, idle cost, and leaving out the 1.0 interface.

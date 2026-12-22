@@ -114,4 +114,21 @@ endif()")
             endif()
         endif()
     endforeach()
+
+    # What the last installation of this build wrote to the same place and this one did not: an asset
+    # that was renamed or deleted since. Files that came from elsewhere are in no such list and stay.
+    install(CODE "set(_cna_written \"${CMAKE_BINARY_DIR}/install_manifest.txt\")")
+    install(CODE [=[
+if(EXISTS "${_cna_written}")
+    file(STRINGS "${_cna_written}" _cna_before ENCODING UTF-8)
+    foreach(_cna_file IN LISTS _cna_before)
+        string(FIND "${_cna_file}" "${CMAKE_INSTALL_PREFIX}/" _cna_at)
+        list(FIND CMAKE_INSTALL_MANIFEST_FILES "${_cna_file}" _cna_kept)
+        if(_cna_at EQUAL 0 AND _cna_kept EQUAL -1 AND EXISTS "$ENV{DESTDIR}${_cna_file}")
+            message(STATUS "Removing: $ENV{DESTDIR}${_cna_file}")
+            file(REMOVE "$ENV{DESTDIR}${_cna_file}")
+        endif()
+    endforeach()
+endif()
+]=])
 endfunction()

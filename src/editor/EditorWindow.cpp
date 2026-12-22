@@ -202,7 +202,9 @@ namespace CNA::Studio::Editor
         entity->getItems().addAll(createItems());
         auto game = std::make_shared<Menu>("_Game");
         game->getItems().addAll(menuItem("_Play", "play-item", "F5", [this] { playOrResume(); }), menuItem("_Stop", "stop-item", "Shift+F5", [this] { session_.game().stop(); }),
-                                menuItem("_Build", "build", "Shortcut+B", [this] { build(); }), line(),
+                                menuItem("_Build", "build", "Shortcut+B", [this] { build(); }),
+                                menuItem("_Clean Build", "clean-build", "", [this] { if (saveCode()) { dock_.select("build"); (void)session_.game().build(StudioBuildKind::Clean); } }),
+                                menuItem("Make Finished _Game", "package", "", [this] { makePackage(); }), line(),
                                 menuItem("New C++ _Behaviour\u2026", "new-behaviour-item", "", [this] { newBehaviour(); }));
         viewMenu_ = std::make_shared<Menu>("_View");
         viewMenu_->setId("view-menu");
@@ -828,6 +830,13 @@ namespace CNA::Studio::Editor
                 if (path && !session_.openProject(path->string())) { tell("The project was not opened.", session_.log().entries().back().message); }
             });
         });
+    }
+
+    void EditorWindow::makePackage()
+    {
+        if (!saveCode()) { return; }
+        dock_.select("build");
+        (void)session_.game().package();
     }
 
     void EditorWindow::openExternally()

@@ -228,6 +228,16 @@ namespace CNA::Studio
         {
             return {std::move(configure), std::move(build)};
         }
+        if (kind == StudioBuildKind::Package)
+        {
+            if (!request.gameplay) { return {}; }  // Other projects are packaged by StandaloneExport.
+            BuildStep install;
+            install.description = "Package";
+            install.executable = cmake;
+            install.arguments = {"--install", buildDirectory, "--config", configuration, "--prefix",
+                                 (std::filesystem::path{request.projectRoot} / "dist").generic_string(), "--strip"};
+            return {std::move(configure), std::move(build), std::move(install)};
+        }
 
         // Clean is the project's own `clean` target, run between the configure and the build.
         //

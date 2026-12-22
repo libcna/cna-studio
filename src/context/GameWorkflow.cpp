@@ -99,9 +99,18 @@ namespace CNA::Studio
         return playAfterBuild_;
     }
 
+    bool GameWorkflow::package()
+    {
+        if (state_ == State::Building) { return false; }
+        if (context_.getHistory().isDirty() && !context_.saveScene()) { return false; }
+        packaging_ = build(StudioBuildKind::Package);
+        return packaging_;
+    }
+
     void GameWorkflow::stop()
     {
         playAfterBuild_ = false;
+        packaging_ = false;
         if (state_ == State::Building)
         {
             build_.cancel();
@@ -183,6 +192,7 @@ namespace CNA::Studio
         }
         lastBuild_ = build_.getState() == BuildState::Succeeded;
         state_ = State::Idle;
+        const bool packaged = std::exchange(packaging_, false);
 
         if (!*lastBuild_)
         {
@@ -196,6 +206,7 @@ namespace CNA::Studio
             return;
         }
         context_.log(LogSeverity::Info, "The build succeeded.");
+        if (packaged) { context_.log(LogSeverity::Info, "The game is in " + (std::filesystem::path{context_.getProject().getRootPath()} / "dist").string() + ". It runs without CNA Studio."); }
         context_.refreshGameComponents();
         if (std::exchange(playAfterBuild_, false)) { (void)launch(); }
     }

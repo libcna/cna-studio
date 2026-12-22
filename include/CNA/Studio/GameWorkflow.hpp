@@ -58,6 +58,8 @@ namespace CNA::Studio
         bool build(StudioBuildKind kind = StudioBuildKind::Incremental);
         /** @brief Saves the scene, builds, and starts the game when the build succeeds. */
         bool play();
+        /** @brief Saves the scene, builds, and writes a game that runs without Studio to the project's `dist`. */
+        bool package();
         /** @brief Ends whatever runs: the build or the game. The scene in the editor is untouched. */
         void stop();
         bool setPaused(bool paused);
@@ -98,6 +100,7 @@ namespace CNA::Studio
         PlayerProcess player_;
         State state_ = State::Idle;
         bool playAfterBuild_ = false;
+        bool packaging_ = false;
         std::string buildDirectory_;
         int buildJobs_ = 0;
         BuildDiagnostics diagnostics_;

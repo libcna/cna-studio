@@ -103,6 +103,7 @@ namespace CNA::Studio
                                          : request.buildDirectory;
                 job.description = request.targetPlatform + ", " + request.configuration;
                 if (kind == StudioBuildKind::Clean) { job.description += ", clean"; }
+                if (kind == StudioBuildKind::Package) { job.description += ", package"; }
                 job.kind = kind;
                 job.steps = CNA::Studio::planBuild(request, kind);
                 return job;

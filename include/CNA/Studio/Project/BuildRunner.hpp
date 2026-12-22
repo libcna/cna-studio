@@ -51,7 +51,9 @@ namespace CNA::Studio
         /** @brief Build what has changed. The ordinary gesture. */
         Incremental,
         /** @brief Discard this target's build outputs, then build. */
-        Clean
+        Clean,
+        /** @brief Build, then write the finished game to the project's `dist` directory. Gameplay projects only. */
+        Package
     };
 
     /** @brief Returns the stable lower-case name of a build kind. */
