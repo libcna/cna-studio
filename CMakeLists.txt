@@ -357,6 +357,7 @@ if(CNA_STUDIO_WITH_CNA AND CNA_STUDIO_BUILD_EDITOR)
         src/editor/WindowEvents.cpp
         src/editor/CodePane.cpp
         src/editor/CodeView.cpp
+        src/editor/DebugPane.cpp
         src/editor/EditorGame.cpp
         src/editor/AssetPane.cpp
         src/editor/DockArea.cpp

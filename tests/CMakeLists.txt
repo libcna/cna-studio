@@ -454,8 +454,8 @@ if(TARGET cna-studio-editor-window AND CNA_STUDIO_XVFB_RUN AND X11_XTest_FOUND)
             set_tests_properties(CnaStudioPackageRunsAlone PROPERTIES
                 FIXTURES_REQUIRED cna-studio-package RESOURCE_LOCK cna-studio-heavy-build TIMEOUT 600)
         endif()
-        # These two build a game, so they share the SDK and take turns with the other heavy builds.
-        foreach(_scenario behaviour sprites)
+        # These build a game, so they share the SDK and take turns with the other heavy builds.
+        foreach(_scenario behaviour sprites debugging)
             add_test(NAME CnaStudioEditor_${_scenario}
                 COMMAND "${CNA_STUDIO_XVFB_RUN}" -a -s "-screen 0 1440x900x24"
                     "$<TARGET_FILE:cna-studio-editor-e2e>" ${_scenario} --graphics=OPENGLES3

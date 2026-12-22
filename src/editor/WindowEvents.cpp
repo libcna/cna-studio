@@ -5,6 +5,8 @@
 
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_hints.h>
+#include <SDL3/SDL_stdinc.h>
+#include <SDL3/SDL_video.h>
 
 namespace CNA::Studio::Editor
 {
@@ -47,5 +49,13 @@ namespace CNA::Studio::Editor
     {
         const std::lock_guard lock{mutex};
         return std::exchange(dropped, std::nullopt);
+    }
+
+    void WindowEvents::raise()
+    {
+        int count = 0;
+        SDL_Window** windows = SDL_GetWindows(&count);
+        for (int i = 0; i < count; ++i) { if (SDL_GetWindowParent(windows[i]) == nullptr) { SDL_RaiseWindow(windows[i]); break; } }
+        SDL_free(windows);
     }
 }

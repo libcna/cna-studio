@@ -28,5 +28,7 @@ namespace CNA::Studio::Editor
         [[nodiscard]] bool takeClose();
         /** @return Where in the window something was dropped since the last call. */
         [[nodiscard]] std::optional<std::pair<int, int>> takeDrop();
+        /** @brief Brings the editor to the front and gives it the keyboard, as far as the desktop lets it. */
+        void raise();
     };
 }

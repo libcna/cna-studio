@@ -45,6 +45,11 @@ namespace CNA::Studio::Editor
         /** @brief Milliseconds that the last drawing took, without what the window does with it. */
         [[nodiscard]] double drawTime() const { return drawTime_; }
 
+        /** @brief What stands beside the pointer. */
+        [[nodiscard]] const std::string& note() const { return note_; }
+        [[nodiscard]] double gutter() const;
+        [[nodiscard]] cnaui::geometry::Point2D placeOf(const TextPosition& at) const;
+
         /** @brief Dark writing on light ground, or the other way round. */
         void setLight(bool light) { light_ = light; }
 
@@ -60,7 +65,7 @@ namespace CNA::Studio::Editor
             std::int64_t text = 0;
             TextPosition caret, anchor;
             double x = 0, y = 0, width = 0, height = 0;
-            std::uint64_t code = 0;
+            std::uint64_t code = 0, breakpoints = 0;
             bool caretShown = false, focused = false, light = false;
             std::string composed, note;
             std::uint64_t marks = 0;
@@ -78,11 +83,9 @@ namespace CNA::Studio::Editor
         void closeSuggestions();
         /** @brief After an edit or a move of the caret. */
         void touched();
-        [[nodiscard]] double gutter() const;
         [[nodiscard]] double textWidth() const;
         [[nodiscard]] double textHeight() const;
         [[nodiscard]] TextPosition positionAt(double x, double y) const;
-        [[nodiscard]] cnaui::geometry::Point2D placeOf(const TextPosition& at) const;
         [[nodiscard]] std::size_t pageLines() const;
 
         bool light_ = false;

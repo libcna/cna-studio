@@ -55,9 +55,10 @@ namespace CNA::Studio
             std::string line = heard_.substr(0, end);
             heard_.erase(0, end + 1);
             if (line.ends_with('\r')) { line.pop_back(); }
-            // What GDB says of its own doing among what the game prints.
+            // What GDB says of its own doing among what the game prints, and what the game told Studio itself.
             const auto own = [&line](std::string_view beginning) { return line.starts_with(beginning); };
-            if (line.empty() || own("[New Thread ") || own("[Thread ") || own("[Switching to ") || own("No source file named ") || own("Breakpoint ") || own("Make breakpoint pending")) { continue; }
+            if (line.empty() || own("[New Thread ") || own("[Thread ") || own("[Switching to ") || own("No source file named ") || own("Breakpoint ") || own("Make breakpoint pending")
+                || own("[info] ") || own("[warn] ") || own("[error] ")) { continue; }
             context_.log(LogSeverity::Info, "[game] " + line);
         }
     }

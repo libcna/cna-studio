@@ -1573,6 +1573,109 @@ namespace
         hand.until("and the editor saves the scene as before", [&] { return !editor.session().isModified(); });
     }
 
+    /** @brief The game under a debugger: a breakpoint, steps, variables, a halt, a crash. */
+    void debugging(Hand& hand, const fs::path& work)
+    {
+        EditorGame& editor = hand.editor();
+        const auto game = [&]() -> GameWorkflow& { return editor.session().game(); };
+        const auto halted = [&] { return game().debugger().isHalted() && !game().debugger().frames().empty(); };
+        const std::string problem = hand.ask([&] {
+            const std::string wrong = editor.session().createProject("Walker", (work / "Walker").string(), "game-3d");
+            if (wrong.empty()) { (void)editor.session().createBehaviour("Walk", editor.session().create("mesh.box", {}, StudioVector3{})); }
+            return wrong;
+        });
+        if (!problem.empty()) { throw Failure{problem}; }
+        const fs::path source = work / "Walker/Source/Walk.cpp";
+        const std::string plain = read(source);
+        const auto with = [&](const std::string& extra) { std::string text = plain; return text.insert(text.find("    const Vector3 direction"), extra); };
+        const auto write = [&](const std::string& text) { std::ofstream{source, std::ios::binary} << text; };
+        write(with("    const float pace = speed * elapsed;\n    travelled += pace;\n").replace(plain.find("void Walk::onUpdate"), 0, "static float travelled = 0.0f;\n\n"));
+        (void)hand.ask([&] { editor.window().openCode("Source/Walk.cpp"); return 0; });
+        const auto file = [&] { return editor.window().code().active(); };
+        hand.until("the code is shown", [&] { return file() != nullptr && file()->text.bytes().find("travelled += pace") != std::string::npos && editor.window().codePane().view().getWidth() > 300; });
+        const auto lineOf = [&](const std::string& what) {
+            return hand.ask([&] {
+                for (std::size_t line = 0; line < file()->text.lineCount(); ++line) { if (file()->text.line(line).find(what) != std::string::npos) { return line; } }
+                throw Failure{"no line has '" + what + "'"};
+            });
+        };
+        const auto placeIn = [&](std::size_t line, std::size_t byte, bool number) {
+            return hand.ask([&] {
+                const CodeView& view = editor.window().codePane().view();
+                const auto corner = view.localToScreen(view.getLayoutBounds());
+                const auto at = view.placeOf({line, byte});
+                return Hand::Point{corner.getMinX() + (number ? view.gutter() / 2 : at.getX() + 4), corner.getMinY() + at.getY() + view.lineHeight() / 2};
+            });
+        };
+        const std::size_t pace = lineOf("const float pace");
+        const auto points = [&] { return game().breakpoints().in(source.string()); };
+        hand.click(placeIn(pace, 0, true));
+        hand.until("a click on a line's number sets a breakpoint", [&] { return points() == Breakpoints::Lines{pace}; });
+        hand.press("F9");
+        hand.until("F9 takes it away", [&] { return points().empty(); });
+        hand.press("F9");
+
+        hand.click("debug");
+        hand.until("Debug builds the game", [&] { return game().state() == GameWorkflow::State::Building; });
+        hand.until("which stops at the breakpoint", halted, 300);
+        const auto at = [&] { return file() != nullptr ? editor.window().code().haltedAt(*file()) : std::nullopt; };
+        hand.until("and the line is shown", [&] { return at() == pace && editor.window().dock().isShown("debugger"); });
+        const auto row = [](const std::string& beginning) {
+            return Hand::search([&beginning](const cnaui::scene::Node& node) {
+                const auto* labeled = dynamic_cast<const cnaui::scene::control::Labeled*>(&node);
+                return labeled != nullptr && labeled->getText().starts_with(beginning);
+            }) != nullptr;
+        };
+        hand.until("with the variables there", [&] { return row("elapsed = ") && row("this = "); });
+        hand.focusWindow();  // There is no window manager here that would let the editor take the keyboard.
+        hand.press("F10");
+        hand.until("F10 goes on by a line", [&] { return at() == pace + 1; });
+        hand.click("debug-watch");
+        hand.type("speed + 1");
+        hand.press("Return");
+        hand.until("an expression is watched", [&] { return row("speed + 1 = 4"); });
+        hand.move(placeIn(pace, 26, false));  // speed
+        hand.until("a name under the pointer tells its value", [&] { return editor.window().codePane().view().note().starts_with("speed = 3"); });
+        hand.shoot("debugging");
+        hand.click(placeIn(pace, 0, true));
+        hand.until("the breakpoint is taken away while the game is halted", [&] { return points().empty(); });
+        hand.press("F5");
+        hand.until("F5 lets it run", [&] { return game().debugger().state() == DebugAdapter::State::Running && !at(); });
+        hand.until("and it draws", [&] { return game().frameStats()["framesPerSecond"].asNumber() > 0.0; }, 30);
+        hand.shoot("running-debugged");
+        hand.focusWindow();
+        hand.click(placeIn(pace, 0, true));
+        hand.until("a breakpoint set meanwhile stops it", [&] { return halted() && at() == pace; }, 30);
+        hand.press("F9");
+        hand.click("play");
+        hand.until("Continue is where Play was", [&] { return game().debugger().state() == DebugAdapter::State::Running; });
+        hand.until("Halt can be pressed", [&] { const auto* halt = Hand::search(Hand::id("debug-halt")); return halt != nullptr && !halt->isDisabled(); });
+        hand.click("debug-halt");
+        hand.until("Halt stops it anywhere", halted, 30);
+        hand.shoot("halted");
+        hand.press("shift+F5");
+        hand.until("Stop ends a game that is halted", [&] { return game().state() == GameWorkflow::State::Idle && !game().debugger().isActive() && !game().player().isRunning(); });
+
+        // A crash is shown where it happens instead of ending the game.
+        write(with("    int* nowhere = nullptr;\n    *nowhere = 1;\n"));
+        (void)hand.ask([&] { editor.window().openCode("Source/Walk.cpp"); return 0; });  // It halted in other code.
+        hand.until("the changed file is read", [&] { return file()->text.bytes().find("*nowhere") != std::string::npos; });
+        const std::size_t crash = lineOf("*nowhere");
+        hand.press("ctrl+F5");
+        hand.until("Ctrl+F5 debugs too, and the crash is shown", [&] { return halted() && at() == crash && game().debugger().detail() == "SIGSEGV"; }, 300);
+        hand.focusWindow();
+        hand.shoot("crash");
+        hand.press("F5");
+        hand.until("after which the game is over", [&] { return game().state() == GameWorkflow::State::Idle && game().lastFailure().find("SIGSEGV") != std::string::npos; }, 30);
+
+        (void)lineOf("*nowhere");
+        hand.click(placeIn(crash, 0, true));
+        hand.until("breakpoints are kept for the next time", [&] { return read(work / "config/cna-studio/breakpoints.json").find("\"Source/Walk.cpp\"") != std::string::npos; });
+        hand.click("play");
+        hand.until("Play still plays without a debugger", [&] { return game().state() == GameWorkflow::State::Playing && !game().debugger().isActive(); }, 300);
+        hand.until("and the crash ends it", [&] { return game().state() == GameWorkflow::State::Idle; }, 30);
+    }
+
     /** @brief Milestone 4: files, tabs, finding, the clipboard, unsaved changes, and how long texts behave. */
     void writing(Hand& hand, const fs::path& work)
     {
@@ -1772,7 +1875,7 @@ int main(int argc, char** argv)
         else if (argument.starts_with("--graphics=")) { graphics = argument.substr(11); }
         else { scenario = argument; }
     }
-    const std::map<std::string, void (*)(Hand&, const fs::path&)> scenarios{{"editing", editing}, {"assets", assets}, {"upkeep", upkeep}, {"recovery", recovery}, {"layout", layout}, {"code", writing}, {"behaviour", behaviour}, {"sprites", sprites}, {"tiles", tiles}, {"plugins", plugins}, {"leaving", leaving}, {"old", oldProject}};
+    const std::map<std::string, void (*)(Hand&, const fs::path&)> scenarios{{"editing", editing}, {"assets", assets}, {"upkeep", upkeep}, {"recovery", recovery}, {"layout", layout}, {"code", writing}, {"behaviour", behaviour}, {"debugging", debugging}, {"sprites", sprites}, {"tiles", tiles}, {"plugins", plugins}, {"leaving", leaving}, {"old", oldProject}};
     if (work.empty() || (!scenarios.contains(scenario))) { std::cerr << "usage: SCENARIO --work-dir=DIRECTORY\n"; return 2; }
     fs::remove_all(work);
     fs::create_directories(work);
@@ -1788,7 +1891,7 @@ int main(int argc, char** argv)
         (void)studioLoadPlugins(host, session.studio(), CNA_STUDIO_TEST_PLUGIN_DIR, {});
         addTestPanel(session.studio());
     }
-    if (scenario != "behaviour" && scenario != "sprites")
+    if (scenario != "behaviour" && scenario != "sprites" && scenario != "debugging")
     {
         for (const char* example : {"MovingCube", "HelloSprites"}) { fs::copy(examples / example, work / example, fs::copy_options::recursive); }
         const std::string project = (work / "MovingCube" / "MovingCube.cnaproject").string();

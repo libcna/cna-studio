@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "CNA/Studio/Code/Breakpoints.hpp"
 #include "CNA/Studio/Code/CodeCursor.hpp"
 #include "CNA/Studio/Code/CppHighlighter.hpp"
 #include "CNA/Studio/Code/LanguageServer.hpp"
@@ -45,6 +46,9 @@ namespace CNA::Studio::Editor
         std::filesystem::file_time_type written_;
     };
 
+    /** @brief What a debugger is asked about the name at @p at: the name with all that leads to it, such as `body.at.x`. */
+    [[nodiscard]] std::string studioExpressionAt(const TextDocument& text, const TextPosition& at);
+
     struct CodeMatch
     {
         std::string file;  ///< As the project knows it.
@@ -56,6 +60,7 @@ namespace CNA::Studio::Editor
     {
     public:
         explicit CodeWorkspace(EditorSession& session);
+        ~CodeWorkspace();
 
         /** @brief The project's text files, sources first, as paths in the project. */
         [[nodiscard]] std::vector<std::string> projectFiles() const;
@@ -98,6 +103,19 @@ namespace CNA::Studio::Editor
         /** @brief Changes when files are opened, closed, activated, saved, or get other problems. */
         [[nodiscard]] std::uint64_t revision() const { return revision_; }
 
+        /** @brief Sets a breakpoint at the caret's line of the active file, or takes it away. */
+        void toggleBreakpoint();
+        [[nodiscard]] const Breakpoints::Lines& breakpointsIn(const CodeFile& file) const;
+        /** @brief Whether the running game has code at that breakpoint, as far as that is known. */
+        [[nodiscard]] bool isReachable(const CodeFile& file, std::size_t line) const;
+        /** @brief Changes when either of those does, or @ref haltedAt. */
+        [[nodiscard]] std::uint64_t breakpointRevision() const;
+        /** @brief Where a debugged game has stopped, and the call the debugger knows it by. An empty path is nowhere. */
+        void setHaltedAt(const std::string& path, std::size_t line, std::int64_t frame = 0);
+        [[nodiscard]] std::optional<std::size_t> haltedAt(const CodeFile& file) const;
+        /** @brief Where breakpoints are kept from one run to the next; nowhere when it is empty. */
+        std::string breakpointFile;
+
         /** @brief Used instead of looking for clangd; "-" for none. */
         std::string serverExecutable;
 
@@ -107,6 +125,8 @@ namespace CNA::Studio::Editor
         void startServer();
         void projectChanged();
         void lookOutside();
+        void readBreakpoints();
+        void keepBreakpoints();
         [[nodiscard]] std::filesystem::path root() const;
         [[nodiscard]] CodeFile* find(const std::string& absolute) const;
 
@@ -114,6 +134,10 @@ namespace CNA::Studio::Editor
         std::vector<std::unique_ptr<CodeFile>> files_;
         CodeFile* active_ = nullptr;
         std::vector<Place> trail_;
+        Place halted_;
+        std::int64_t haltedFrame_ = 0;
+        std::uint64_t haltedRevision_ = 1;
+        std::uint64_t breakpointsKept_ = 0;
         LanguageServer server_;
         std::string project_;           ///< The root the files and the server belong to.
         std::string compileCommands_;   ///< What the server was started with.

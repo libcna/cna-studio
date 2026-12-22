@@ -75,6 +75,8 @@ menu entry.
 | Leaving with unsaved work, by the menu, the keys or the close button of the window, asks first | Tested; a window manager's button is imitated by its message | `CnaStudioEditor_leaving` |
 | Text of a source file: byte-exact files, undo, UTF-8 and UTF-16 positions, tabs, search | Tested | `CodeEditingTests` |
 | clangd: completion, diagnostics, go to definition, hover | Tested against clangd 19 | `CodeEditingTests` |
+| Debugging with GDB 16 and LLDB 19: breakpoints that follow the text, steps, calls, variables, halting a running game, crashes, thrown exceptions | Tested with both | `DebugAdapterTests` |
+| The same in the window: the Debugger panel, values under the pointer, watched expressions, breakpoints kept from run to run | Tested with GDB only. Only the thread that stopped is shown. The editor asks to come to the front when the game stops; no desktop was there to see it obeyed. A game that holds the pointer when it stops may keep it | `CnaStudioEditor_debugging`, `CodeWorkspaceTests` |
 | The game without Studio, SDK and checkout | Tested on Linux x86-64 | `CnaGameRunsWithoutStudio` |
 | Prefabs in the runtime | Instantiation and references tested; overrides use 1.0's own code | `SceneInstanceTests` |
 | Windows, macOS, web | **Never built** | |
@@ -127,27 +129,29 @@ tools/fetch-dependencies.sh
 cmake -S . -B build -G Ninja -DCNA_STUDIO_WITH_CNA=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo \
       -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 cmake --build build --parallel 3
-cd build && ctest -j 6 -LE slow            # `slow` compiles CNA again, several times
+cd build && ctest -j 4 -LE slow            # `slow` compiles CNA several times, the first time
 tools/verify-standalone-game.sh build/sdk  # the shipped game, in a sandbox
 cmake --build build --target cna-game-sdk && cmake --build build --target cna-studio-package
 tools/verify-studio-package.sh build       # the packaged Studio, in a sandbox
 ```
 
-Last results, 2026-12-22, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, with the sky:
+Last results, 2026-12-22, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, with the debugger:
 
 | | |
 |---|---|
-| CNA enabled, `-LE slow` | 44 of 44, 127 s with four at a time |
-| `-L slow` | 8 of 8, 119 s with a warm compiler cache |
-| Without CNA, Debug with AddressSanitizer (`build-asan/`) | 18 of 18, nothing reported, 55 s |
+| CNA enabled, `-LE slow` | 45 of 45, about 145 s with four at a time |
+| `-L slow` | 8 of 8, 38 s when CNA is there from an earlier run; 96 s from nothing with a warm compiler cache |
+| Without CNA, Debug with AddressSanitizer (`build-asan/`) | 18 of 18, nothing reported, 28 s |
 
 There are fewer cases than the 116 of before because those of the old interface went with it.
 
 Tests that open windows do so on an Xvfb which CTest starts and stops. `CNA_STUDIO_TEST_DISPLAY` names
 another display; a build directory configured before 2026-12-22 may still name `:0`, your desktop.
 
-`slow` builds and runs every template, the export, and `CnaStudioCoreWorkflow`, which compiles all of CNA; that one
-took 18 minutes with a cold cache.
+`slow` builds and runs every template, the export, and `CnaStudioCoreWorkflow`, each with a CNA of its own. Those stay
+from run to run, and only the game and the configuration start from nothing: a run writes 71 MB, where building CNA
+six times anew wrote gigabytes. Do not delete the trees in `build/tests` to be sure. The first run of
+`CnaStudioCoreWorkflow` took 18 minutes with a cold cache.
 
 Editing text, RelWithDebInfo, 50 visible lines coloured after each key near the top of the file:
 
@@ -173,4 +177,5 @@ Completion and checking need clangd and the first build, which writes the compil
 1. Trying the package on another distribution. It needs CMake,
    Ninja and a C++23 compiler there, as for any game project, and the C++ library it was built with or a newer one.
 2. CI is written for the editor and has run nowhere: there is no remote.
-3. A debugger in the Code mode, through the debug adapter of LLDB or GDB: breakpoints, stepping, variables.
+3. Collisions that push back: bodies with velocity and mass, moved by a small solver or by a library whose licence
+   allows it, and shown in the editor as the boxes are now.

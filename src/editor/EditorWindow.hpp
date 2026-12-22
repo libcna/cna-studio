@@ -30,6 +30,7 @@
 
 #include "AssetPane.hpp"
 #include "CodePane.hpp"
+#include "DebugPane.hpp"
 #include "DockArea.hpp"
 #include "Inspector.hpp"
 #include "PluginPane.hpp"
@@ -90,6 +91,8 @@ namespace CNA::Studio::Editor
         /** @brief What the scene's meshes are shown as in the 2D and the 3D view. */
         [[nodiscard]] Gameplay::MeshView meshView() const;
         std::function<void()> onQuit;
+        /** @brief A halted game has the keyboard and does nothing with it, so the window is to come to the front. */
+        std::function<void()> onRaise;
         /** @brief Whether a sound of the project is being played, by Listen in the Inspector. */
         [[nodiscard]] bool isListening() const { return listening_; }
         /** @brief The renderer that draws here, and those a game built with this Studio has. */
@@ -162,6 +165,8 @@ namespace CNA::Studio::Editor
         /** @brief Offers to make a 1.0 project a game that has behaviours. */
         void adoptGameplay();
         void playOrResume();
+        /** @brief Builds the game for the debugger and runs it there. */
+        void debug();
         /** @brief Ends the running game and starts it anew, built from what is there now. */
         void restart();
         void build();
@@ -178,6 +183,7 @@ namespace CNA::Studio::Editor
         Inspector inspector_;
         CodeWorkspace code_;
         CodePane codePane_;
+        DebugPane debugPane_;
         AssetPane assetPane_;
         DockArea dock_;
         bool coding_ = false;
@@ -190,8 +196,9 @@ namespace CNA::Studio::Editor
         std::unordered_map<Uuid, TreeItemPtr> items_;
         std::shared_ptr<cnaui::scene::control::ListView<std::string>> console_, problems_, buildLog_, history_;
         std::shared_ptr<cnaui::scene::control::Label> sceneName_, status_, viewStatus_;
-        std::shared_ptr<cnaui::scene::control::Button> undo_, redo_, play_, pause_, step_, stop_;
+        std::shared_ptr<cnaui::scene::control::Button> undo_, redo_, play_, debug_, pause_, step_, stop_;
         std::shared_ptr<cnaui::scene::control::MenuItem> undoItem_, redoItem_, convertItem_, adoptItem_, groupItem_, ungroupItem_;
+        std::shared_ptr<cnaui::scene::control::MenuItem> debugItem_, continueItem_, haltItem_, overItem_, intoItem_, outItem_;
         std::vector<std::pair<Tool, std::shared_ptr<cnaui::scene::control::ToggleButton>>> tools_;
         std::vector<std::pair<ViewMode, std::shared_ptr<cnaui::scene::control::ToggleButton>>> modes_;
         std::shared_ptr<cnaui::scene::control::ToggleButton> snap_, codeMode_;

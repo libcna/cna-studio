@@ -45,6 +45,8 @@ namespace CNA::Studio::Editor
         });
     }
 
+    CodeWorkspace::~CodeWorkspace() { keepBreakpoints(); }
+
     fs::path CodeWorkspace::root() const { return session_.studio().hasProject() ? fs::path{session_.studio().getProject().getRootPath()} : fs::path{}; }
 
     CodeFile* CodeWorkspace::find(const std::string& absolute) const
@@ -101,6 +103,7 @@ namespace CNA::Studio::Editor
             made->name = own ? inside.generic_string() : absolute.filename().string();
             made->readOnly = !own;
             file = files_.emplace_back(std::move(made)).get();
+            file->text.addListener([this, file](const TextChange& change) { session_.game().breakpoints().edited(file->path, change); });
             if (isCpp(file->path) && server_.state() != LanguageServer::State::Stopped) { server_.open(file->path, file->text); }
         }
         if (at) { file->cursor.place(*at); }
@@ -164,7 +167,9 @@ namespace CNA::Studio::Editor
         trail_.clear();
         active_ = nullptr;
         compileCommands_.clear();
+        keepBreakpoints();
         project_ = now;
+        readBreakpoints();
         ++revision_;
     }
 
@@ -205,9 +210,13 @@ namespace CNA::Studio::Editor
             TextDocument read;
             if (!read.load(*bytes)) { continue; }
             const TextPosition caret = file->cursor.caret();
+            // All of the text is replaced, which would take the breakpoints with it.
+            Breakpoints::Lines lines = session_.game().breakpoints().in(file->path);
             (void)file->text.replace({{}, file->text.end()}, read.text({{}, read.end()}));
             if (file->text.bytes() == *bytes) { file->text.markSaved(); }
             file->cursor.place(caret);
+            std::erase_if(lines, [&](std::size_t line) { return line >= file->text.lineCount(); });
+            session_.game().breakpoints().set(file->path, std::move(lines));
             ++revision_;
         }
     }
@@ -220,6 +229,7 @@ namespace CNA::Studio::Editor
         if (now < nextLook_) { return; }
         nextLook_ = now + std::chrono::seconds{1};
         lookOutside();
+        keepBreakpoints();
         // A build writes the commands anew, and may be half way through.
         if (!files_.empty() && session_.game().state() != GameWorkflow::State::Building) { startServer(); }
     }
@@ -241,8 +251,86 @@ namespace CNA::Studio::Editor
 
     void CodeWorkspace::describe(const TextPosition& at, std::function<void(std::string)> answer)
     {
-        if (active_ == nullptr || server_.state() != LanguageServer::State::Ready) { return; }
+        if (active_ == nullptr) { return; }
+        DebugAdapter& debugger = session_.game().debugger();
+        if (const std::string expression = studioExpressionAt(active_->text, at); debugger.isHalted() && !expression.empty())
+        {
+            // What is no variable there may still be something clangd knows.
+            debugger.evaluate(expression, haltedFrame_, true, [this, path = active_->path, at, answer](bool known, const DebugVariable& value) {
+                if (known) { answer(value.name + " = " + value.value + (value.type.empty() ? "" : "\n" + value.type)); }
+                else if (server_.state() == LanguageServer::State::Ready) { server_.hover(path, at, answer); }
+            });
+            return;
+        }
+        if (server_.state() != LanguageServer::State::Ready) { return; }
         server_.hover(active_->path, at, std::move(answer));
+    }
+
+    std::string studioExpressionAt(const TextDocument& text, const TextPosition& at)
+    {
+        const TextRange word = text.wordAt(at);
+        const std::string& line = text.line(word.start.line);
+        if (word.isEmpty() || (line[word.start.byte] >= '0' && line[word.start.byte] <= '9')) { return {}; }
+        std::size_t first = word.start.byte;
+        while (true)
+        {
+            const std::string_view before = std::string_view{line}.substr(0, first);
+            const std::size_t sign = before.ends_with(".") ? 1 : before.ends_with("->") || before.ends_with("::") ? 2 : 0;
+            if (sign == 0 || first == sign) { break; }
+            const TextRange owner = text.wordAt({word.start.line, first - sign});
+            // The result of a call is not looked for: calling it again could change the game.
+            if (owner.isEmpty() || owner.end.byte != first - sign) { return {}; }
+            first = owner.start.byte;
+        }
+        return line.substr(first, word.end.byte - first);
+    }
+
+    void CodeWorkspace::toggleBreakpoint()
+    {
+        if (active_ != nullptr && isCpp(active_->path)) { session_.game().breakpoints().toggle(active_->path, active_->cursor.caret().line); }
+    }
+
+    const Breakpoints::Lines& CodeWorkspace::breakpointsIn(const CodeFile& file) const { return session_.game().breakpoints().in(file.path); }
+    bool CodeWorkspace::isReachable(const CodeFile& file, std::size_t line) const { return session_.game().debugger().isReachable(file.path, line); }
+    // Each only grows.
+    std::uint64_t CodeWorkspace::breakpointRevision() const { return haltedRevision_ + session_.game().breakpoints().revision() + session_.game().debugger().revision(); }
+
+    void CodeWorkspace::setHaltedAt(const std::string& path, std::size_t line, std::int64_t frame)
+    {
+        halted_ = {path.empty() ? path : fs::path{path}.lexically_normal().string(), {line, 0}};
+        haltedFrame_ = frame;
+        ++haltedRevision_;
+    }
+
+    std::optional<std::size_t> CodeWorkspace::haltedAt(const CodeFile& file) const
+    {
+        return !halted_.path.empty() && halted_.path == file.path ? std::optional{halted_.at.line} : std::nullopt;
+    }
+
+    void CodeWorkspace::readBreakpoints()
+    {
+        const std::optional<std::string> bytes = breakpointFile.empty() ? std::nullopt : readFile(breakpointFile);
+        const JsonParseResult parsed = bytes ? Json::parse(*bytes) : JsonParseResult{};
+        session_.game().breakpoints().fromJson(parsed.succeeded ? parsed.value["projects"][project_] : JsonValue{}, project_);
+        breakpointsKept_ = session_.game().breakpoints().revision();
+    }
+
+    void CodeWorkspace::keepBreakpoints()
+    {
+        const Breakpoints& breakpoints = session_.game().breakpoints();
+        if (breakpointFile.empty() || project_.empty() || breakpointsKept_ == breakpoints.revision()) { return; }
+        breakpointsKept_ = breakpoints.revision();
+        // Read anew: another window of Studio may have written those of its project.
+        const std::optional<std::string> bytes = readFile(breakpointFile);
+        const JsonParseResult parsed = bytes ? Json::parse(*bytes) : JsonParseResult{};
+        JsonValue projects = parsed.succeeded && parsed.value["projects"].isObject() ? parsed.value["projects"] : JsonValue::makeObject();
+        projects.set(project_, breakpoints.toJson(project_));
+        JsonValue all = JsonValue::makeObject();
+        all.set("projects", std::move(projects));
+        // Without them nothing is lost that could not be set again, so a failure is no more than a line in the log.
+        std::error_code code;
+        fs::create_directories(fs::path{breakpointFile}.parent_path(), code);
+        if (const auto result = studioWriteFileAtomically(fs::path{breakpointFile}, Json::write(all, true)); !result.succeeded) { session_.studio().log(LogSeverity::Warning, "The breakpoints were not kept: " + result.error); }
     }
 
     void CodeWorkspace::goToDefinition(const TextPosition& at)

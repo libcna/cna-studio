@@ -67,6 +67,18 @@ The project's files, with completion, errors as you type and go to definition by
 Ctrl+Shift+F searches the project. Ctrl+Shift+E opens the project or the file in your own editor, set in Edit >
 Preferences. Changes made there are noticed.
 
+## Finding a mistake
+
+A click on a line's number, or F9, sets a breakpoint. **Debug** (Ctrl+F5) builds the game for a debugger, beside the
+other build, and runs it. Where it stops, the line is marked and the **Debugger** panel shows the calls that led
+there and the variables. A name under the pointer tells its value; an expression in the field below the variables is
+shown at every stop. A crash stops the game too, at the line that did it.
+
+F5 goes on. F10 goes to the next line, F11 into the function it calls, Shift+F11 out of this one. **Halt** stops a
+game wherever it is. **Stop at exceptions** stops it where any exception is thrown.
+
+It needs GDB 14 or newer, or LLDB with `lldb-dap`. Breakpoints are kept for each project, but not in it.
+
 ## Build, Play, ship
 
 - **Build** (Ctrl+B) compiles the game. Errors are under Problems, the whole output under Build.
@@ -92,7 +104,9 @@ copied aside every so often; after a crash Studio offers it. Help > Diagnostics 
 | Ctrl+D, Ctrl+G, Ctrl+Shift+G | Duplicate, group, ungroup |
 | Ctrl+H, Ctrl+L | Show or hide, lock or unlock |
 | Ctrl+B | Build |
-| F5, Shift+F5, Ctrl+Shift+F5 | Play, stop, restart |
+| F5, Shift+F5, Ctrl+Shift+F5 | Play or go on, stop, restart |
+| Ctrl+F5, F9 | Debug, breakpoint in this line |
+| F10, F11, Shift+F11 | Step over, into, out |
 | Q W E R T, F | The tools, go to the selection |
 | Ctrl+Shift+F, Ctrl+Shift+E | Find in files, open in your own editor |
 
@@ -100,5 +114,5 @@ The keys of the menu's commands can be changed in Edit > Shortcuts.
 
 ## What it does not do
 
-No debugger, no profiler, no visual scripting, no shader graph, no terrain, no particles, no skeletal animation.
+No profiler, no visual scripting, no shader graph, no terrain, no particles, no skeletal animation.
 Collisions are between boxes; there is no physics. A sky is a picture of 8 bits a colour: no HDR files.

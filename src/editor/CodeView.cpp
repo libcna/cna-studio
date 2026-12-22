@@ -25,18 +25,18 @@ namespace CNA::Studio::Editor
         constexpr std::size_t kRows = 10;
         struct Palette
         {
-            Color ground, gutter, number, thisNumber, thisLine, selected, unfocused, mark, text, error, warning, note;
+            Color ground, gutter, number, thisNumber, thisLine, selected, unfocused, mark, text, error, warning, note, breakpoint, halted;
             Color keyword, type, function, literal, string, comment, directive;
         };
         const Palette& paletteOf(bool light)
         {
             static const Palette dark{
                 Color::rgb(27, 30, 34), Color::rgb(31, 34, 39), Color::rgb(92, 101, 113), Color::rgb(180, 188, 200), Color::rgb(35, 39, 45), Color::rgb(52, 84, 120), Color::rgb(56, 63, 73),
-                Color::rgb(92, 78, 36), Color::rgb(212, 216, 223), Color::rgb(240, 100, 95), Color::rgb(225, 175, 80), Color::rgb(45, 50, 58),
+                Color::rgb(92, 78, 36), Color::rgb(212, 216, 223), Color::rgb(240, 100, 95), Color::rgb(225, 175, 80), Color::rgb(45, 50, 58), Color::rgb(176, 52, 50), Color::rgb(84, 76, 28),
                 Color::rgb(198, 134, 220), Color::rgb(95, 190, 200), Color::rgb(110, 170, 240), Color::rgb(215, 160, 105), Color::rgb(155, 195, 125), Color::rgb(115, 125, 138), Color::rgb(215, 130, 140)};
             static const Palette bright{
                 Color::rgb(251, 251, 252), Color::rgb(240, 242, 245), Color::rgb(130, 138, 148), Color::rgb(50, 58, 68), Color::rgb(240, 244, 249), Color::rgb(176, 208, 240), Color::rgb(214, 219, 226),
-                Color::rgb(255, 230, 150), Color::rgb(31, 36, 43), Color::rgb(190, 35, 30), Color::rgb(165, 105, 0), Color::rgb(232, 235, 239),
+                Color::rgb(255, 230, 150), Color::rgb(31, 36, 43), Color::rgb(190, 35, 30), Color::rgb(165, 105, 0), Color::rgb(232, 235, 239), Color::rgb(205, 65, 60), Color::rgb(255, 238, 160),
                 Color::rgb(135, 45, 160), Color::rgb(0, 110, 125), Color::rgb(25, 90, 175), Color::rgb(160, 85, 10), Color::rgb(55, 115, 30), Color::rgb(105, 115, 128), Color::rgb(165, 45, 65)};
             return light ? bright : dark;
         }
@@ -296,6 +296,7 @@ namespace CNA::Studio::Editor
             now_.x = file_->scrollX;
             now_.y = file_->scrollY;
             now_.code = code_.revision();
+            now_.breakpoints = code_.breakpointRevision();
             now_.composed = composed_;
             now_.note = note_;
             now_.marks = marks_;
@@ -327,6 +328,7 @@ namespace CNA::Studio::Editor
         const auto last = std::min(text.lineCount(), first + static_cast<std::size_t>(std::ceil(bottom / lineHeight_)) + 1);
         const auto columnOf = [&](std::size_t line, std::size_t byte) { return static_cast<double>(text.visualColumn({line, byte}, CodeCursor::kTabWidth)); };
         const double baseline = lineHeight_ * 0.74;
+        const std::optional<std::size_t> halted = code_.haltedAt(*file_);
 
         g.setFont(font_);
         g.save();
@@ -342,7 +344,8 @@ namespace CNA::Studio::Editor
                 g.setFill(colour);
                 g.fillRect(x(from), y, x(to) - x(from) + extra, lineHeight_);
             };
-            if (line == caret.line && selection.isEmpty()) { g.setFill(paletteOf(light_).thisLine); g.fillRect(left, y, width - left, lineHeight_); }
+            if (line == halted) { g.setFill(paletteOf(light_).halted); g.fillRect(left, y, width - left, lineHeight_); }
+            else if (line == caret.line && selection.isEmpty()) { g.setFill(paletteOf(light_).thisLine); g.fillRect(left, y, width - left, lineHeight_); }
             if (!marked_.text.empty())
             {
                 TextPosition from{line, 0};
@@ -421,6 +424,7 @@ namespace CNA::Studio::Editor
         g.setFill(paletteOf(light_).gutter);
         g.fillRect(0, 0, left - charWidth_ / 2, height);
         g.setTextAlign(scene::text::TextAlignment::RIGHT);
+        const Breakpoints::Lines& breakpoints = code_.breakpointsIn(*file_);
         for (std::size_t line = first; line < last; ++line)
         {
             const double y = static_cast<double>(line) * lineHeight_ - file_->scrollY;
@@ -428,6 +432,15 @@ namespace CNA::Studio::Editor
             int worst = 0;
             for (const CodeDiagnostic& problem : file_->problems) { if (problem.range.start.line == line && problem.severity <= 2 && (worst == 0 || problem.severity < worst)) { worst = problem.severity; } }
             if (worst != 0) { g.setFill(worst == 1 ? paletteOf(light_).error : paletteOf(light_).warning); g.fillOval(3, y + lineHeight_ / 2 - 3, 6, 6); }
+            // A breakpoint is the number on red; only framed where the running game has no code.
+            if (breakpoints.contains(line))
+            {
+                const double wide = (static_cast<double>(std::to_string(line + 1).size()) + 0.9) * charWidth_, from = left - 0.85 * charWidth_ - wide;
+                if (code_.isReachable(*file_, line)) { g.setFill(paletteOf(light_).breakpoint); g.fillRoundRect(from, y + 1, wide, lineHeight_ - 2, 5, 5); g.setFill(Color::WHITE); g.fillText(std::to_string(line + 1), left - 1.3 * charWidth_, y + baseline); continue; }
+                g.setStroke(paletteOf(light_).breakpoint);
+                g.setLineWidth(1);
+                g.strokeRoundRect(from + 0.5, y + 1.5, wide - 1, lineHeight_ - 3, 5, 5);
+            }
             g.setFill(line == caret.line ? paletteOf(light_).thisNumber : paletteOf(light_).number);
             g.fillText(std::to_string(line + 1), left - 1.3 * charWidth_, y + baseline);
         }
@@ -510,7 +523,8 @@ namespace CNA::Studio::Editor
             const TextRange chosen = cursor.selection();
             if (at < chosen.start || chosen.end < at) { cursor.place(at); }
         }
-        else if (event.getX() < gutter() - charWidth_ / 2 || event.getClickCount() == 3) { cursor.selectLine(at.line); }
+        else if (event.getX() < gutter() - charWidth_ / 2) { cursor.place({at.line, 0}); code_.toggleBreakpoint(); }
+        else if (event.getClickCount() == 3) { cursor.selectLine(at.line); }
         else if (event.getClickCount() == 2) { cursor.selectWord(at); }
         else if (event.isControlDown()) { cursor.place(at); code_.goToDefinition(at); }
         else { cursor.place(at, event.isShiftDown()); selecting_ = true; }
@@ -577,6 +591,7 @@ namespace CNA::Studio::Editor
         else if (key == KeyCode::BACK_SPACE) { edit([&] { cursor.backspace(control); }); }
         else if (key == KeyCode::DELETE && !shift) { edit([&] { cursor.erase(control); }); }
         else if (key == KeyCode::ESCAPE) { note_.clear(); cursor.place(cursor.caret()); done(); }
+        else if (key == KeyCode::F9) { code_.toggleBreakpoint(); done(); }
         else if (key == KeyCode::F12) { code_.goToDefinition(cursor.caret()); done(); }
         else if (control && !alt)
         {

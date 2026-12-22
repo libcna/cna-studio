@@ -142,7 +142,7 @@ namespace CNA::Studio::Editor
     }
 
     EditorWindow::EditorWindow(EditorSession& session, SceneViewport& view, stage::Stage& stage)
-        : session_(session), view_(view), stage_(stage), inspector_(session), code_(session), codePane_(code_), assetPane_(session), dock_((std::filesystem::path{getStudioConfigDirectory()} / "editor-layout.json").string())
+        : session_(session), view_(view), stage_(stage), inspector_(session), code_(session), codePane_(code_), debugPane_(session, code_), assetPane_(session), dock_((std::filesystem::path{getStudioConfigDirectory()} / "editor-layout.json").string())
     {
         inspector_.onNewBehaviour = [this] { newBehaviour(); };
         inspector_.brush = [this] { return view_.tile; };
@@ -152,6 +152,14 @@ namespace CNA::Studio::Editor
             if (view_.canPaint()) { view_.setTool(Tool::Tiles); }
         };
         inspector_.onOpenSource = [this](const std::string& path) { openCode(path); };
+        code_.breakpointFile = (std::filesystem::path{getStudioConfigDirectory()} / "breakpoints.json").string();
+        debugPane_.onShow = [this](const std::string& path, const TextPosition& at) { openCode(path, at); };
+        debugPane_.onHalted = [this] {
+            if (onRaise) { onRaise(); }
+            showCode(true);
+            if (!dock_.isShown("debugger")) { dock_.setShown("debugger", true); }
+            dock_.select("debugger");
+        };
         codePane_.onSave = [this] { save(); };
         codePane_.onProblem = [this](const std::string& title, const std::string& text) { tell(title, text); };
         codePane_.onCloseModified = [this](CodeFile& file) {
@@ -244,6 +252,17 @@ namespace CNA::Studio::Editor
                                 menuItem("Make Finished _Game", "package", "", [this] { makePackage(); }),
                                 menuItem("C_ompare Renderers", "compare-renderers", "", [this] { compareRenderers(); }), line(),
                                 menuItem("New C++ _Behaviour\u2026", "new-behaviour-item", "", [this] { newBehaviour(); }), adoptItem_);
+        DebugAdapter& debugger = session_.game().debugger();
+        debugItem_ = menuItem("_Debug the Game", "debug-item", "Shortcut+F5", [this] { this->debug(); });
+        continueItem_ = menuItem("_Continue", "debug-continue-item", "", [&debugger] { debugger.resume(); });
+        haltItem_ = menuItem("_Halt", "debug-halt-item", "Shortcut+Shift+B", [&debugger] { debugger.pause(); });
+        overItem_ = menuItem("Step _Over", "debug-over-item", "F10", [&debugger] { debugger.stepOver(); });
+        intoItem_ = menuItem("Step _Into", "debug-into-item", "F11", [&debugger] { debugger.stepInto(); });
+        outItem_ = menuItem("Step O_ut", "debug-out-item", "Shift+F11", [&debugger] { debugger.stepOut(); });
+        auto debug = std::make_shared<Menu>("_Debug");
+        debug->getItems().addAll(debugItem_, continueItem_, haltItem_, line(), overItem_, intoItem_, outItem_, line(),
+                                 menuItem("_Breakpoint in This Line", "breakpoint", "F9", [this] { if (coding_) { code_.toggleBreakpoint(); } }),
+                                 menuItem("_Remove All Breakpoints", "no-breakpoints", "", [this] { session_.game().breakpoints().clear(); }));
         viewMenu_ = std::make_shared<Menu>("_View");
         viewMenu_->setId("view-menu");
         // Not when a menu inside it opens, which is told here too: its items are in use then.
@@ -251,9 +270,9 @@ namespace CNA::Studio::Editor
         viewMenu_->getItems().add(line());  // An empty menu does not open; what it shows is made then.
         auto help = std::make_shared<Menu>("_Help");
         help->getItems().add(menuItem("_About and Diagnostics\u2026", "diagnostics", "", [this] { showDiagnostics(); }));
-        auto bar = std::make_shared<MenuBar>(file, edit, viewMenu_, entity, game);
+        auto bar = std::make_shared<MenuBar>(file, edit, viewMenu_, entity, game, debug);
         // A plugin's command goes into the menu it names, which is made when there is none.
-        std::vector<std::shared_ptr<Menu>> menus{file, edit, entity, game, help};
+        std::vector<std::shared_ptr<Menu>> menus{file, edit, entity, game, debug, help};
         for (const PluginMenuCommand& command : session_.studio().getPluginExtensions().getMenuCommands())
         {
             const auto isIt = [&command](const std::shared_ptr<Menu>& menu) { std::string title = menu->getText(); std::erase(title, '_'); return title == command.menu; };
@@ -735,10 +754,11 @@ namespace CNA::Studio::Editor
         bar->getChildren().add(snap_);
         gap(true);
         play_ = toolButton("\u25b6 Play", "play", "Build and run the game (F5)", [this] { playOrResume(); });
+        debug_ = toolButton("Debug", "debug", "Build and run the game so that it stops at breakpoints (Ctrl+F5)", [this] { debug(); });
         pause_ = toolButton("Pause", "pause", "Pause the running game", [this] { (void)session_.game().setPaused(session_.game().state() == GameWorkflow::State::Playing); });
         step_ = toolButton("Step", "step", "Run one frame of the paused game", [this] { (void)session_.game().stepFrame(); });
         stop_ = toolButton("\u25a0 Stop", "stop", "End the game, or the build", [this] { session_.game().stop(); });
-        bar->getChildren().addAll(play_, pause_, step_, stop_);
+        bar->getChildren().addAll(play_, debug_, pause_, step_, stop_);
         return bar;
     }
 
@@ -881,6 +901,7 @@ namespace CNA::Studio::Editor
         dock_.addPanel("build", "Build", buildLog_);
         dock_.addPanel("problems", "Problems", problems_);
         dock_.addPanel("history", "History", history_);
+        dock_.addPanel("debugger", "Debugger", debugPane_.node());
         for (const PluginPanel& panel : session_.studio().getPluginExtensions().getPanels())
         {
             const std::string id = "plugin/" + panel.title;
@@ -891,7 +912,7 @@ namespace CNA::Studio::Editor
             StudioDockTree tree;
             (void)tree.addPanel(tree.root(), main);
             const StudioDockNodeId below = tree.split(tree.root(), StudioDockSide::Bottom, 0.26f);
-            for (const char* panel : {"assets", "console", "build", "problems", "history"}) { (void)tree.addPanel(below, panel); }
+            for (const char* panel : {"assets", "console", "build", "problems", "debugger", "history"}) { (void)tree.addPanel(below, panel); }
             (void)tree.activatePanel("assets");
             if (sides)
             {
@@ -1008,6 +1029,7 @@ namespace CNA::Studio::Editor
         dock_.update();
         view_.fly(seconds, flying_, false);
         code_.poll();
+        debugPane_.update();
         if (coding_) { codePane_.update(); }
         const NodePtr wanted = session_.studio().hasProject() || !session_.studio().getScenePath().empty() ? workspace_ : start_;
         if (root_->getCenter() != wanted) { root_->setCenter(wanted); }
@@ -1164,10 +1186,17 @@ namespace CNA::Studio::Editor
         snap_->setDisable(coding_);
         snap_->setSelected(view_.snapping);
         adoptItem_->setDisable(!session_.game().isScenesOnly() || state != State::Idle);
-        play_->setDisable(!session_.game().canPlay() || state == State::Building || state == State::Playing);
-        pause_->setDisable(state != State::Playing && state != State::Paused);
+        const DebugAdapter& debugger = session_.game().debugger();
+        const bool halted = debugger.isHalted();
+        play_->setText(halted ? "\u25b6 Continue" : "\u25b6 Play");
+        play_->setDisable(!session_.game().canPlay() || state == State::Building || (state == State::Playing && !halted));
+        debug_->setDisable(!session_.game().canDebug() || state != State::Idle);
+        debugItem_->setDisable(debug_->isDisable());
+        for (const auto& item : {continueItem_, overItem_, intoItem_, outItem_}) { item->setDisable(!halted); }
+        haltItem_->setDisable(debugger.state() != DebugAdapter::State::Running);
+        pause_->setDisable(halted || (state != State::Playing && state != State::Paused));
         pause_->setText(state == State::Paused ? "Resume" : "Pause");
-        step_->setDisable(state != State::Paused);
+        step_->setDisable(halted || state != State::Paused);
         stop_->setDisable(state == State::Idle);
     }
 
@@ -1835,16 +1864,24 @@ namespace CNA::Studio::Editor
         dialog->show();
     }
 
+    void EditorWindow::debug()
+    {
+        if (session_.game().state() != GameWorkflow::State::Idle || !saveCode()) { return; }
+        dock_.select(session_.game().debug() ? "build" : "console");
+    }
+
     void EditorWindow::restart()
     {
         // Code that cannot be saved leaves the running game alone.
         if (!saveCode()) { return; }
+        const bool debugged = session_.game().debugger().isActive();
         session_.game().stop();
-        playOrResume();
+        if (debugged) { debug(); } else { playOrResume(); }
     }
 
     void EditorWindow::playOrResume()
     {
+        if (session_.game().debugger().isHalted()) { session_.game().debugger().resume(); return; }
         if (session_.game().state() == GameWorkflow::State::Paused) { (void)session_.game().setPaused(false); return; }
         if (!saveCode()) { return; }
         if (session_.game().play()) { dock_.select(session_.game().isScenesOnly() ? "console" : "build"); }

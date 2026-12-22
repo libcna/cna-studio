@@ -104,6 +104,8 @@ namespace CNA::Studio
         void setStopAtExceptions(bool stop);
 
         // While it is halted:
+        /** @brief Another number each time it halts. */
+        [[nodiscard]] std::uint64_t halt() const { return halt_; }
         [[nodiscard]] Reason reason() const { return reason_; }
         /** @brief Such as "SIGSEGV", or what the debugger says of the exception. */
         [[nodiscard]] const std::string& detail() const { return detail_; }

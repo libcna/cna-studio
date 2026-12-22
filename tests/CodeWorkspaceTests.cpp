@@ -127,3 +127,50 @@ CNA_STUDIO_TEST(AnotherProjectClosesTheFilesOfThisOne)
     it.code.poll();
     CNA_STUDIO_EXPECT(it.code.files().empty() && it.code.active() == nullptr);
 }
+
+CNA_STUDIO_TEST(ADebuggerIsAskedAboutTheWholeNameButNeverToCallAnything)
+{
+    TextDocument text;
+    CNA_STUDIO_EXPECT(text.load("a = body.at->x + std::pi * find(3).size; 42; .b\n"));
+    const auto at = [&](std::size_t byte) { return studioExpressionAt(text, {0, byte}); };
+    CNA_STUDIO_EXPECT_EQ(at(0), std::string{"a"});
+    CNA_STUDIO_EXPECT_EQ(at(5), std::string{"body"});
+    CNA_STUDIO_EXPECT_EQ(at(9), std::string{"body.at"});
+    CNA_STUDIO_EXPECT_EQ(at(13), std::string{"body.at->x"});
+    CNA_STUDIO_EXPECT_EQ(at(22), std::string{"std::pi"});
+    CNA_STUDIO_EXPECT(at(36).empty());  // size of what find() would return.
+    CNA_STUDIO_EXPECT(at(42).empty() && at(47).empty());
+}
+
+CNA_STUDIO_TEST(BreakpointsAreThereAgainInTheNextRunAndFollowWhatOtherProgramsWrite)
+{
+    Opened it{"breakpoints"};
+    const fs::path kept = it.folder / "config/breakpoints.json";
+    const std::string source = (it.root / "Source/A.cpp").lexically_normal().string();
+    write(kept, "{\"projects\": {\"/another\": {\"x.cpp\": [3]}}}");
+    {
+        CodeWorkspace code{it.session};
+        code.serverExecutable = "-";
+        code.breakpointFile = kept.string();
+        CNA_STUDIO_EXPECT(code.open("Source/A.cpp", TextPosition{1, 0}) != nullptr);
+        code.toggleBreakpoint();
+        CNA_STUDIO_EXPECT(it.session.game().breakpoints().contains(source, 1));
+        (void)code.active()->text.replace({{0, 0}, {0, 0}}, "// one\n");
+        CNA_STUDIO_EXPECT(it.session.game().breakpoints().in(source) == Breakpoints::Lines{2});
+        CNA_STUDIO_EXPECT(code.save(*code.active()).empty());
+
+        std::this_thread::sleep_for(std::chrono::milliseconds{20});
+        write(source, "int a = 1;\nint c = 3;\nint d = 4;\nint e = 5;\n");
+        const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds{1100};
+        while (std::chrono::steady_clock::now() < end) { code.poll(); std::this_thread::sleep_for(std::chrono::milliseconds{20}); }
+        CNA_STUDIO_EXPECT(code.active()->text.bytes().find("int e") != std::string::npos);
+        CNA_STUDIO_EXPECT(it.session.game().breakpoints().in(source) == Breakpoints::Lines{2});
+    }
+    CNA_STUDIO_EXPECT(read(kept).find("/another") != std::string::npos && read(kept).find("Source/A.cpp") != std::string::npos);
+    it.session.game().breakpoints().clear();
+    CodeWorkspace again{it.session};
+    again.serverExecutable = "-";
+    again.breakpointFile = kept.string();
+    again.poll();
+    CNA_STUDIO_EXPECT(it.session.game().breakpoints().in(source) == Breakpoints::Lines{2});
+}

@@ -51,6 +51,7 @@ namespace CNA::Studio::Editor
         view_ = std::make_unique<SceneViewport>(session_);
         window_ = std::make_unique<EditorWindow>(session_, *view_, ui_->getStage());
         window_->onQuit = [this] { Exit(); };
+        window_->onRaise = [this] { events_->raise(); };
         window_->renderer = CNA::getGraphicsRendererName(CNA::GraphicsRendererSelection::GetActive());
         for (const CNA::GraphicsRendererType type : CNA::GraphicsRendererSelection::GetAvailable()) { window_->renderers.emplace_back(CNA::getGraphicsRendererName(type)); }
         window_->onSavePicture = [this](const std::string& path) { return painter_->capture(*view_, path); };
