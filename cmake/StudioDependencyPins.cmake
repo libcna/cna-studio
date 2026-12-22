@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MS-PL
+#
+# The dependency revisions Studio is built and tested against.
+#
+# Read by CMake (for the report it prints and the default roots) and by tools/fetch-dependencies.sh,
+# which is why every line below keeps the shape  set(<NAME> "<value>").  docs/DEPENDENCIES.md says
+# why each pin is where it is.
+
+# CNA: the v0.3.0 release. The commit after it on `develop` (ef352b6a0) makes the static members
+# Vector2::Zero/One/UnitX/UnitY private, which stops CnaEngine::Graphics (MeshBuilder.hpp,
+# MeshData.cpp, VertexLayouts.cpp) and cna-extended from compiling. v0.3.0 is also the revision
+# cna-engine pins as its own baseline.
+set(CNA_STUDIO_PIN_CNA "81df8645124cc370e8232a4f874d95465f6da2ed")
+
+# CNAUI has no release yet and is under active development, so a snapshot is pinned.
+set(CNA_STUDIO_PIN_CNA_UI "008e9b05ec4d6b29f16d9188b458f45ed8e17abd")

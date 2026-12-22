@@ -12,3 +12,6 @@ compile_commands.json
 # Dear ImGui writes its layout here when a path is not set explicitly; the editor sets one, but a
 # stray file from a manual run should not be committed.
 imgui.ini
+
+# Pinned dependency checkouts made by tools/fetch-dependencies.sh.
+/.deps/
