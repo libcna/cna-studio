@@ -68,7 +68,7 @@ namespace CNA::Studio
             if (!(lhs.shortcuts[i].shortcut == rhs.shortcuts[i].shortcut)) { return false; }
         }
 
-        return lhs.theme == rhs.theme && lhs.uiScale == rhs.uiScale
+        return lhs.editorShortcuts == rhs.editorShortcuts && lhs.theme == rhs.theme && lhs.uiScale == rhs.uiScale
             && lhs.fontSizePoints == rhs.fontSizePoints && lhs.navigation == rhs.navigation
             && lhs.cameraSpeed == rhs.cameraSpeed && lhs.invertZoom == rhs.invertZoom
             && lhs.gridOnGroundPlane == rhs.gridOnGroundPlane
@@ -159,6 +159,9 @@ namespace CNA::Studio
             shortcuts.append(std::move(entry));
         }
         workspace.set("shortcuts", std::move(shortcuts));
+        JsonValue editorShortcuts = JsonValue::makeObject();
+        for (const auto& [id, keys] : preferences.editorShortcuts) { editorShortcuts.set(id, keys); }
+        workspace.set("editorShortcuts", std::move(editorShortcuts));
         document.set("workspace", std::move(workspace));
 
         return document;
@@ -212,6 +215,8 @@ namespace CNA::Studio
 
             preferences.shortcuts.push_back(std::move(override));
         }
+
+        for (const auto& [id, keys] : workspace["editorShortcuts"].getMembers()) { preferences.editorShortcuts[id] = keys.asString(); }
 
         return studioClampPreferences(std::move(preferences));
     }

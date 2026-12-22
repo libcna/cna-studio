@@ -687,6 +687,42 @@ namespace
             return std::getline(stream, text) && text.find("MovingCube") != std::string::npos;
         });
         hand.until("preferences are kept", [&] { return near(StudioPreferencesStore{StudioPreferencesStore::defaultPath()}.load().preferences.uiScale, 1.5f); });
+
+        // Build's keys for Duplicate.
+        const auto cubes = [&] { return std::ranges::count_if(editor.session().scene().getEntities(), [](const StudioEntity& entity) { return entity.getName().starts_with("Cube"); }); };
+        hand.clickText("_Edit");
+        hand.click("shortcuts");
+        hand.clickText("Duplicate   \u2013   Ctrl+D");
+        hand.click("shortcut-keys");
+        hand.press("ctrl+b");
+        hand.shoot("shortcuts");
+        hand.clickText("OK");
+        hand.until("changed shortcuts are kept", [&] {
+            const auto kept = StudioPreferencesStore{StudioPreferencesStore::defaultPath()}.load().preferences.editorShortcuts;
+            return kept == std::map<std::string, std::string>{{"build", ""}, {"duplicate", "Ctrl+B"}};
+        });
+        const auto before = hand.ask(cubes);
+        hand.press("ctrl+d");
+        hand.frames(5);
+        hand.until("the old keys do nothing", [&] { return cubes() == before; });
+        hand.press("ctrl+b");
+        hand.until("the new ones do what they were given to", [&] { return cubes() == before + 1 && editor.session().game().state() == GameWorkflow::State::Idle; });
+
+        // What is wrong in the scene is listed, and leads there.
+        const std::string flat = hand.ask([&] { return selected(editor); });
+        hand.fill("CNA.Transform/scale/X", "0");
+        hand.clickText("Sun");
+        hand.until("the light is selected", [&] { return selected(editor) == "Sun"; });
+        hand.click(hand.find("the panel of problems with one", [](const cnaui::scene::Node& node) {
+            const auto* labeled = dynamic_cast<const cnaui::scene::control::Labeled*>(&node);
+            return labeled != nullptr && labeled->getText().starts_with("Problems (");
+        }));
+        hand.click(hand.find("a scale of zero", [flat](const cnaui::scene::Node& node) {
+            const auto* labeled = dynamic_cast<const cnaui::scene::control::Labeled*>(&node);
+            return labeled != nullptr && labeled->getText().starts_with(flat + ": ");
+        }));
+        hand.until("a click on the problem selects the entity", [&] { return selected(editor) == flat; });
+        hand.shoot("problems");
     }
 
     /** @brief Milestone 5: a level of tiles is painted with the pointer. */

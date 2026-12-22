@@ -26,6 +26,7 @@
 #include "CNA/Studio/Project/RecentProjects.hpp"
 #include "CNA/Studio/Scene/PrefabCommands.hpp"
 #include "CNA/Studio/StudioContext.hpp"
+#include "CNA/Studio/Scene/SceneValidation.hpp"
 #include "CNA/Studio/Scene/Tilemap.hpp"
 #include "CNA/Studio/StudioRecovery.hpp"
 #include "CNA/Studio/UiCore/StudioPreferences.hpp"
@@ -112,6 +113,8 @@ namespace CNA::Studio::Editor
         bool removeComponentFromSelected(const std::string& typeId);
         void setSelectedEnabled(bool enabled);
 
+        /** @brief What is missing in the scene or contradicts itself, with the entity it is about. */
+        [[nodiscard]] std::vector<SceneIssue> checkScene() const { return validateScene(scene(), studio_.getComponentRegistry()); }
         /** @brief The entities on one of the project's layers; those that name none are on the first. */
         [[nodiscard]] std::vector<Uuid> entitiesOnLayer(const std::string& layer) const;
         /** @brief Changes the project's layers. Entities keep the name they have. @return Whether anything changed. */

@@ -203,7 +203,7 @@ namespace CNA::Studio::Editor
         edit->getItems().addAll(undoItem_, redoItem_, line(), menuItem("_Duplicate", "duplicate", "Shortcut+D", [this] { session_.duplicateSelection(); }),
                                 menuItem("De_lete", "delete", "", [this] { session_.deleteSelection(); }), line(),
                                 menuItem("_Find in Files\u2026", "find-in-files", "Shortcut+Shift+F", [this] { showCode(true); codePane_.findInFiles(); }), menuItem("Open in _External Editor", "external-editor", "Shortcut+Shift+E", [this] { openExternally(); }), line(), convertItem_, line(),
-                                menuItem("_Preferences\u2026", "preferences", "", [this] { editPreferences(); }));
+                                menuItem("_Shortcuts\u2026", "shortcuts", "", [this] { editShortcuts(); }), menuItem("_Preferences\u2026", "preferences", "", [this] { editPreferences(); }));
         auto entity = std::make_shared<Menu>("E_ntity");
         entity->getItems().addAll(createItems());
         groupItem_ = menuItem("_Group", "group", "Shortcut+G", [this] { if (!coding_) { (void)session_.groupSelection(); } });
@@ -227,6 +227,19 @@ namespace CNA::Studio::Editor
         viewMenu_->getItems().add(line());  // An empty menu does not open; what it shows is made then.
         auto bar = std::make_shared<MenuBar>(file, edit, viewMenu_, entity, game);
         bar->setId("menu");
+        const auto note = [this](const Menu& menu) {
+            for (const MenuItemPtr& item : menu.getItems().asVector())
+            {
+                // What is in a menu inside another one depends on the project.
+                if (std::dynamic_pointer_cast<Menu>(item) != nullptr) { continue; }
+                if (item->getId().empty()) { continue; }
+                std::string name = item->getText();
+                std::erase(name, '_');
+                commands_.push_back({item->getId(), name, item->getAccelerator().getDisplayText(), item});
+            }
+        };
+        for (const auto& menu : {file, edit, entity, game}) { note(*menu); }
+        applyShortcuts();
         return bar;
     }
 
@@ -314,6 +327,106 @@ namespace CNA::Studio::Editor
         dialog->initOwner(&stage_);
         dialog->setOnHidden([this, list, raw = dialog.get()](DialogEvent&) {
             if (raw->getResult() == ButtonType::OK) { later([this, names = list->getItems().asVector()] { (void)session_.setLayers(names); }); }
+        });
+        dialog_ = dialog;
+        dialog->show();
+    }
+
+    void EditorWindow::applyShortcuts()
+    {
+        const std::map<std::string, std::string>& chosen = session_.preferences().editorShortcuts;
+        for (const Command& command : commands_)
+        {
+            const auto own = chosen.find(command.id);
+            const std::string& keys = own != chosen.end() ? own->second : command.keys;
+            scene::input::KeyCombination wanted;
+            try { if (!keys.empty()) { wanted = scene::input::KeyCombination::valueOf(keys); } }
+            catch (const std::invalid_argument&) { session_.studio().log(LogSeverity::Warning, "The shortcut '" + keys + "' of '" + command.name + "' is not understood."); }
+            command.item->setAccelerator(wanted);
+        }
+    }
+
+    void EditorWindow::editShortcuts()
+    {
+        struct Editing { std::vector<std::string> keys; };
+        auto now = std::make_shared<Editing>();
+        for (const Command& command : commands_) { now->keys.push_back(command.item->getAccelerator().getDisplayText()); }
+        auto list = makeList("shortcut-list", "");
+        list->setPrefWidth(420);
+        list->setPrefHeight(320);
+        const auto show = [this, now, raw = list.get()] {
+            std::vector<std::string> lines;
+            for (std::size_t i = 0; i < commands_.size(); ++i) { lines.push_back(now->keys[i].empty() ? commands_[i].name : commands_[i].name + "   \u2013   " + now->keys[i]); }
+            const int row = raw->getSelectionModel()->getSelectedIndex();
+            raw->getItems().setAll(std::move(lines));
+            if (row >= 0) { raw->getSelectionModel()->clearAndSelect(row); }
+        };
+        show();
+        auto said = std::make_shared<Label>("Choose a command, then press its new keys in the field.");
+        said->setId("shortcut-said");
+        said->getStyleClass().add("hint");
+        said->setWrapText(true);
+        said->setMaxWidth(420);
+        const auto give = [this, now, show, said = said.get(), raw = list.get()](const std::string& keys) {
+            const int row = raw->getSelectionModel()->getSelectedIndex();
+            if (row < 0) { return; }
+            said->setText("");
+            for (std::size_t i = 0; !keys.empty() && i < now->keys.size(); ++i)
+            {
+                if (static_cast<int>(i) == row || now->keys[i] != keys) { continue; }
+                now->keys[i].clear();
+                said->setText("They were those of \u201c" + commands_[i].name + "\u201d, which has none now.");
+            }
+            now->keys[static_cast<std::size_t>(row)] = keys;
+            show();
+        };
+        auto field = std::make_shared<TextField>();
+        field->setId("shortcut-keys");
+        field->setPromptText("Press the keys here");
+        field->setEditable(false);
+        (void)field->addEventFilter(KeyEvent::KEY_PRESSED, [give, said = said.get()](KeyEvent& event) {
+            const KeyCode code = event.getCode();
+            if (code == KeyCode::TAB || code == KeyCode::ESCAPE) { return; }
+            event.consume();
+            if (code.isModifierKey() || code == KeyCode::UNDEFINED) { return; }
+            const bool function = code.isFunctionKey();
+            if (!function && !event.isControlDown() && !event.isAltDown() && !event.isMetaDown()) { said->setText("Letters alone are for writing and for the tools of the view; hold Ctrl or Alt."); return; }
+            std::string keys;
+            if (event.isControlDown()) { keys += "Ctrl+"; }
+            if (event.isAltDown()) { keys += "Alt+"; }
+            if (event.isShiftDown()) { keys += "Shift+"; }
+            if (event.isMetaDown()) { keys += "Meta+"; }
+            keys += code.getName();
+            // As the menu will show it, so that the same keys are the same text.
+            try { give(scene::input::KeyCombination::valueOf(keys).getDisplayText()); }
+            catch (const std::invalid_argument&) { said->setText("This key cannot be used."); }
+        });
+        const auto button = [](const char* text, const char* id, std::function<void()> action) {
+            auto made = std::make_shared<Button>(text);
+            made->setId(id);
+            made->setOnAction([action = std::move(action)](event::ActionEvent&) { action(); });
+            return made;
+        };
+        HBox::setHgrow(field, Priority::ALWAYS);
+        auto row = std::make_shared<HBox>(6, field, button("None", "shortcut-none", [give] { give({}); }),
+                                          button("Default", "shortcut-default", [this, give, raw = list.get()] { if (const int at = raw->getSelectionModel()->getSelectedIndex(); at >= 0) { give(commands_[static_cast<std::size_t>(at)].keys); } }));
+        auto dialog = std::make_shared<Dialog<ButtonType>>();
+        dialog->setTitle("Shortcuts");
+        dialog->getDialogPane()->setContent(std::make_shared<scene::layout::VBox>(8, list, row, said));
+        dialog->getDialogPane()->getButtonTypes().setAll(ButtonType::OK, ButtonType::CANCEL);
+        dialog->initOwner(&stage_);
+        dialog->setOnHidden([this, now, raw = dialog.get()](DialogEvent&) {
+            if (raw->getResult() != ButtonType::OK) { return; }
+            StudioPreferences next = session_.preferences();
+            for (std::size_t i = 0; i < commands_.size(); ++i)
+            {
+                if (now->keys[i] == commands_[i].keys) { next.editorShortcuts.erase(commands_[i].id); }
+                else { next.editorShortcuts[commands_[i].id] = now->keys[i]; }
+            }
+            later([this, next] {
+                if (const std::string problem = session_.setPreferences(next); !problem.empty()) { tell("The shortcuts were not kept.", problem); }
+                applyShortcuts();
+            });
         });
         dialog_ = dialog;
         dialog->show();
@@ -656,6 +769,14 @@ namespace CNA::Studio::Editor
             seenGame_ = session_.game().state();
             refreshProblems();
         }
+        // Not at every step of a drag: it looks at every entity.
+        if (const auto now = std::chrono::steady_clock::now(); checked_ != session_.revision() && now - checkedAt_ > std::chrono::milliseconds{300} && !view_.isDragging())
+        {
+            checked_ = session_.revision();
+            checkedAt_ = now;
+            issues_ = session_.checkScene();
+            refreshProblems();
+        }
         if (const std::string title = session_.title(); title != seenTitle_) { seenTitle_ = title; stage_.setTitle(title); }
     }
 
@@ -838,6 +959,7 @@ namespace CNA::Studio::Editor
         const BuildDiagnostics& found = session_.game().diagnostics();
         std::vector<std::string> lines;
         for (const BuildDiagnostic& entry : found.entries) { lines.push_back(entry.toRowText()); }
+        for (const SceneIssue& issue : issues_) { lines.push_back((issue.entityName.empty() ? std::string{"Scene"} : issue.entityName) + ": " + issue.message); }
         const std::string title = lines.empty() ? "Problems" : "Problems (" + std::to_string(lines.size()) + ")";
         dock_.setTitle("problems", title);
         replace(*problems_, std::move(lines));
@@ -943,6 +1065,11 @@ namespace CNA::Studio::Editor
     void EditorWindow::openProblem(int row)
     {
         const std::vector<BuildDiagnostic>& entries = session_.game().diagnostics().entries;
+        if (row >= static_cast<int>(entries.size()) && row < static_cast<int>(entries.size() + issues_.size()))
+        {
+            if (const Uuid id = issues_[static_cast<std::size_t>(row) - entries.size()].entityId; session_.scene().findEntity(id) != nullptr) { session_.select(id); }
+            return;
+        }
         if (row < 0 || static_cast<std::size_t>(row) >= entries.size()) { return; }
         const BuildDiagnostic& entry = entries[static_cast<std::size_t>(row)];
         if (entry.file.empty()) { return; }

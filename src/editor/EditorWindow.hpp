@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MS-PL
 #pragma once
 
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -110,6 +111,10 @@ namespace CNA::Studio::Editor
         void editPreferences();
         /** @brief The project's layers: their names and their order. */
         void editLayers();
+        /** @brief The keys of every command in the menu. */
+        void editShortcuts();
+        /** @brief Gives the commands their keys: the user's, or those they came with. */
+        void applyShortcuts();
         void fillLayerMenu();
         Gameplay::MeshView surfaces_ = Gameplay::MeshView::Picture;
         void openExternally();
@@ -174,6 +179,11 @@ namespace CNA::Studio::Editor
         std::shared_ptr<cnaui::scene::layout::VBox> recent_;
         std::shared_ptr<cnaui::scene::control::Menu> recentMenu_, viewMenu_, layerMenu_;
         std::optional<GameWorkflow::State> seenGame_;
+        struct Command { std::string id, name, keys; cnaui::scene::control::MenuItemPtr item; };  ///< With the keys it came with.
+        std::vector<Command> commands_;
+        std::vector<SceneIssue> issues_;
+        std::uint64_t checked_ = 0;  ///< The revision the scene was checked at.
+        std::chrono::steady_clock::time_point checkedAt_{};
         bool syncing_ = false;
         std::set<char> flying_;
     };

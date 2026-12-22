@@ -43,6 +43,8 @@ menu entry.
 | The values of several selected entities at once: only the number that was changed is given to the others; components added and removed | Tested | `EditorSessionTests`, `CnaStudioEditor_editing` |
 | Layers: their list, selecting what is on one. They sort and hide nothing, in the game neither, as in 1.0 | Tested | `EditorSessionTests`, `CnaStudioEditor_editing` |
 | Colour, light, metallic or roughness alone, edges, normals, boxes, the gizmo in the middle. Metallic and roughness show the material's number, not its map | Tested; metallic and roughness only by use of the same code | `EditorSessionTests`, `CnaStudioEditor_editing` (pixels) |
+| Changing the shortcuts of the menu's commands; the tools' letters (Q W E R T F) are fixed | Tested | `CnaStudioEditor_layout` |
+| What is missing or contradictory in the scene is listed under Problems; a click selects the entity | Tested | `CnaStudioEditor_layout` |
 | The history as a list; a click goes to that step | Tested | `EditorSessionTests`, `CnaStudioEditor_editing` |
 | Group and ungroup; the 3D view from six sides, with or without perspective | Tested | `EditorSessionTests`, `CnaStudioEditor_editing` |
 | Restart of the running game | Tested | `CnaStudioEditor_behaviour` |
@@ -62,10 +64,8 @@ The old interface can go when this list is empty, or when an entry is given up o
 
 | Missing in the new editor | Note |
 |---|---|
-| Changing the shortcuts | The store for it is shared already |
 | Comparing renderers, capturing a frame, the diagnostics report | |
 | Plugins | |
-| The check of the scene for what is missing or contradictory (`validateScene`) | Build errors are listed under Problems |
 
 ## Cost of the idle editor
 

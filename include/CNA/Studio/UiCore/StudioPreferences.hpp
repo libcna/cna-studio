@@ -29,6 +29,7 @@
 #include "CNA/Studio/Core/Json.hpp"
 #include "CNA/Studio/UiCore/StudioActionRegistry.hpp"
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -149,6 +150,14 @@ namespace CNA::Studio
 
         /** @brief Commands the user has rebound, in the order they were read. */
         std::vector<StudioShortcutOverride> shortcuts;
+
+        /**
+         * @brief The same for the new editor: a menu item's id and the keys as its menu shows them.
+         *
+         * Text rather than a @ref StudioShortcut, whose list of keys is that of the 1.0 interface.
+         * No keys: the command has none, on purpose.
+         */
+        std::map<std::string, std::string> editorShortcuts;
 
         /** @brief Applies @ref shortcuts to @p registry, reporting how many took effect. */
         std::size_t applyShortcuts(StudioActionRegistry& registry) const;
