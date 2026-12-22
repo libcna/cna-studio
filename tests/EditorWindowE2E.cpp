@@ -475,6 +475,16 @@ namespace
         hand.frames(5);
         hand.shoot("body");
         hand.click("undo");
+        hand.click("add-component");
+        hand.clickText("Rendering");
+        hand.click("add/CNA.ParticleEmitter");
+        hand.until("the particles of what is selected fly in the scene view", [&] {
+            std::size_t flying = 0;
+            editor.view().world().each<CNA::Gameplay::ParticleEmitter>([&](const CNA::Gameplay::ParticleEmitter& emitter) { flying += emitter.particles().size(); });
+            return flying > 10;
+        });
+        hand.shoot("particles");
+        hand.click("undo");
         hand.until("and both go in one step", [&] {
             const StudioEntity* cube = named(editor, "Cube");
             return cube->findComponent(BuiltinComponentIds::kRigidBody) == nullptr && cube->findComponent(BuiltinComponentIds::kBoxCollider) == nullptr;

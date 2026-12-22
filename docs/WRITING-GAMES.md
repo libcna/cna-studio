@@ -97,6 +97,9 @@ void Walker::onCollisionEnter(const Collision& hit)
 A collider without a body stays where its transform is. When a behaviour moves it, it carries and pushes bodies; that
 is how a lift is made. Move it in `onFixedUpdate`; `addForce` belongs there too. Two colliders without bodies stop nothing, but both are told.
 
+A `ParticleEmitter` can be made in code as well, and `emit(20)` lets twenty more begin at once; the dust in
+`examples/Crates` is one.
+
 ## Text and what lies on the window
 
 A **Text** shows words in a TrueType or OpenType font of the project. **On Screen** beside it, or on an entity

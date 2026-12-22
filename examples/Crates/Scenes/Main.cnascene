@@ -1224,6 +1224,106 @@
           "mass": 4
         }
       }
+    },
+    {
+      "id": "6dda5cd1-e03a-5bf1-8231-fd86e00ec88a",
+      "name": "Fire",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            -5,
+            0.1,
+            -1
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.ParticleEmitter": {
+          "rate": 90,
+          "lifetime": 0.9,
+          "speed": 2.2,
+          "angle": 8,
+          "area": [
+            0.7,
+            0,
+            0.7
+          ],
+          "startSize": 0.9,
+          "endSize": 0.15,
+          "startColor": [
+            255,
+            150,
+            40,
+            160
+          ],
+          "endColor": [
+            220,
+            30,
+            0,
+            0
+          ],
+          "additive": true
+        }
+      }
+    },
+    {
+      "id": "51e7cad1-50e4-5f82-a178-c64cfc0466c7",
+      "name": "Smoke",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            -5,
+            1.6,
+            -1
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.ParticleEmitter": {
+          "rate": 14,
+          "lifetime": 3.5,
+          "speed": 1.2,
+          "angle": 10,
+          "area": [
+            0.3,
+            0,
+            0.3
+          ],
+          "startSize": 0.5,
+          "endSize": 2.2,
+          "startColor": [
+            70,
+            70,
+            74,
+            110
+          ],
+          "endColor": [
+            90,
+            90,
+            96,
+            0
+          ],
+          "spin": 40
+        }
+      }
     }
   ],
   "environment": {

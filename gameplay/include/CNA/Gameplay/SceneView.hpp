@@ -87,7 +87,15 @@ namespace CNA::Gameplay
         float layerDepth = 0.0f;
         const Text* text = nullptr;      ///< With `layout`: draw these characters, not the quad.
         TextLayout layout;
+        const ParticleEmitter* emitter = nullptr;  ///< Draw its particles instead; the corners are where it is.
     };
+
+    /**
+     * @brief Adds four corners for each particle: render space, turned to @p camera, the furthest first.
+     *
+     * In the order of `SpriteQuad::corners`. The colours are one for each particle.
+     */
+    void addParticles(const ParticleEmitter& emitter, const ViewCamera& camera, std::vector<Vector3>& corners, std::vector<Color>& colors);
 
     /**
      * @brief Every quad that is in the scene, in the order they are drawn.

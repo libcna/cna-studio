@@ -197,6 +197,9 @@ namespace CNA::Gameplay
 
         std::unique_ptr<gfx::BasicEffect> spriteEffect;
         std::unique_ptr<gfx::Texture2D> white;
+        std::unique_ptr<gfx::Texture2D> dot;  ///< Round, and gone towards its edge.
+        std::vector<Vector3> particleCorners;
+        std::vector<Color> particleColors;
         std::vector<gfx::VertexPositionColorTexture> spriteVertices;
 
         eng::RenderQueue queue;
@@ -217,6 +220,16 @@ namespace CNA::Gameplay
             white = std::make_unique<gfx::Texture2D>(device, 1, 1);
             const xna::Color pixel(255, 255, 255, 255);
             white->SetData(&pixel, 1);
+            constexpr int kDot = 64;
+            std::vector<xna::Color> soft;
+            for (int i = 0; i < kDot * kDot; ++i)
+            {
+                const float x = (static_cast<float>(i % kDot) + 0.5f) / kDot * 2.0f - 1.0f, y = (static_cast<float>(i / kDot) + 0.5f) / kDot * 2.0f - 1.0f;
+                const float inside = std::clamp(1.0f - (x * x + y * y), 0.0f, 1.0f);
+                soft.emplace_back(255, 255, 255, static_cast<int>(std::lround(inside * inside * 255.0f)));
+            }
+            dot = std::make_unique<gfx::Texture2D>(device, kDot, kDot);
+            dot->SetData(soft.data(), static_cast<int>(soft.size()));
         }
 
         void problem(std::string text)
@@ -852,7 +865,6 @@ namespace CNA::Gameplay
         int drawSprites(const std::vector<SpriteQuad>& quads, const ViewCamera& camera)
         {
             if (quads.empty()) { return 0; }
-            device.setBlendStateProperty(gfx::BlendState::NonPremultiplied);
             device.setDepthStencilStateProperty(camera.orthographic ? gfx::DepthStencilState::None : gfx::DepthStencilState::DepthRead);
             device.setRasterizerStateProperty(gfx::RasterizerState::CullNone);
             spriteEffect->setWorldProperty(xna::Matrix::getIdentityProperty());
@@ -868,8 +880,23 @@ namespace CNA::Gameplay
                 std::size_t end = begin;
                 spriteVertices.clear();
                 gfx::Texture2D* image = nullptr;
+                const ParticleEmitter* emitter = quads[begin].emitter;
                 if (quads[begin].text != nullptr) { image = addText(quads[begin], camera); ++end; }
-                else for (; end < quads.size() && quads[end].text == nullptr && quads[end].texture == quads[begin].texture && quads[end].missing == quads[begin].missing; ++end)
+                else if (emitter != nullptr)
+                {
+                    particleCorners.clear();
+                    particleColors.clear();
+                    addParticles(*emitter, camera, particleCorners, particleColors);
+                    for (std::size_t i = 0; i < particleColors.size(); ++i)
+                    {
+                        const xna::Color tint = toXna(particleColors[i]);
+                        for (const std::size_t corner : {0u, 1u, 2u, 0u, 2u, 3u}) { spriteVertices.emplace_back(toXna(particleCorners[i * 4 + corner]), tint, toXna(quads[begin].uv[corner])); }
+                    }
+                    image = emitter->texture.isSet() ? texture(emitter->texture.id) : nullptr;
+                    if (image == nullptr) { image = dot.get(); }
+                    ++end;
+                }
+                else for (; end < quads.size() && quads[end].text == nullptr && quads[end].emitter == nullptr && quads[end].texture == quads[begin].texture && quads[end].missing == quads[begin].missing; ++end)
                 {
                     const SpriteQuad& quad = quads[end];
                     const xna::Color tint = quad.missing ? xna::Color(200, 60, 140, 255) : toXna(quad.tint);
@@ -879,6 +906,7 @@ namespace CNA::Gameplay
                     }
                 }
                 if (image == nullptr) { image = quads[begin].missing ? white.get() : texture(quads[begin].texture); }
+                device.setBlendStateProperty(emitter != nullptr && emitter->additive ? gfx::BlendState::Additive : gfx::BlendState::NonPremultiplied);
                 device.getSamplerStatesProperty()[0] = sampler(quads[begin].texture, false);
                 spriteEffect->setTextureProperty(image);
                 auto& passes = spriteEffect->getCurrentTechniqueProperty()->getPassesProperty();

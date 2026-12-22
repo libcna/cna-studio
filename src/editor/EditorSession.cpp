@@ -402,6 +402,13 @@ namespace CNA::Studio::Editor
             const bool round = mesh != nullptr && mesh->getPropertyOrDefault("shape", studio_.getComponentRegistry().find(BuiltinComponentIds::kMeshRenderer)).get<PropertyValue::EnumValue>().name == "Sphere";
             (void)planComponent(plan, entity, round ? BuiltinComponentIds::kSphereCollider : BuiltinComponentIds::kBoxCollider);
         }
+        if (typeId == BuiltinComponentIds::kParticleEmitter && scene().getCoordinates() == SceneCoordinates::YDown)
+        {
+            // Units are pixels here.
+            set("speed", PropertyValue{120.0f});
+            set("startSize", PropertyValue{16.0f});
+            set("endSize", PropertyValue{4.0f});
+        }
         const auto extent = isCollider(typeId) && extentOf ? extentOf(entity) : std::nullopt;
         if (!extent) { return true; }
         auto [low, high] = *extent;

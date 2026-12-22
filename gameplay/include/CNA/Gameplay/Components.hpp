@@ -197,6 +197,72 @@ namespace CNA::Gameplay
     };
 
     /**
+     * @brief Many small pictures that begin here, fly, and fade: smoke, sparks, rain, leaves.
+     *
+     * They face the camera, begin to fly to where the entity's own up is, and collide with nothing. Lengths
+     * are in the scene's units. A shot or a hit is `burst` with a short `duration` and `removeWhenDone`.
+     */
+    class ParticleEmitter final : public Component
+    {
+    public:
+        static void describe(ComponentType<ParticleEmitter>& type);
+        AssetRef texture;
+        float rate = 30.0f;
+        int burst = 0;
+        float duration = 0.0f;
+        bool removeWhenDone = false;
+        int maximum = 1000;
+        float lifetime = 1.5f;
+        float speed = 2.0f;
+        float angle = 20.0f;
+        Vector3 area;
+        float variation = 0.4f;
+        float gravityScale = 0.0f;
+        float drag = 0.0f;
+        float startSize = 0.2f;
+        float endSize = 0.05f;
+        Color startColor{255, 255, 255, 255};
+        Color endColor{255, 255, 255, 0};
+        float spin = 0.0f;
+        bool additive = false;
+        bool followEntity = false;
+        float layerDepth = 0.0f;
+
+        struct Particle
+        {
+            Vector3 position;  ///< In the scene, or in the entity when it follows that.
+            Vector3 velocity;
+            float age = 0.0f;
+            float life = 1.0f;
+            float size = 1.0f;   ///< Times the sizes above.
+            float angle = 0.0f;  ///< Radians in the picture.
+            float turning = 0.0f;
+        };
+        [[nodiscard]] const std::vector<Particle>& particles() const { return particles_; }
+
+        /** @brief Lets @p count more begin now. */
+        void emit(int count);
+        /** @brief Begins again, without any. */
+        void restart();
+        /** @brief Whether it has stopped and none is left. */
+        [[nodiscard]] bool isDone() const;
+        /** @brief The world calls this once per frame. */
+        void advance(float seconds);
+
+    private:
+        [[nodiscard]] float random();
+        void add(const Vector3& from, float age);
+        void move(Particle& particle, float seconds) const;
+
+        std::vector<Particle> particles_;
+        std::uint64_t seed_ = 0;
+        float running_ = 0.0f;
+        float owed_ = 0.0f;
+        bool begun_ = false;
+        Vector3 before_;
+    };
+
+    /**
      * @brief The shape of an entity, for collisions. What it stands for follows from the entity:
      *
      * With a `RigidBody` on the entity or on one above it, it is part of that body. Without one it is a

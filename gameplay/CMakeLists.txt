@@ -64,6 +64,7 @@ add_library(cna-gameplay-core STATIC
     src/PrimitiveMesh.cpp
     src/Collision.cpp
     src/Physics.cpp
+    src/Particles.cpp
     src/ComponentMetadata.cpp
     src/PlaySession.cpp
     src/SceneView.cpp

@@ -311,6 +311,12 @@ namespace CNA::Gameplay
 
         runPhase("onUpdate", &Behaviour::onUpdate, elapsed);
         each<SpriteAnimation>([elapsed](SpriteAnimation& animation) { animation.advance(elapsed); });
+        std::vector<EntityHandle> done;
+        each<ParticleEmitter>([&](ParticleEmitter& emitter) {
+            emitter.advance(elapsed);
+            if (emitter.removeWhenDone && emitter.isDone()) { done.push_back(emitter.entity().handle()); }
+        });
+        for (const EntityHandle& handle : done) { if (Entity* entity = find(handle)) { destroy(*entity); } }
         runPhase("onLateUpdate", &Behaviour::onLateUpdate, elapsed);
 
         time_ += elapsed;

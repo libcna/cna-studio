@@ -400,6 +400,22 @@ int main(int argc, char** argv)
     for (int x = 0; x < kWidth; ++x) { for (int y = 0; y < kHeight; ++y) { if (at(lines, x, y) >= 128) { ++(y < 62 ? upper : lower); } } }
     expect(upper > 200 && lower > 150 && all.left < 20 && all.right > 90, "a text has lines, and letters beyond ASCII: " + std::to_string(upper) + " and " + std::to_string(lower) + " pixels");
 
+    // Particles: one large dot, soft towards its edge, over a blue background.
+    for (const bool yUp : {true, false})
+    {
+        const std::string in = yUp ? " (+Y up)" : " (+Y down)", suffix = yUp ? "up" : "down";
+        const auto dot = [&](const std::string& more) {
+            return entity(triple(0, 0, 0), kUpright, "[1,1,1]", "\"CNA.ParticleEmitter\":{\"rate\":0,\"burst\":1,\"lifetime\":60,\"speed\":0,\"variation\":0,\"startSize\":80,\"endSize\":80,"
+                                                                 "\"startColor\":[255,0,0,255],\"endColor\":[255,0,0,255]" + more + "}");
+        };
+        const std::string eye = camera(triple(0, 0, yUp ? 100 : -100), 120);
+        const StudioDecodedImage plain = draw("particle-" + suffix, yUp, eye + dot("")), glow = draw("particle-glow-" + suffix, yUp, eye + dot(",\"additive\":true"));
+        const Rgb middle = pixel(plain, 80, 60), edge = pixel(plain, 80 + 28, 60), outside = pixel(plain, 80 + 38, 60 + 38), bright = pixel(glow, 80, 60);
+        expect(middle.r > 230 && middle.b < 30 && edge.r > 20 && edge.r < 160 && outside.b > 250 && outside.r < 5,
+               "a particle is a soft dot" + in + ": " + tell(middle) + ", at its edge " + tell(edge) + ", beside it " + tell(outside));
+        expect(bright.r > 230 && bright.b > 250, "or light on what is behind" + in + ": " + tell(bright));
+    }
+
     std::cout << (failures == 0 ? "all pictures are right\n" : std::to_string(failures) + " failed\n");
     return failures == 0 ? 0 : 1;
 }

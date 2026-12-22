@@ -248,6 +248,17 @@ namespace CNA::Gameplay
             quad.layout = std::move(layout);
             quads.push_back(std::move(quad));
         });
+        world.each<ParticleEmitter>([&](ParticleEmitter& emitter) {
+            if (emitter.particles().empty()) { return; }
+            SpriteQuad quad;
+            quad.entity = &emitter.entity();
+            quad.corners.fill(toRender(world, emitter.transform().worldPosition()));
+            quad.uv = {{{0, 0}, {1, 0}, {1, 1}, {0, 1}}};
+            quad.texture = emitter.texture.id;
+            quad.layerDepth = emitter.layerDepth;
+            quad.emitter = &emitter;
+            quads.push_back(std::move(quad));
+        });
         std::ranges::stable_sort(quads, [](const SpriteQuad& a, const SpriteQuad& b) {
             if (a.layerDepth != b.layerDepth) { return a.layerDepth > b.layerDepth; }
             return a.entity->sortOrder() < b.entity->sortOrder();
@@ -320,6 +331,36 @@ namespace CNA::Gameplay
                 }
             }
             return nearest;
+        }
+    }
+
+    void addParticles(const ParticleEmitter& emitter, const ViewCamera& camera, std::vector<Vector3>& corners, std::vector<Color>& colors)
+    {
+        const World& world = emitter.world();
+        const Matrix place = Studio::toWorldMatrix(emitter.transform().world());
+        const Vector3 right{camera.view.m11, camera.view.m21, camera.view.m31}, up{camera.view.m12, camera.view.m22, camera.view.m32},
+                      towards{camera.view.m13, camera.view.m23, camera.view.m33};
+        struct Seen { Vector3 at; float nearness; const ParticleEmitter::Particle* particle; };
+        std::vector<Seen> seen;
+        seen.reserve(emitter.particles().size());
+        for (const ParticleEmitter::Particle& particle : emitter.particles())
+        {
+            const Vector3 at = toRender(world, emitter.followEntity ? Studio::transformPosition(place, particle.position) : particle.position);
+            seen.push_back({at, dot(at, towards), &particle});
+        }
+        // Light that is added is the same in any order.
+        if (!emitter.additive) { std::ranges::stable_sort(seen, {}, &Seen::nearness); }
+        for (const Seen& one : seen)
+        {
+            const ParticleEmitter::Particle& particle = *one.particle;
+            const float t = std::clamp(particle.age / particle.life, 0.0f, 1.0f);
+            const float half = (emitter.startSize + (emitter.endSize - emitter.startSize) * t) * particle.size * 0.5f;
+            const Vector3 x = (right * std::cos(particle.angle) + up * std::sin(particle.angle)) * half;
+            const Vector3 y = (up * std::cos(particle.angle) - right * std::sin(particle.angle)) * half;
+            corners.insert(corners.end(), {one.at - x + y, one.at + x + y, one.at + x - y, one.at - x - y});
+            const auto mixed = [t](auto from, auto to) { return static_cast<decltype(from)>(std::lround(static_cast<float>(from) + (static_cast<float>(to) - static_cast<float>(from)) * t)); };
+            colors.push_back({mixed(emitter.startColor.r, emitter.endColor.r), mixed(emitter.startColor.g, emitter.endColor.g),
+                              mixed(emitter.startColor.b, emitter.endColor.b), mixed(emitter.startColor.a, emitter.endColor.a)});
         }
     }
 

@@ -273,6 +273,53 @@ namespace CNA::Studio
             return descriptor;
         }
 
+        ComponentDescriptor makeParticleEmitter()
+        {
+            ComponentDescriptor descriptor;
+            descriptor.typeId = BuiltinComponentIds::kParticleEmitter;
+            descriptor.displayName = "Particle Emitter";
+            descriptor.category = "Rendering";
+            const auto add = [&](PropertyDescriptor property, double minimum = 0.0, double maximum = 0.0) {
+                property.minimum = minimum;
+                property.maximum = maximum;
+                descriptor.properties.push_back(std::move(property));
+            };
+            const auto number = [](const char* name, const char* label, float value, const char* tooltip = "") {
+                return makeProperty(name, label, PropertyType::Float, PropertyValue{value}, tooltip);
+            };
+            const auto whole = [](const char* name, const char* label, std::int64_t value, const char* tooltip) {
+                return makeProperty(name, label, PropertyType::Integer, PropertyValue{value}, tooltip);
+            };
+            const auto flag = [](const char* name, const char* label, const char* tooltip) {
+                return makeProperty(name, label, PropertyType::Boolean, PropertyValue{false}, tooltip);
+            };
+            PropertyDescriptor texture = makeProperty("texture", "Texture", PropertyType::AssetReference, PropertyValue{PropertyValue::AssetReference{}},
+                                                      "What each particle looks like. A soft dot without one.");
+            texture.assetType = "Texture2D";
+            add(std::move(texture));
+            add(number("rate", "Rate", 30.0f, "How many begin each second."));
+            add(whole("burst", "Burst", 0, "How many begin at once, at the start."));
+            add(number("duration", "Duration", 0.0f, "Seconds until it stops. 0 goes on for ever."));
+            add(flag("removeWhenDone", "Remove When Done", "Destroys the entity when it has stopped and the last particle is gone."));
+            add(whole("maximum", "Maximum", 1000, "Never more than this at a time."), 0.0, 100000.0);
+            add(number("lifetime", "Lifetime", 1.5f, "Seconds each of them lasts."));
+            add(number("speed", "Speed", 2.0f, "Units per second, to where the entity's own up is."));
+            add(number("angle", "Angle", 20.0f, "Degrees they may stray from that. 180 is everywhere."), 0.0, 180.0);
+            add(makeProperty("area", "Area", PropertyType::Vector3, PropertyValue{StudioVector3{}}, "How large the box is that they begin in."));
+            add(number("variation", "Variation", 0.4f, "How much lifetime, speed and size differ from one to the next."), 0.0, 1.0);
+            add(number("gravityScale", "Gravity Scale", 0.0f, "0 floats, 1 falls as a body does, -0.1 rises as smoke."));
+            add(number("drag", "Drag", 0.0f, "How much the air slows them."));
+            add(number("startSize", "Start Size", 0.2f));
+            add(number("endSize", "End Size", 0.05f));
+            add(makeProperty("startColor", "Start Color", PropertyType::Color, PropertyValue{StudioColor{255, 255, 255, 255}}));
+            add(makeProperty("endColor", "End Color", PropertyType::Color, PropertyValue{StudioColor{255, 255, 255, 0}}));
+            add(number("spin", "Spin", 0.0f, "Degrees per second they turn at most, either way."));
+            add(flag("additive", "Additive", "Adds its light to what is behind, as fire and sparks do."));
+            add(flag("followEntity", "Follow Entity", "They move along with the entity, instead of staying behind it."));
+            add(number("layerDepth", "Layer Depth", 0.0f, "Among sprites: larger is further back."), 0.0, 1.0);
+            return descriptor;
+        }
+
         /** @brief @p shape and what all colliders have. */
         std::vector<PropertyDescriptor> colliderProperties(std::vector<PropertyDescriptor> shape)
         {
@@ -281,7 +328,6 @@ namespace CNA::Studio
             shape.push_back(makeProperty("trigger", "Trigger", PropertyType::Boolean, PropertyValue{false},
                                          "Only reports what touches it and stops nothing."));
             PropertyDescriptor friction = makeProperty("friction", "Friction", PropertyType::Float, PropertyValue{0.5f}, "0 slides as on ice.");
-            friction.minimum = 0.0;
             shape.push_back(std::move(friction));
             PropertyDescriptor bounciness = makeProperty("bounciness", "Bounciness", PropertyType::Float, PropertyValue{0.0f}, "1 bounces back as fast as it came.");
             bounciness.minimum = 0.0;
@@ -310,7 +356,6 @@ namespace CNA::Studio
             descriptor.displayName = "Sphere Collider";
             descriptor.category = "Physics";
             PropertyDescriptor radius = makeProperty("radius", "Radius", PropertyType::Float, PropertyValue{0.5f}, "Before the Transform's scale.");
-            radius.minimum = 0.0;
             descriptor.properties = colliderProperties({std::move(radius)});
             return descriptor;
         }
@@ -322,9 +367,7 @@ namespace CNA::Studio
             descriptor.displayName = "Capsule Collider";
             descriptor.category = "Physics";
             PropertyDescriptor radius = makeProperty("radius", "Radius", PropertyType::Float, PropertyValue{0.5f}, "Before the Transform's scale.");
-            radius.minimum = 0.0;
             PropertyDescriptor height = makeProperty("height", "Height", PropertyType::Float, PropertyValue{2.0f}, "Along Y, with both round ends.");
-            height.minimum = 0.0;
             descriptor.properties = colliderProperties({std::move(radius), std::move(height)});
             return descriptor;
         }
@@ -349,11 +392,8 @@ namespace CNA::Studio
             descriptor.displayName = "Rigid Body";
             descriptor.category = "Physics";
             PropertyDescriptor mass = makeProperty("mass", "Mass", PropertyType::Float, PropertyValue{1.0f}, "In kilograms, whatever its size.");
-            mass.minimum = 0.0;
             PropertyDescriptor drag = makeProperty("drag", "Drag", PropertyType::Float, PropertyValue{0.0f}, "How much the air slows it.");
-            drag.minimum = 0.0;
             PropertyDescriptor angularDrag = makeProperty("angularDrag", "Angular Drag", PropertyType::Float, PropertyValue{0.05f}, "How much the air slows its turning.");
-            angularDrag.minimum = 0.0;
             descriptor.properties = {
                 std::move(mass),
                 makeProperty("gravityScale", "Gravity Scale", PropertyType::Float, PropertyValue{1.0f}, "0 floats, -1 falls upwards."),
@@ -613,6 +653,7 @@ namespace CNA::Studio
         registry.registerComponent(makeAudioListener());
         registry.registerComponent(makeModelRenderer());
         registry.registerComponent(makeMeshRenderer());
+        registry.registerComponent(makeParticleEmitter());
         registry.registerComponent(makeBoxCollider());
         registry.registerComponent(makeSphereCollider());
         registry.registerComponent(makeCapsuleCollider());

@@ -151,6 +151,12 @@ namespace CNA::Studio::Editor
         world_->setPrefabFactory(prefabFactoryFor(session_.studio().getAssets()));
         // Types that only the game has are missing here by design; the Problems panel reports others.
         (void)instantiateScene(*world_, session_.scene());
+        // As if they had been there for a while: a changed value is seen at once.
+        world_->each<ParticleEmitter>([&](ParticleEmitter& emitter) {
+            if (!animated_ && !session_.studio().isSelected(emitter.entity().id())) { return; }
+            constexpr float kStep = 1.0f / 30.0f;
+            for (float t = 0.0f; t < std::min(emitter.lifetime, 3.0f) && !emitter.isDone(); t += kStep) { emitter.advance(kStep); }
+        });
         if (!otherScene) { return; }
         (void)cancelDrag();
         // A 2D scene opens as it is played; a 3D one where most of it can be seen.
@@ -171,9 +177,16 @@ namespace CNA::Studio::Editor
 
     bool SceneViewport::animate(float seconds)
     {
-        if (!animated_ || world_ == nullptr) { return false; }
+        if (world_ == nullptr) { return false; }
         bool any = false;
-        world_->each<SpriteAnimation>([&](SpriteAnimation& animation) { animation.advance(seconds); any = true; });
+        if (animated_) { world_->each<SpriteAnimation>([&](SpriteAnimation& animation) { animation.advance(seconds); any = true; }); }
+        // Particles are only seen when they move, so those of what is selected always do.
+        world_->each<ParticleEmitter>([&](ParticleEmitter& emitter) {
+            if (!animated_ && !session_.studio().isSelected(emitter.entity().id())) { return; }
+            if (emitter.isDone()) { emitter.restart(); }
+            emitter.advance(seconds);
+            any = true;
+        });
         return any;
     }
 
@@ -756,7 +769,7 @@ namespace CNA::Studio::Editor
         const std::optional<Matrix> back = Studio::invert(Studio::toWorldMatrix(entity->transform().world()));
         for (const SpriteQuad& quad : spriteQuads(*world_, textures_, texts_))
         {
-            if (quad.entity != entity || quad.missing || !back) { continue; }
+            if (quad.entity != entity || quad.missing || quad.emitter != nullptr || !back) { continue; }
             for (const Vector3& corner : quad.corners) { box.add(Studio::transformPosition(*back, mirrored(corner))); }
         }
         if (box.empty) { return std::nullopt; }
@@ -853,6 +866,14 @@ namespace CNA::Studio::Editor
                 addCircle(lines, end, along, radius, kAlsoSelected, false);
                 for (const Vector3 side : {u, v, -u, -v}) { lines.push_back({at, end + side * radius, kAlsoSelected, false}); }
             }
+            return;
+        }
+        if (entity.get<ParticleEmitter>() != nullptr)
+        {
+            // A fan, to where they fly.
+            const Vector3 up = rotate(turn, {0, 1, 0}), side = rotate(turn, {1, 0, 0});
+            for (const float lean : {-0.5f, 0.0f, 0.5f}) { lines.push_back({at, at + normalize(up + side * lean) * (size * 1.6f), color, true}); }
+            addCircle(lines, at, facing, size * 0.3f, color, true);
             return;
         }
         if (const Camera* camera = entity.get<Camera>())
@@ -985,7 +1006,7 @@ namespace CNA::Studio::Editor
         for (const SpriteQuad& quad : spriteQuads(*world_, textures_, texts_))
         {
             // Of a tilemap the frame is shown, not every tile's.
-            if (quad.entity == nullptr || !session_.studio().isSelected(quad.entity->id()) || quad.entity->get<Gameplay::Tilemap>() != nullptr) { continue; }
+            if (quad.entity == nullptr || quad.emitter != nullptr || !session_.studio().isSelected(quad.entity->id()) || quad.entity->get<Gameplay::Tilemap>() != nullptr) { continue; }
             for (std::size_t i = 0; i < 4; ++i) { lines.push_back({quad.corners[i], quad.corners[(i + 1) % 4], kSelected, true}); }
         }
         const float aspect = size_.x / std::max(size_.y, 1.0f);

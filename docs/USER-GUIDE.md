@@ -81,6 +81,13 @@ collider, mass and drag to the body. **Freeze Rotation** keeps a walking figure 
 to the scene: click where nothing is. In a 2D scene everything stays in the plane of the picture, and a hundred pixels
 fall like a metre.
 
+## Smoke, sparks, rain
+
+**Add Component > Rendering > Particle Emitter** lets many small pictures begin at the entity and fly to where its own
+up is; turn the entity to aim. Those of the selected entity fly in the scene view as well. **Additive** is for fire and
+light, a negative **Gravity Scale** for smoke, a large **Area** for rain. For an explosion set Rate 0, a Burst, a
+short Duration and **Remove When Done**, and make a prefab of it.
+
 ## Finding a mistake
 
 A click on a line's number, or F9, sets a breakpoint. **Debug** (Ctrl+F5) builds the game for a debugger, beside the
@@ -128,6 +135,6 @@ The keys of the menu's commands can be changed in Edit > Shortcuts.
 
 ## What it does not do
 
-No profiler, no visual scripting, no shader graph, no terrain, no particles, no skeletal animation.
+No profiler, no visual scripting, no shader graph, no terrain, no skeletal animation.
 Physics has boxes, spheres and capsules: no collider of a model's own shape, no joints, and everything
 collides with everything. A sky is a picture of 8 bits a colour: no HDR files.
