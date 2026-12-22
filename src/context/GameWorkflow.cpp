@@ -17,6 +17,51 @@ namespace CNA::Studio
         constexpr std::size_t kLogLines = 4000;
     }
 
+    GameWorkflow::GameWorkflow(StudioContext& context) : context_(context)
+    {
+        debugger_.onOutput = [this](const std::string& text) { hear(text); };
+    }
+
+    std::string GameWorkflow::DebuggedGame::start(const std::string& executable, const std::vector<std::string>& arguments)
+    {
+        std::error_code code;
+        game_.heard_.clear();
+        game_.breakpointsSent_ = game_.breakpoints_.revision();
+        const bool started = game_.debugger_.start(game_.debuggers ? *game_.debuggers : findDebuggers(),
+                                                   {executable, arguments, std::filesystem::current_path(code).string()}, game_.breakpoints_);
+        return started ? std::string{} : game_.debugger_.problem();
+    }
+
+    bool GameWorkflow::DebuggedGame::isAlive()
+    {
+        game_.debugger_.poll();
+        return game_.debugger_.isActive();
+    }
+
+    void GameWorkflow::DebuggedGame::terminate() { game_.debugger_.stop(); }
+
+    std::pair<int, std::string> GameWorkflow::DebuggedGame::ending() const
+    {
+        const DebugAdapter& debugger = game_.debugger_;
+        if (debugger.state() == DebugAdapter::State::Failed) { return {0, debugger.problem()}; }
+        return {debugger.exitCode(), debugger.endedBy().empty() ? std::string{} : "killed by " + debugger.endedBy()};
+    }
+
+    void GameWorkflow::hear(const std::string& output)
+    {
+        heard_ += output;
+        for (std::size_t end = heard_.find('\n'); end != std::string::npos; end = heard_.find('\n'))
+        {
+            std::string line = heard_.substr(0, end);
+            heard_.erase(0, end + 1);
+            if (line.ends_with('\r')) { line.pop_back(); }
+            // What GDB says of its own doing among what the game prints.
+            const auto own = [&line](std::string_view beginning) { return line.starts_with(beginning); };
+            if (line.empty() || own("[New Thread ") || own("[Thread ") || own("[Switching to ") || own("No source file named ") || own("Breakpoint ") || own("Make breakpoint pending")) { continue; }
+            context_.log(LogSeverity::Info, "[game] " + line);
+        }
+    }
+
     bool GameWorkflow::isAvailable() const
     {
         return context_.hasProject() && context_.getProject().getKind() == ProjectKind::CnaGameplay
@@ -154,6 +199,7 @@ namespace CNA::Studio
 
         std::string problem;
         const StudioBuildJob job = plan(kind, problem);
+        debugging_ = kind == StudioBuildKind::Debug;
         diagnostics_ = {};
         lastBuild_.reset();
         if (problem.empty())
@@ -173,9 +219,23 @@ namespace CNA::Studio
         return true;
     }
 
-    bool GameWorkflow::play()
+    bool GameWorkflow::play() { return playOrDebug(false); }
+    bool GameWorkflow::debug() { return playOrDebug(true); }
+
+    bool GameWorkflow::playOrDebug(bool debug)
     {
-        if (state_ == State::Building) { playAfterBuild_ = true; return true; }
+        if (state_ == State::Building)
+        {
+            // The build for the one is not that for the other.
+            if (debug != debugging_) { return false; }
+            playAfterBuild_ = true;
+            return true;
+        }
+        if (debug && !canDebug())
+        {
+            context_.log(LogSeverity::Error, "Only a game with C++ code can be debugged.");
+            return false;
+        }
         // A game that is a program of its own has no scenes.
         const bool scenes = context_.hasProject() && context_.getProject().getKind() != ProjectKind::XnaCompatible;
         if (scenes && context_.getScenePath().empty())
@@ -189,9 +249,10 @@ namespace CNA::Studio
             if (state_ != State::Idle) { stop(); }
             const std::string player = scenePlayer();
             if (player.empty()) { context_.log(LogSeverity::Error, "Cannot play: cna-scene-player is not beside Studio."); return false; }
+            debugging_ = false;
             return launch(player);
         }
-        playAfterBuild_ = build();
+        playAfterBuild_ = build(debug ? StudioBuildKind::Debug : StudioBuildKind::Incremental);
         return playAfterBuild_;
     }
 
@@ -221,7 +282,10 @@ namespace CNA::Studio
         }
         else if (state_ != State::Idle)
         {
+            // One that a debugger holds cannot hear that it is to end.
+            if (debugger_.isHalted()) { debugger_.stop(); }
             player_.stop();
+            debugger_.stop();
             context_.log(LogSeverity::Info, "Stopped the game.");
         }
         state_ = State::Idle;
@@ -310,7 +374,7 @@ namespace CNA::Studio
         context_.log(LogSeverity::Info, "The build succeeded.");
         if (packaged) { context_.log(LogSeverity::Info, "The game is in " + (std::filesystem::path{context_.getProject().getRootPath()} / "dist").string() + ". It runs without CNA Studio."); }
         context_.refreshGameComponents();
-        if (std::exchange(playAfterBuild_, false)) { (void)launch(context_.getLanguage()->builtGame(context_.getProject()).executable); }
+        if (std::exchange(playAfterBuild_, false)) { (void)launch(context_.getLanguage()->builtGame(context_.getProject(), debugging_ ? StudioBuildKind::Debug : StudioBuildKind::Incremental).executable); }
     }
 
     bool GameWorkflow::launch(const std::string& executable)
@@ -323,14 +387,14 @@ namespace CNA::Studio
         player.executablePath = executable;
         player.arguments = arguments_;
         if (executable.empty()) { failure_ = "the build left no executable"; }
-        else if (!player_.start(player, context_.getProject().getFilePath(), context_.getScenePath().empty() ? std::string{} : relativeScenePath())) { failure_ = player_.getError(); }
+        else if (!player_.start(player, context_.getProject().getFilePath(), context_.getScenePath().empty() ? std::string{} : relativeScenePath(), debugging_ ? &debugged_ : nullptr)) { failure_ = player_.getError(); }
         if (!failure_.empty())
         {
             context_.log(LogSeverity::Error, "Cannot start the game: " + failure_);
             return false;
         }
         state_ = State::Playing;
-        context_.log(LogSeverity::Info, "Playing '" + context_.getProject().getName() + "'.");
+        context_.log(LogSeverity::Info, (debugging_ ? "Debugging '" : "Playing '") + context_.getProject().getName() + "'.");
         return true;
     }
 
@@ -343,6 +407,11 @@ namespace CNA::Studio
             return;
         }
         if (state_ == State::Idle) { return; }
+        if (debugger_.isActive() && breakpointsSent_ != breakpoints_.revision())
+        {
+            breakpointsSent_ = breakpoints_.revision();
+            debugger_.setBreakpoints(breakpoints_);
+        }
 
         for (const StudioMessage& message : player_.poll())
         {

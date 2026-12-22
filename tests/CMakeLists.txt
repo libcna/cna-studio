@@ -10,6 +10,7 @@ add_executable(cna-studio-tests
     GameplayProjectTests.cpp
     CodeEditingTests.cpp
     CodeCursorTests.cpp
+    DebugAdapterTests.cpp
     EditorAssetTests.cpp
     CodeWorkspaceTests.cpp
     EditorSessionTests.cpp
@@ -100,6 +101,16 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/plugins/testplugin/plugin.json"
 add_dependencies(cna-studio-tests cna-studio-test-plugin)
 target_compile_definitions(cna-studio-tests PRIVATE
     CNA_STUDIO_TEST_PLUGIN_DIR="${CMAKE_CURRENT_BINARY_DIR}/plugins")
+
+# What DebugAdapterTests debugs. Always as a debugger likes it, and without the sanitizers, whose leak
+# check refuses to work under one.
+add_executable(cna-studio-test-debugged debugged/Debugged.cpp)
+target_compile_options(cna-studio-test-debugged PRIVATE -g -O0 -fno-sanitize=all)
+target_link_options(cna-studio-test-debugged PRIVATE -fno-sanitize=all)
+add_dependencies(cna-studio-tests cna-studio-test-debugged)
+target_compile_definitions(cna-studio-tests PRIVATE
+    CNA_STUDIO_TEST_DEBUGGED="$<TARGET_FILE:cna-studio-test-debugged>"
+    CNA_STUDIO_TEST_DEBUGGED_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/debugged/Debugged.cpp")
 
 # The architecture guard tests scan the source tree, so they must be told where it is rather than
 # guessing from the test binary's location -- a guess that silently finds nothing would make every

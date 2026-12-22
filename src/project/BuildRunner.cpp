@@ -50,6 +50,7 @@ namespace CNA::Studio
             case StudioBuildKind::Incremental: return "incremental";
             case StudioBuildKind::Clean: return "clean";
             case StudioBuildKind::Package: return "package";
+            case StudioBuildKind::Debug: return "debug";
         }
         return "incremental";
     }

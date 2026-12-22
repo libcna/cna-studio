@@ -9,6 +9,7 @@
 #include "CNA/Studio/Project/LanguageAdapter.hpp"
 
 #include <algorithm>
+#include <filesystem>
 
 namespace CNA::Studio
 {
@@ -17,7 +18,17 @@ namespace CNA::Studio
         return {{}, {}, descriptor().displayName + " has no behaviours."};
     }
 
-    StudioBuiltGame StudioLanguageAdapter::builtGame(const Project&) const { return {}; }
+    StudioBuiltGame StudioLanguageAdapter::builtGame(const Project&, StudioBuildKind) const { return {}; }
+
+    StudioBuiltGame StudioLanguageAdapter::newestBuiltGame(const Project& project) const
+    {
+        StudioBuiltGame played = builtGame(project), debugged = builtGame(project, StudioBuildKind::Debug);
+        if (debugged.executable.empty()) { return played; }
+        if (played.executable.empty()) { return debugged; }
+        std::error_code code;
+        const auto age = [&code](const StudioBuiltGame& game) { return std::filesystem::last_write_time(game.executable, code); };
+        return age(debugged) > age(played) ? debugged : played;
+    }
 
     void StudioLanguageRegistry::add(std::shared_ptr<const StudioLanguageAdapter> adapter)
     {

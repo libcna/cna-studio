@@ -102,7 +102,7 @@ namespace CNA::Studio
     void StudioContext::refreshGameComponents()
     {
         const StudioLanguageAdapter* language = getLanguage();
-        const std::string path = language != nullptr ? language->builtGame(project_).componentMetadata : std::string{};
+        const std::string path = language != nullptr ? language->newestBuiltGame(project_).componentMetadata : std::string{};
         if (path.empty()) { return; }
         CNA::Gameplay::ComponentMetadata metadata = CNA::Gameplay::loadComponentMetadata(path);
         if (!metadata.error.empty())

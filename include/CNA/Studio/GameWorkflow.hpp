@@ -16,6 +16,8 @@
 #include <string>
 #include <vector>
 
+#include "CNA/Studio/Code/Breakpoints.hpp"
+#include "CNA/Studio/Code/DebugAdapter.hpp"
 #include "CNA/Studio/Project/BuildDiagnostics.hpp"
 #include "CNA/Studio/Project/BuildRunner.hpp"
 #include "CNA/Studio/Project/LanguageAdapter.hpp"
@@ -36,7 +38,7 @@ namespace CNA::Studio
             Paused
         };
 
-        explicit GameWorkflow(StudioContext& context) : context_(context) {}
+        explicit GameWorkflow(StudioContext& context);
         GameWorkflow(const GameWorkflow&) = delete;
         GameWorkflow& operator=(const GameWorkflow&) = delete;
 
@@ -74,12 +76,22 @@ namespace CNA::Studio
         [[nodiscard]] std::string buildCommands() const;
         /** @brief Saves the scene, builds, and starts the game when the build succeeds. */
         bool play();
+        /** @brief The same under a debugger, with a build made for one. */
+        bool debug();
+        [[nodiscard]] bool canDebug() const { return canPlay() && !isScenesOnly(); }
         /** @brief Saves the scene, builds, and writes a game that runs without Studio to the project's `dist`. */
         bool package();
         /** @brief Ends whatever runs: the build or the game. The scene in the editor is untouched. */
         void stop();
         bool setPaused(bool paused);
         bool stepFrame();
+        /** @brief The debugger the game runs under, if it does. */
+        [[nodiscard]] DebugAdapter& debugger() { return debugger_; }
+        [[nodiscard]] const DebugAdapter& debugger() const { return debugger_; }
+        /** @brief Where a debugged game stops. They may change while it runs. */
+        [[nodiscard]] Breakpoints& breakpoints() { return breakpoints_; }
+        /** @brief The debuggers to try, as commands; those on the PATH unless this says otherwise. */
+        std::optional<std::vector<std::vector<std::string>>> debuggers;
         /** @brief Shows an edit in the running game. The document is the caller's business. */
         bool mirrorEdit(const Uuid& entity, const std::string& component, const std::string& property,
                         const PropertyValue& value);
@@ -108,13 +120,35 @@ namespace CNA::Studio
         [[nodiscard]] StudioBuildJob plan(StudioBuildKind kind, std::string& problem) const;
         void finishBuild();
         bool launch(const std::string& executable);
+        bool playOrDebug(bool debug);
+        void hear(const std::string& output);
         [[nodiscard]] std::string relativeScenePath() const;
         /** @brief Compilers name files as the build tool passed them, mostly relative to its directory. */
         [[nodiscard]] std::string pathInProject(const std::string& reported) const;
 
         StudioContext& context_;
         BuildProcess build_;
-        PlayerProcess player_;
+        /** @brief Has the debugger start the game that PlayerProcess talks to. */
+        class DebuggedGame final : public PlayerRunner
+        {
+        public:
+            explicit DebuggedGame(GameWorkflow& game) : game_(game) {}
+            std::string start(const std::string& executable, const std::vector<std::string>& arguments) override;
+            [[nodiscard]] bool isAlive() override;
+            void terminate() override;
+            [[nodiscard]] std::pair<int, std::string> ending() const override;
+
+        private:
+            GameWorkflow& game_;
+        };
+
+        Breakpoints breakpoints_;
+        std::uint64_t breakpointsSent_ = 0;
+        DebugAdapter debugger_;
+        DebuggedGame debugged_{*this};
+        std::string heard_;  ///< The line the debugged game has begun to print.
+        bool debugging_ = false;
+        PlayerProcess player_;  ///< After the debugger, for it ends the game when it goes.
         State state_ = State::Idle;
         bool playAfterBuild_ = false;
         bool packaging_ = false;

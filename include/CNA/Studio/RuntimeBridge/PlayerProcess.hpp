@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "CNA/Studio/RuntimeBridge/StudioProtocol.hpp"
@@ -62,6 +63,24 @@ namespace CNA::Studio
     const char* toString(PlayerExitReason reason);
 
     /**
+     * @brief Runs the player in PlayerProcess's stead, as a debugger does.
+     *
+     * PlayerProcess keeps talking to the player; only the process is not its own child.
+     */
+    class PlayerRunner
+    {
+    public:
+        virtual ~PlayerRunner() = default;
+        /** @brief Starts it. Returns what is wrong, or an empty string. */
+        virtual std::string start(const std::string& executable, const std::vector<std::string>& arguments) = 0;
+        [[nodiscard]] virtual bool isAlive() = 0;
+        /** @brief Ends it at once. */
+        virtual void terminate() = 0;
+        /** @brief How it ended: the exit code, and the name of a signal or whatever else ended it. */
+        [[nodiscard]] virtual std::pair<int, std::string> ending() const = 0;
+    };
+
+    /**
      * @brief A running (or finished) player process and its bridge.
      *
      * The editor listens *before* spawning, so the port is known and the listener is guaranteed
@@ -87,12 +106,13 @@ namespace CNA::Studio
          * @param build The player binary to run.
          * @param projectPath Absolute path to the `.cnaproject`.
          * @param scenePath Optional project-relative scene, overriding the startup scene.
+         * @param host Who runs it; Studio itself when there is none. Must outlive the player.
          * @return False when the listener could not be bound or the process could not be spawned;
          *         getError() says which.
          */
         bool start(const PlayerBuild& build,
                    const std::string& projectPath,
-                   const std::string& scenePath = {});
+                   const std::string& scenePath = {}, PlayerRunner* host = nullptr);
 
         /**
          * @brief Pumps the bridge and returns whatever the player sent.
@@ -144,6 +164,9 @@ namespace CNA::Studio
 
             /** @brief Whether a signal ended it, which distinguishes a zero signal from none. */
             bool killedBySignal = false;
+
+            /** @brief What a @ref PlayerRunner calls the cause, instead of @ref signal. */
+            std::string cause;
         };
 
         /** @brief How the player ended. Meaningless while it is still running. */

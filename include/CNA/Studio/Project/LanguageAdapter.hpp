@@ -316,8 +316,10 @@ namespace CNA::Studio
         [[nodiscard]] virtual StudioNewBehaviourResult createBehaviour(const Project& project,
                                                                        const StudioNewBehaviour& request) const;
 
-        /** @brief What the project's last build left behind. */
-        [[nodiscard]] virtual StudioBuiltGame builtGame(const Project& project) const;
+        /** @brief What the project's last build left behind; of @p kind only whether it was for a debugger matters. */
+        [[nodiscard]] virtual StudioBuiltGame builtGame(const Project& project, StudioBuildKind kind = StudioBuildKind::Incremental) const;
+        /** @brief That of the two kinds that was built last. */
+        [[nodiscard]] StudioBuiltGame newestBuiltGame(const Project& project) const;
     };
 
     /**

@@ -172,7 +172,7 @@ namespace CNA::Studio::Editor
     {
         const StudioContext& studio = session_.studio();
         if (!studio.hasProject() || studio.getLanguage() == nullptr) { return; }
-        const std::string commands = studio.getLanguage()->builtGame(studio.getProject()).compileCommandsDirectory;
+        const std::string commands = studio.getLanguage()->newestBuiltGame(studio.getProject()).compileCommandsDirectory;
         // Without them clangd would not find the engine and would call every line of the game wrong.
         if (commands.empty()) { return; }
         std::error_code code;

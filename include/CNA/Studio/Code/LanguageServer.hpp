@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "CNA/Studio/Code/TextDocument.hpp"
+#include "CNA/Studio/Code/ToolProcess.hpp"
 #include "CNA/Studio/Core/Json.hpp"
 
 namespace CNA::Studio
@@ -45,18 +46,6 @@ namespace CNA::Studio
         std::size_t line = 0;
         /** @brief In the server's units, for the file may not be open. See LanguageServer::positionIn. */
         std::size_t character = 0;
-    };
-
-    /** @brief Splits a byte stream into the messages of the language server protocol. */
-    class LspFraming
-    {
-    public:
-        [[nodiscard]] static std::string frame(std::string_view body);
-        /** @brief Returns the bodies that are complete. Bytes that are no header are skipped. */
-        [[nodiscard]] std::vector<std::string> feed(std::string_view bytes);
-
-    private:
-        std::string buffer_;
     };
 
     class LanguageServer
@@ -101,7 +90,6 @@ namespace CNA::Studio
         [[nodiscard]] TextPosition positionIn(const TextDocument& document, const CodeLocation& location) const;
 
     private:
-        struct Impl;
         struct File
         {
             TextDocument* document = nullptr;
@@ -120,7 +108,7 @@ namespace CNA::Studio
         [[nodiscard]] JsonValue toLsp(const TextDocument& document, TextPosition at) const;
         [[nodiscard]] TextPosition fromLsp(const TextDocument& document, const JsonValue& position) const;
 
-        std::unique_ptr<Impl> impl_;
+        ToolProcess process_;
         LspFraming framing_;
         State state_ = State::Stopped;
         std::string problem_;

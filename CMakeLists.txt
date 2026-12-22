@@ -294,7 +294,10 @@ add_library(cna-studio-code STATIC
     src/code/TextDocument.cpp
     src/code/CodeCursor.cpp
     src/code/CppHighlighter.cpp
-    src/code/LanguageServer.cpp)
+    src/code/Breakpoints.cpp
+    src/code/DebugAdapter.cpp
+    src/code/LanguageServer.cpp
+    src/code/ToolProcess.cpp)
 target_link_libraries(cna-studio-code PUBLIC cna-studio-core)
 
 # cna-studio-context -- the composition layer: one object holding the open project, the open
@@ -313,6 +316,7 @@ add_library(cna-studio-context STATIC
     src/context/PrefabWorkflow.cpp
     src/context/StudioRecovery.cpp)
 target_link_libraries(cna-studio-context PUBLIC
+    cna-studio-code
     cna-studio-scene
     cna-studio-assets
     cna-studio-project

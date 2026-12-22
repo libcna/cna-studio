@@ -97,6 +97,7 @@ namespace CNA::Studio
             {
                 BuildRequest request = requestFor(project, toolchain);
                 request.jobs = jobs;
+                if (kind == StudioBuildKind::Debug) { makeDebuggable(request); }
 
                 StudioBuildJob job;
                 job.buildDirectory = request.buildDirectory.empty()
@@ -106,7 +107,7 @@ namespace CNA::Studio
                 if (kind == StudioBuildKind::Clean) { job.description += ", clean"; }
                 if (kind == StudioBuildKind::Package) { job.description += ", package"; }
                 job.kind = kind;
-                job.steps = CNA::Studio::planBuild(request, kind);
+                job.steps = CNA::Studio::planBuild(request, kind == StudioBuildKind::Debug ? StudioBuildKind::Incremental : kind);
                 if (project.getKind() == ProjectKind::XnaCompatible && !job.steps.empty())
                 {
                     // Such a build does not say which program it makes; CMake does, when asked beforehand.
@@ -151,15 +152,26 @@ namespace CNA::Studio
                 return createCppBehaviour(project, request);
             }
 
-            [[nodiscard]] StudioBuiltGame builtGame(const Project& project) const override
+            [[nodiscard]] StudioBuiltGame builtGame(const Project& project, StudioBuildKind kind) const override
             {
-                const std::string directory = getDefaultBuildDirectory(makeBuildRequestFromActiveProfile(project));
+                BuildRequest request = makeBuildRequestFromActiveProfile(project);
+                if (kind == StudioBuildKind::Debug) { makeDebuggable(request); }
+                const std::string directory = getDefaultBuildDirectory(request);
                 return project.getKind() == ProjectKind::CnaGameplay     ? readBuiltGame(directory)
                        : project.getKind() == ProjectKind::XnaCompatible ? readBuiltProgram(directory, project.getName())
                                                                          : StudioBuiltGame{};
             }
 
         private:
+            /** @brief A build that already is for a debugger serves as it is. */
+            static void makeDebuggable(BuildRequest& request)
+            {
+                if (request.configuration == "Debug") { return; }
+                request.configuration = "Debug";
+                request.targetPlatform += "-debug";
+                request.buildDirectory = getDefaultBuildDirectory(request);
+            }
+
             /** @brief The C++ request behind a project, with the toolchain that was found. */
             [[nodiscard]] static BuildRequest requestFor(const Project& project,
                                                          const StudioToolchainReport& toolchain)

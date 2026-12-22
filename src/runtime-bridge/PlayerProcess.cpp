@@ -5,6 +5,7 @@
 #include <chrono>
 #include <filesystem>
 #include <thread>
+#include <tuple>
 
 #if defined(_WIN32)
 #    include <windows.h>
@@ -155,6 +156,10 @@ namespace CNA::Studio
          */
         mutable int terminatingSignal = 0;
 
+        /** @brief Runs the player when it is not this process's child, and why it ended there. */
+        PlayerRunner* host = nullptr;
+        mutable std::string cause;
+
         /** @brief True when the player ran to completion and returned success. */
         [[nodiscard]] bool exitedCleanly() const
         {
@@ -163,6 +168,15 @@ namespace CNA::Studio
 
         [[nodiscard]] bool isAlive() const
         {
+            if (host != nullptr)
+            {
+                if (finished) { return false; }
+                if (host->isAlive()) { return true; }
+                finished = true;
+                std::tie(exitCode, cause) = host->ending();
+                killedBySignal = !cause.empty();
+                return false;
+            }
 #if defined(_WIN32)
             if (!spawned || finished) { return false; }
             DWORD code = 0;
@@ -197,6 +211,7 @@ namespace CNA::Studio
 
         void reap()
         {
+            if (host != nullptr) { return; }
 #if defined(_WIN32)
             if (!spawned) { return; }
             CloseHandle(process.hThread);
@@ -225,6 +240,7 @@ namespace CNA::Studio
 
         void terminate()
         {
+            if (host != nullptr) { host->terminate(); return; }
 #if defined(_WIN32)
             if (spawned) { TerminateProcess(process.hProcess, 1); }
 #else
@@ -240,6 +256,8 @@ namespace CNA::Studio
             killedBySignal = false;
             terminatingSignal = 0;
             exitCode = 0;
+            cause.clear();
+            if (host != nullptr) { error = host->start(executable, arguments); return error.empty(); }
 
 #if defined(_WIN32)
             std::string commandLine = "\"" + executable + "\"";
@@ -349,13 +367,14 @@ namespace CNA::Studio
 
     bool PlayerProcess::start(const PlayerBuild& build,
                               const std::string& projectPath,
-                              const std::string& scenePath)
+                              const std::string& scenePath, PlayerRunner* host)
     {
         error_.clear();
         reportedBackend_.clear();
         projectPath_ = projectPath;
         helloSent_ = false;
         started_ = false;
+        impl_->host = host;
         exitReason_ = PlayerExitReason::StillRunning;
 
         // Listen first, spawn second. The port is then known before the player exists, and the
@@ -438,6 +457,7 @@ namespace CNA::Studio
         ending.exitCode = impl_->exitCode;
         ending.signal = impl_->terminatingSignal;
         ending.killedBySignal = impl_->killedBySignal;
+        ending.cause = impl_->cause;
         return ending;
     }
 
@@ -449,6 +469,7 @@ namespace CNA::Studio
         if (reason == PlayerExitReason::StillRunning) { return {}; }
 
         const Ending ending = getEnding();
+        if (!ending.cause.empty()) { return ending.cause; }
         if (ending.killedBySignal)
         {
             // Named as well as numbered. "signal 11" is the part a user has to go and look up, and

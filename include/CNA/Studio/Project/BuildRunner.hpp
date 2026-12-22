@@ -53,7 +53,9 @@ namespace CNA::Studio
         /** @brief Discard this target's build outputs, then build. */
         Clean,
         /** @brief Build, then write the finished game to the project's `dist` directory. Gameplay projects only. */
-        Package
+        Package,
+        /** @brief Build what has changed, for a debugger: into a directory of its own, so that neither build undoes the other. */
+        Debug
     };
 
     /** @brief Returns the stable lower-case name of a build kind. */
