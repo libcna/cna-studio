@@ -4,11 +4,11 @@
 #include <algorithm>
 #include <filesystem>
 
+#include <CNAUI/scene/control/CheckMenuItem.hpp>
 #include <CNAUI/scene/control/ComboBox.hpp>
 #include <CNAUI/scene/control/ContextMenu.hpp>
 #include <CNAUI/scene/control/MenuBar.hpp>
 #include <CNAUI/scene/control/MenuButton.hpp>
-#include <CNAUI/scene/control/SplitPane.hpp>
 #include <CNAUI/scene/control/TextField.hpp>
 #include <CNAUI/scene/control/TextInputDialog.hpp>
 #include <CNAUI/scene/control/ToggleGroup.hpp>
@@ -19,6 +19,7 @@
 #include <CNAUI/stage/DirectoryChooser.hpp>
 
 #include "CNA/Studio/Assets/AssetDatabase.hpp"
+#include "CNA/Studio/Core/UserPaths.hpp"
 #include "CNA/Studio/Project/ProjectTemplate.hpp"
 #include "CNA/Studio/Scene/EntityArchetypes.hpp"
 #include "CNA/Studio/Scene/SceneCommands.hpp"
@@ -121,7 +122,7 @@ namespace CNA::Studio::Editor
     }
 
     EditorWindow::EditorWindow(EditorSession& session, SceneViewport& view, stage::Stage& stage)
-        : session_(session), view_(view), stage_(stage), inspector_(session), code_(session), codePane_(code_), assetPane_(session)
+        : session_(session), view_(view), stage_(stage), inspector_(session), code_(session), codePane_(code_), assetPane_(session), dock_((std::filesystem::path{getStudioConfigDirectory()} / "editor-layout.json").string())
     {
         inspector_.onNewBehaviour = [this] { newBehaviour(); };
         inspector_.onOpenSource = [this](const std::string& path) { openCode(path); };
@@ -138,17 +139,8 @@ namespace CNA::Studio::Editor
         viewStatus_->setId("view-status");
         viewStatus_->getStyleClass().add("hint");
 
-        auto upper = std::make_shared<SplitPane>(buildTree(), buildView(), inspector_.node());
-        upper->setDividerPositions(0.17, 0.75);
-        SplitPane::setResizableWithParent(*upper->getItems().get(0), false);
-        SplitPane::setResizableWithParent(*upper->getItems().get(2), false);
-        sceneSide_ = upper;
-        upper_ = std::make_shared<scene::layout::StackPane>(upper);
-        auto all = std::make_shared<SplitPane>(upper_, buildPanels());
-        all->setOrientation(geometry::Orientation::VERTICAL);
-        all->setDividerPositions(0.74);
-        SplitPane::setResizableWithParent(*all->getItems().get(1), false);
-        workspace_ = all;
+        buildPanels();
+        workspace_ = dock_.node();
         start_ = buildStart();
 
         auto gap = std::make_shared<scene::layout::Pane>();
@@ -208,9 +200,29 @@ namespace CNA::Studio::Editor
         game->getItems().addAll(menuItem("_Play", "play-item", "F5", [this] { playOrResume(); }), menuItem("_Stop", "stop-item", "Shift+F5", [this] { session_.game().stop(); }),
                                 menuItem("_Build", "build", "Shortcut+B", [this] { build(); }), line(),
                                 menuItem("New C++ _Behaviour\u2026", "new-behaviour-item", "", [this] { newBehaviour(); }));
-        auto bar = std::make_shared<MenuBar>(file, edit, entity, game);
+        viewMenu_ = std::make_shared<Menu>("_View");
+        viewMenu_->setId("view-menu");
+        viewMenu_->setOnShowing([this](event::Event&) { fillViewMenu(); });
+        viewMenu_->getItems().add(line());  // An empty menu does not open; what it shows is made then.
+        auto bar = std::make_shared<MenuBar>(file, edit, viewMenu_, entity, game);
         bar->setId("menu");
         return bar;
+    }
+
+    void EditorWindow::fillViewMenu()
+    {
+        std::vector<MenuItemPtr> items;
+        for (const auto& [id, title] : dock_.panels())
+        {
+            auto item = std::make_shared<CheckMenuItem>(title);
+            item->setId("show/" + id);
+            item->setSelected(dock_.isShown(id));
+            item->setOnAction([this, id = id](event::ActionEvent&) { later([this, id] { dock_.setShown(id, !dock_.isShown(id)); }); });
+            items.push_back(item);
+        }
+        items.push_back(std::make_shared<SeparatorMenuItem>());
+        items.push_back(menuItem("Reset Layout", "reset-layout", "", [this] { later([this] { dock_.reset(); }); }));
+        viewMenu_->getItems().setAll(items);
     }
 
     NodePtr EditorWindow::buildToolbar()
@@ -289,10 +301,9 @@ namespace CNA::Studio::Editor
                                                   std::make_shared<SeparatorMenuItem>(), menuItem("Delete", "delete-entity", "", [this] { session_.deleteSelection(); }));
         tree_->setContextMenu(menu);
 
-        auto title = std::make_shared<Label>("Scene");
-        title->getStyleClass().add("panel-title");
-        title->setMaxWidth(1e6);
-        HBox::setHgrow(title, Priority::ALWAYS);
+        auto title = std::make_shared<Label>();
+        grow(title);
+        sceneName_ = title;
         auto add = std::make_shared<MenuButton>("+");
         add->setId("create");
         add->setTooltip(std::make_shared<Tooltip>("Create an entity"));
@@ -367,20 +378,35 @@ namespace CNA::Studio::Editor
         return area_;
     }
 
-    NodePtr EditorWindow::buildPanels()
+    void EditorWindow::buildPanels()
     {
         console_ = makeList("console", "Nothing has been said.");
         problems_ = makeList("problems", "No problems.");
         buildLog_ = makeList("build-log", "The game has not been built.");
-        const auto tab = [](const char* name, const NodePtr& content) {
-            auto made = std::make_shared<Tab>(name, content);
-            made->setClosable(false);
-            return made;
+        dock_.addPanel("view", "View", buildView());
+        dock_.addPanel("code", "Code", codePane_.node());
+        dock_.addPanel("scene", "Scene", buildTree());
+        dock_.addPanel("inspector", "Inspector", inspector_.node());
+        dock_.addPanel("assets", "Assets", assetPane_.node());
+        dock_.addPanel("console", "Console", console_);
+        dock_.addPanel("build", "Build", buildLog_);
+        dock_.addPanel("problems", "Problems", problems_);
+        const auto arrange = [](const std::string& main, bool sides) {
+            StudioDockTree tree;
+            (void)tree.addPanel(tree.root(), main);
+            const StudioDockNodeId below = tree.split(tree.root(), StudioDockSide::Bottom, 0.26f);
+            for (const char* panel : {"assets", "console", "build", "problems"}) { (void)tree.addPanel(below, panel); }
+            (void)tree.activatePanel("assets");
+            if (sides)
+            {
+                (void)tree.addPanel(tree.split(tree.findPanel(main), StudioDockSide::Right, 0.25f), "inspector");
+                (void)tree.addPanel(tree.split(tree.findPanel(main), StudioDockSide::Left, 0.225f), "scene");
+            }
+            return tree;
         };
-        problemsTab_ = tab("Problems", problems_);
-        panels_ = std::make_shared<TabPane>(tab("Assets", assetPane_.node()), tab("Console", console_), tab("Build", buildLog_), problemsTab_);
-        panels_->setId("panels");
-        panels_->setTabClosingPolicy(TabPane::TabClosingPolicy::UNAVAILABLE);
+        dock_.addLayout("scene", "view", arrange("view", true));
+        dock_.addLayout("code", "code", arrange("code", false));
+        dock_.showLayout("scene");
         problems_->setOnMouseClicked([this](MouseEvent&) { openProblem(problems_->getSelectionModel()->getSelectedIndex()); });
         assetPane_.onOpenScene = [this](const std::string& path) {
             whenSaved([this, path] { (void)session_.openScene(session_.studio().getAssets().resolvePath(path)); });
@@ -397,7 +423,6 @@ namespace CNA::Studio::Editor
             dialog_ = alert;
             alert->show();
         };
-        return panels_;
     }
 
     NodePtr EditorWindow::buildStart()
@@ -449,6 +474,7 @@ namespace CNA::Studio::Editor
         // Only while a name is being typed: a press on a row would begin an edit, not a drag.
         if (tree_->isEditable() && tree_->getEditingItem() == nullptr) { tree_->setEditable(false); }
         for (const std::function<void()>& action : std::exchange(later_, {})) { action(); }
+        dock_.update();
         view_.fly(seconds, flying_, false);
         code_.poll();
         if (coding_) { codePane_.update(); }
@@ -458,6 +484,7 @@ namespace CNA::Studio::Editor
         if (seen_ != session_.revision())
         {
             seen_ = session_.revision();
+            sceneName_->setText(session_.scene().getName());
             refreshTree();
             refreshSelection();
             inspector_.refresh();
@@ -638,7 +665,7 @@ namespace CNA::Studio::Editor
         std::vector<std::string> lines;
         for (const BuildDiagnostic& entry : found.entries) { lines.push_back(entry.toRowText()); }
         const std::string title = lines.empty() ? "Problems" : "Problems (" + std::to_string(lines.size()) + ")";
-        if (problemsTab_->getText() != title) { problemsTab_->setText(title); }
+        dock_.setTitle("problems", title);
         replace(*problems_, std::move(lines));
         const std::vector<std::string> log = session_.game().buildProcess().readLogTail(400);
         const std::size_t before = static_cast<std::size_t>(buildLog_->getItems().size());
@@ -647,7 +674,7 @@ namespace CNA::Studio::Editor
         // A failed build shows itself; nothing else takes the panel the user is looking at.
         if (session_.game().state() == GameWorkflow::State::Idle && session_.game().lastBuildSucceeded() == false && found.errorCount() > 0)
         {
-            panels_->getSelectionModel()->select(3);
+            dock_.select("problems");
         }
     }
 
@@ -702,7 +729,7 @@ namespace CNA::Studio::Editor
     {
         if (coding_ == code) { return; }
         coding_ = code;
-        upper_->getChildren().setAll(code ? codePane_.node() : sceneSide_);
+        dock_.showLayout(code ? "code" : "scene");
         setViewStatus({});
         if (code && code_.active() == nullptr)
         {
@@ -945,7 +972,7 @@ namespace CNA::Studio::Editor
     {
         if (session_.game().state() == GameWorkflow::State::Paused) { (void)session_.game().setPaused(false); return; }
         if (!saveCode()) { return; }
-        if (session_.game().play()) { panels_->getSelectionModel()->select(2); }
-        else { panels_->getSelectionModel()->select(1); }
+        if (session_.game().play()) { dock_.select("build"); }
+        else { dock_.select("console"); }
     }
 }

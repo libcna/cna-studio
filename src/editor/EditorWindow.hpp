@@ -27,6 +27,7 @@
 
 #include "AssetPane.hpp"
 #include "CodePane.hpp"
+#include "DockArea.hpp"
 #include "Inspector.hpp"
 #include "CNA/Studio/Editor/SceneViewport.hpp"
 
@@ -71,6 +72,7 @@ namespace CNA::Studio::Editor
         [[nodiscard]] CodeWorkspace& code() { return code_; }
         [[nodiscard]] CodePane& codePane() { return codePane_; }
         [[nodiscard]] AssetPane& assetPane() { return assetPane_; }
+        [[nodiscard]] DockArea& dock() { return dock_; }
 
         /** @brief Asks about unsaved changes, then calls @p go unless the user cancels. */
         void whenSaved(std::function<void()> go);
@@ -83,7 +85,8 @@ namespace CNA::Studio::Editor
         [[nodiscard]] std::shared_ptr<cnaui::scene::Node> buildToolbar();
         [[nodiscard]] std::shared_ptr<cnaui::scene::Node> buildTree();
         [[nodiscard]] std::shared_ptr<cnaui::scene::Node> buildView();
-        [[nodiscard]] std::shared_ptr<cnaui::scene::Node> buildPanels();
+        void buildPanels();
+        void fillViewMenu();
         [[nodiscard]] std::shared_ptr<cnaui::scene::Node> buildStart();
         [[nodiscard]] std::vector<std::shared_ptr<cnaui::scene::control::MenuItem>> createItems();
 
@@ -125,19 +128,17 @@ namespace CNA::Studio::Editor
         CodeWorkspace code_;
         CodePane codePane_;
         AssetPane assetPane_;
+        DockArea dock_;
         bool coding_ = false;
 
         std::shared_ptr<cnaui::scene::Scene> scene_;
         std::shared_ptr<cnaui::scene::layout::BorderPane> root_, centre_;
-        std::shared_ptr<cnaui::scene::Node> workspace_, start_, sceneSide_;
-        std::shared_ptr<cnaui::scene::layout::StackPane> upper_;
+        std::shared_ptr<cnaui::scene::Node> workspace_, start_;
         std::shared_ptr<cnaui::scene::layout::Pane> area_;
         std::shared_ptr<cnaui::scene::control::TreeView<EntityRow>> tree_;
         std::unordered_map<Uuid, TreeItemPtr> items_;
-        std::shared_ptr<cnaui::scene::control::TabPane> panels_;
         std::shared_ptr<cnaui::scene::control::ListView<std::string>> console_, problems_, buildLog_;
-        std::shared_ptr<cnaui::scene::control::Tab> problemsTab_;
-        std::shared_ptr<cnaui::scene::control::Label> status_, viewStatus_;
+        std::shared_ptr<cnaui::scene::control::Label> sceneName_, status_, viewStatus_;
         std::shared_ptr<cnaui::scene::control::Button> undo_, redo_, play_, pause_, step_, stop_;
         std::shared_ptr<cnaui::scene::control::MenuItem> undoItem_, redoItem_, convertItem_;
         std::vector<std::pair<Tool, std::shared_ptr<cnaui::scene::control::ToggleButton>>> tools_;
@@ -158,7 +159,7 @@ namespace CNA::Studio::Editor
         std::uint64_t recentScene_ = 0;
         std::uint64_t offered_ = 0;  ///< The scene whose unsaved work was offered.
         std::shared_ptr<cnaui::scene::layout::VBox> recent_;
-        std::shared_ptr<cnaui::scene::control::Menu> recentMenu_;
+        std::shared_ptr<cnaui::scene::control::Menu> recentMenu_, viewMenu_;
         std::optional<GameWorkflow::State> seenGame_;
         bool syncing_ = false;
         std::set<char> flying_;

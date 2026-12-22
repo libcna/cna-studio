@@ -311,22 +311,28 @@ foreach(_font
     list(APPEND CNA_STUDIO_EMBEDDED_FONT_SOURCES "${_fontOutput}")
 endforeach()
 
+# cna-studio-workspace -- how the user has arranged and set up Studio: the dock tree, the shortcuts,
+# and the files that keep them. No drawing, so both editors have it.
+add_library(cna-studio-workspace STATIC
+    src/ui-core/StudioActionRegistry.cpp
+    src/ui-core/StudioDockTree.cpp
+    src/ui-core/StudioPreferences.cpp
+    src/ui-core/StudioWorkspaceStore.cpp
+    src/ui-core/UiRect.cpp)
+target_link_libraries(cna-studio-workspace PUBLIC cna-studio-core cna-studio-ui)
+
 add_library(cna-studio-ui-core STATIC
     src/ui-core/StudioTheme.cpp
     src/ui-core/StudioThemeNames.cpp
     src/ui-core/WidgetId.cpp
     src/ui-core/WidgetStateStore.cpp
-    src/ui-core/UiRect.cpp
     src/ui-core/StudioDrawList.cpp
     src/ui-core/StudioShellLayout.cpp
-    src/ui-core/StudioWorkspaceStore.cpp
     src/ui-core/StudioLogPanel.cpp
     src/ui-core/StudioTreeView.cpp
     src/ui-core/StudioTextEdit.cpp
     src/ui-core/StudioIcons.cpp
     src/ui-core/StudioDialog.cpp
-    src/ui-core/StudioPreferences.cpp
-    src/ui-core/StudioDockTree.cpp
     src/ui-core/StudioNotifications.cpp
     src/ui-core/StudioInputRouter.cpp
     src/ui-core/StudioFrame.cpp
@@ -335,7 +341,6 @@ add_library(cna-studio-ui-core STATIC
     src/ui-core/StudioFontAtlas.cpp
     src/ui-core/StudioEmbeddedFonts.cpp
     ${CNA_STUDIO_EMBEDDED_FONT_SOURCES}
-    src/ui-core/StudioActionRegistry.cpp
     src/ui-core/StudioShell.cpp
     src/ui-core/StudioUiBenchmark.cpp
     src/ui-core/UiSoftwareRasterizer.cpp)
@@ -343,7 +348,7 @@ add_library(cna-studio-ui-core STATIC
 # toolkit filled and CnaUiRenderer already consumes through CNA's public API. That is the whole
 # leverage of the strangler migration: the new UI inherits a working, tested CNA renderer on its
 # first frame instead of needing one written for it.
-target_link_libraries(cna-studio-ui-core PUBLIC cna-studio-core cna-studio-ui)
+target_link_libraries(cna-studio-ui-core PUBLIC cna-studio-core cna-studio-ui cna-studio-workspace)
 # The vendored glyph rasterizer (public domain / MIT; third_party/stb/LICENSE). PRIVATE: exactly one
 # translation unit includes it, so nothing above the font atlas can reach for it and no consumer of
 # cna-studio-ui-core inherits a third-party header on its include path.
@@ -511,13 +516,14 @@ if(CNA_STUDIO_WITH_CNA AND CNA_STUDIO_BUILD_EDITOR)
         src/editor/CodeView.cpp
         src/editor/EditorGame.cpp
         src/editor/AssetPane.cpp
+        src/editor/DockArea.cpp
         src/editor/EditorWindow.cpp
         src/editor/InspectorAssets.cpp
         src/editor/Inspector.cpp
         src/editor/Style.cpp
         src/editor/ViewPainter.cpp)
     target_include_directories(cna-studio-editor-window PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/editor")
-    target_link_libraries(cna-studio-editor-window PUBLIC cna-studio-editor-core cna-gameplay cnaui::cna cnaui::controls)
+    target_link_libraries(cna-studio-editor-window PUBLIC cna-studio-editor-core cna-studio-workspace cna-gameplay cnaui::cna cnaui::controls)
     add_executable(cna-studio-editor src/editor/Main.cpp)
     target_link_libraries(cna-studio-editor PRIVATE cna-studio-editor-window)
 endif()

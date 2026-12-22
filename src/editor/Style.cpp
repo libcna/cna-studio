@@ -46,6 +46,8 @@ namespace CNA::Studio::Editor
 .code-tab:selected { -fx-background-color: #1b1e22; -fx-text-fill: #e4e8ee; -fx-border-color: #4f93d6 transparent transparent transparent; }
 .code-foot { -fx-padding: 3 8 3 8; -fx-background-color: -fx-background; }
 .code-foot .label:problem { -fx-text-fill: #ff8a80; }
+.dock-mark { -fx-background-color: #3f7fbf60; -fx-border-color: #4f93d6; }
+.dock-title { -fx-padding: 0 2 0 2; }
 .asset-letters { -fx-background-color: #31353c; -fx-background-radius: 3; -fx-min-width: 26; -fx-min-height: 26; -fx-alignment: center; -fx-font-size: 11px; -fx-text-fill: #b8bec8; }
 .list-cell:missing { -fx-opacity: 0.5; }
 .recent { -fx-alignment: center-left; }

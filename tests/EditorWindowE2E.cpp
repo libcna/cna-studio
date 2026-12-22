@@ -33,6 +33,7 @@
 
 #include "CNA/GraphicsRendererSelection.hpp"
 #include "CNA/GraphicsRendererType.hpp"
+#include "CNA/Studio/Core/UserPaths.hpp"
 #include "CNA/Studio/Scene/BuiltinComponents.hpp"
 #include "EditorGame.hpp"
 
@@ -372,7 +373,8 @@ namespace
         hand.until("in the 2D view", [&] { return editor.view().mode() == ViewMode::TwoD; });
         hand.frames(3);
         const StudioVector3 player = hand.ask([&] { return vectorOf(editor, "Player", "position"); });
-        hand.click(hand.ask([&] { return onScreen(editor, player); }));
+        // Its position is its top left corner.
+        hand.click(hand.ask([&] { return onScreen(editor, {player.x + 16.0f, player.y + 16.0f, player.z}); }));
         hand.until("a click selects the sprite", [&] { return selected(editor) == "Player"; });
         const auto [here, there] = hand.ask([&] { return std::pair{onScreen(editor, player), onScreen(editor, {player.x + 100.0f, player.y + 60.0f, player.z})}; });
         hand.drag(here, there);
@@ -503,6 +505,58 @@ namespace
 
         hand.press("ctrl+s");
         hand.until("the scene is saved", [&] { return !editor.session().isModified(); });
+    }
+
+    /** @brief The panels go where they are dragged, and are there again the next time. */
+    void layout(Hand& hand, const fs::path& work)
+    {
+        EditorGame& editor = hand.editor();
+        const auto areaOf = [&](const std::string& node) {
+            const cnaui::scene::Node* found = Hand::search(Hand::id(node));
+            return found != nullptr ? found->localToScreen(found->getLayoutBounds()) : cnaui::geometry::BoundingBox(0, 0, 0, 0);
+        };
+        hand.until("the Inspector is on the left, where it was kept", [&] { return areaOf("inspector").getWidth() > 0 && areaOf("inspector").getMaxX() <= editor.window().viewArea().getMinX(); });
+
+        const Hand::Point right = hand.ask([&] {
+            const auto view = editor.window().viewArea();
+            return Hand::Point{view.getMaxX() - 12, (view.getMinY() + view.getMaxY()) / 2};
+        });
+        hand.drag(hand.find("the Console's tab", Hand::id("panel/console")), right);
+        hand.until("a tab dropped at an edge takes that side", [&] { return areaOf("console").getWidth() > 50 && areaOf("console").getMinX() >= editor.window().viewArea().getMaxX(); });
+        hand.shoot("console-right");
+
+        hand.drag(hand.find("the Build log's tab", Hand::id("panel/build")), hand.find("the Console", Hand::id("console")));
+        hand.until("and in the middle it joins the tabs", [&] { return areaOf("build-log").getHeight() > 300 && areaOf("build-log").getMinX() >= editor.window().viewArea().getMaxX(); });
+
+        hand.clickText("_View");
+        hand.click("show/scene");
+        hand.until("a panel can be hidden", [&] { return !editor.window().dock().isShown("scene") && Hand::search(Hand::id("scene-tree")) == nullptr; });
+        hand.clickText("_View");
+        hand.click("show/scene");
+        hand.until("and shown", [&] { return Hand::search(Hand::id("scene-tree")) != nullptr; });
+
+        hand.click("mode-code");
+        hand.until("the code has an arrangement of its own", [&] { return editor.window().dock().layout() == "code" && Hand::search(Hand::id("inspector")) == nullptr; });
+        hand.shoot("code");
+        hand.click("mode-3d");
+        hand.until("and the scene keeps its one", [&] { return editor.window().dock().layout() == "scene" && areaOf("build-log").getHeight() > 300; });
+        hand.frames(3);
+        hand.click(hand.ask([&] { return onScreen(editor, {0.0f, 0.5f, 0.0f}); }));
+        hand.until("the picture is still pointed at", [&] { return selected(editor) == "Cube"; });
+
+        hand.until("the arrangement is kept", [&] {
+            if (!editor.window().dock().save().empty()) { return false; }
+            for (const StudioNamedLayout& stored : StudioWorkspaceStore{(work / "config/cna-studio/editor-layout.json").string()}.load().named)
+            {
+                if (stored.name != "scene") { continue; }
+                const StudioDockTree tree = StudioDockTree::fromJson(stored.layout);
+                return tree.findPanel("console") == tree.findPanel("build") && tree.findPanel("console") != tree.findPanel("assets");
+            }
+            return false;
+        });
+        hand.clickText("_View");
+        hand.click("reset-layout");
+        hand.until("Reset Layout brings the first one back", [&] { return areaOf("inspector").getMinX() >= editor.window().viewArea().getMaxX(); });
     }
 
     /** @brief Studio ended with unsaved work: the start page leads back to it. */
@@ -758,7 +812,7 @@ int main(int argc, char** argv)
         else if (argument.starts_with("--graphics=")) { graphics = argument.substr(11); }
         else { scenario = argument; }
     }
-    const std::map<std::string, void (*)(Hand&, const fs::path&)> scenarios{{"editing", editing}, {"assets", assets}, {"recovery", recovery}, {"code", writing}, {"behaviour", behaviour}};
+    const std::map<std::string, void (*)(Hand&, const fs::path&)> scenarios{{"editing", editing}, {"assets", assets}, {"recovery", recovery}, {"layout", layout}, {"code", writing}, {"behaviour", behaviour}};
     if (work.empty() || (!scenarios.contains(scenario))) { std::cerr << "usage: SCENARIO --work-dir=DIRECTORY\n"; return 2; }
     fs::remove_all(work);
     fs::create_directories(work);
@@ -782,7 +836,17 @@ int main(int argc, char** argv)
             std::this_thread::sleep_for(std::chrono::milliseconds{20});
             earlier.poll();
         }
-        else if (!session.openProject(project)) { std::cerr << "the example does not open\n"; return 1; }
+        if (scenario == "layout")
+        {
+            StudioDockTree tree;
+            (void)tree.addPanel(tree.root(), "view");
+            const StudioDockNodeId below = tree.split(tree.root(), StudioDockSide::Bottom, 0.3f);
+            for (const char* panel : {"assets", "console", "build", "problems", "gone"}) { (void)tree.addPanel(below, panel); }
+            (void)tree.addPanel(tree.split(tree.findPanel("view"), StudioDockSide::Left, 0.4f), "inspector");
+            (void)tree.addPanel(tree.split(tree.findPanel("inspector"), StudioDockSide::Left, 0.4f), "scene");
+            if (!StudioWorkspaceStore{(fs::path{getStudioConfigDirectory()} / "editor-layout.json").string()}.saveNamed("scene", tree.toJson())) { std::cerr << "no layout written\n"; return 1; }
+        }
+        if (scenario != "recovery" && !session.openProject(project)) { std::cerr << "the example does not open\n"; return 1; }
     }
     CNA::GraphicsRendererType renderer{};
     if (!graphics.empty() && CNA::tryParseGraphicsRendererName(graphics, renderer)) { CNA::GraphicsRendererSelection::SetPreferred(renderer); }
