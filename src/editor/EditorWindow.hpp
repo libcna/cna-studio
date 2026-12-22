@@ -74,6 +74,7 @@ namespace CNA::Studio::Editor
         [[nodiscard]] std::shared_ptr<cnaui::scene::Node> buildStart();
         [[nodiscard]] std::vector<std::shared_ptr<cnaui::scene::control::MenuItem>> createItems();
 
+        void renameInTree();
         void refreshTree();
         void refreshSelection();
         void refreshToolbar();

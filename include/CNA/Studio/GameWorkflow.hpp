@@ -88,12 +88,15 @@ namespace CNA::Studio
         void finishBuild();
         bool launch();
         [[nodiscard]] std::string relativeScenePath() const;
+        /** @brief Compilers name files as the build tool passed them, mostly relative to its directory. */
+        [[nodiscard]] std::string pathInProject(const std::string& reported) const;
 
         StudioContext& context_;
         BuildProcess build_;
         PlayerProcess player_;
         State state_ = State::Idle;
         bool playAfterBuild_ = false;
+        std::string buildDirectory_;
         BuildDiagnostics diagnostics_;
         std::optional<bool> lastBuild_;
         std::string failure_;

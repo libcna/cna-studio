@@ -63,9 +63,11 @@ namespace CNA::Studio
         std::string problem = toolchain.available ? language.describeBuildProblem(context_.getProject(), toolchain) : toolchain.problem;
         diagnostics_ = {};
         lastBuild_.reset();
-        if (problem.empty() && !build_.start(language.planBuild(context_.getProject(), toolchain, kind), &problem) && problem.empty())
+        if (problem.empty())
         {
-            problem = "the build did not start";
+            const StudioBuildJob job = language.planBuild(context_.getProject(), toolchain, kind);
+            buildDirectory_ = job.buildDirectory;
+            if (!build_.start(job, &problem) && problem.empty()) { problem = "the build did not start"; }
         }
         if (!problem.empty())
         {
@@ -154,11 +156,25 @@ namespace CNA::Studio
         return code ? std::string{} : relative.generic_string();
     }
 
+    std::string GameWorkflow::pathInProject(const std::string& reported) const
+    {
+        namespace fs = std::filesystem;
+        if (reported.empty()) { return reported; }
+        const fs::path full = (fs::path{buildDirectory_} / reported).lexically_normal();
+        const fs::path inside = full.lexically_relative(fs::path{context_.getProject().getRootPath()}.lexically_normal());
+        return inside.empty() || *inside.begin() == ".." ? full.generic_string() : inside.generic_string();
+    }
+
     void GameWorkflow::finishBuild()
     {
         std::string log;
         for (const std::string& line : build_.readLogTail(kLogLines)) { log += line + "\n"; }
         diagnostics_ = studioParseBuildDiagnostics(log);
+        for (BuildDiagnostic& entry : diagnostics_.entries)
+        {
+            entry.file = pathInProject(entry.file);
+            for (BuildDiagnostic& note : entry.notes) { note.file = pathInProject(note.file); }
+        }
         lastBuild_ = build_.getState() == BuildState::Succeeded;
         state_ = State::Idle;
 

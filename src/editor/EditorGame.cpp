@@ -9,6 +9,7 @@
 #include "Microsoft/Xna/Framework/GameTime.hpp"
 #include "Microsoft/Xna/Framework/GameWindow.hpp"
 #include "Microsoft/Xna/Framework/Graphics/GraphicsProfile.hpp"
+#include "Microsoft/Xna/Framework/Graphics/PresentationParameters.hpp"
 
 namespace CNA::Studio::Editor
 {
@@ -20,6 +21,8 @@ namespace CNA::Studio::Editor
         graphics_.setGraphicsProfileProperty(gfx::GraphicsProfile::HiDef);
         graphics_.setPreferredBackBufferWidthProperty(width);
         graphics_.setPreferredBackBufferHeightProperty(height);
+        // The interface is laid out anew for every size of the window rather than scaled to it.
+        graphics_.setPreferredPresentationModeProperty(xna::PresentationMode::NativeBackBuffer);
         setIsFixedTimeStepProperty(false);
         setIsMouseVisibleProperty(true);
         getWindowProperty().setTitleProperty("CNA Studio");
@@ -58,8 +61,23 @@ namespace CNA::Studio::Editor
         Game::UnloadContent();
     }
 
+    void EditorGame::followWindowSize()
+    {
+        const xna::Rectangle client = getWindowProperty().getClientBoundsProperty();
+        gfx::GraphicsDevice& device = getGraphicsDeviceProperty();
+        gfx::PresentationParameters parameters = device.getPresentationParametersProperty().Clone();
+        if (client.Width <= 0 || client.Height <= 0 || (client.Width == parameters.getBackBufferWidthProperty() && client.Height == parameters.getBackBufferHeightProperty())) { return; }
+        graphics_.setPreferredBackBufferWidthProperty(client.Width);
+        graphics_.setPreferredBackBufferHeightProperty(client.Height);
+        parameters.setBackBufferWidthProperty(client.Width);
+        parameters.setBackBufferHeightProperty(client.Height);
+        // Not ApplyChanges(): that would also centre the window, away from the hand that sizes it.
+        device.Reset(parameters);
+    }
+
     void EditorGame::Update(xna::GameTime& time)
     {
+        followWindowSize();
         ui_->processInput();
         session_.poll();
         const std::uint64_t scene = session_.sceneRevision();

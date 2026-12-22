@@ -40,6 +40,9 @@ namespace CNA::Studio::Editor
         void Draw(const Microsoft::Xna::Framework::GameTime& time) override;
 
     private:
+        /** @brief The back buffer has the size of the window, whoever changed it. */
+        void followWindowSize();
+
         EditorSession& session_;
         Microsoft::Xna::Framework::GraphicsDeviceManager graphics_;
         std::shared_ptr<cnaui::cna::UiComponent> ui_;

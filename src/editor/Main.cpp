@@ -65,6 +65,12 @@ int main(int argc, char** argv)
                 std::cerr << "this build has no renderer '" << graphics << "'\n";
                 return 4;
             }
+            // A picture can be had from it, a window cannot; without this the editor would run unseen.
+            if (wanted == CNA::GraphicsRendererType::Software && frames == 0)
+            {
+                std::cerr << "the renderer SOFTWARE opens no window; use it with --frames and --screenshot\n";
+                return 4;
+            }
             CNA::GraphicsRendererSelection::SetPreferred(wanted);
         }
         Editor::EditorSession session;

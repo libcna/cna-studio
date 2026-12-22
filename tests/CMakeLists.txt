@@ -1172,6 +1172,29 @@ if(CNA_STUDIO_WITH_CNA AND UNIX)
     endif()
 endif()
 
+# The new editor's window, driven by a pointer and a keyboard. Each run has a screen of its own.
+find_program(CNA_STUDIO_XVFB_RUN xvfb-run)
+find_package(X11 QUIET)
+if(TARGET cna-studio-editor-window AND CNA_STUDIO_XVFB_RUN AND X11_XTest_FOUND)
+    add_executable(cna-studio-editor-e2e EditorWindowE2E.cpp)
+    target_link_libraries(cna-studio-editor-e2e PRIVATE cna-studio-editor-window X11::X11 X11::Xtst)
+    # OPENGLES3 only: CNA's SOFTWARE renderer opens no window.
+    add_test(NAME CnaStudioEditorEditing
+        COMMAND "${CNA_STUDIO_XVFB_RUN}" -a -s "-screen 0 1440x900x24"
+            "$<TARGET_FILE:cna-studio-editor-e2e>" editing --graphics=OPENGLES3
+            "--work-dir=${CMAKE_CURRENT_BINARY_DIR}/editor-e2e" "--examples=${CMAKE_SOURCE_DIR}/examples")
+    set_tests_properties(CnaStudioEditorEditing PROPERTIES TIMEOUT 240 ENVIRONMENT "SDL_VIDEODRIVER=x11;SDL_AUDIODRIVER=dummy")
+    if(TARGET cna-studio-game-e2e)
+        add_test(NAME CnaStudioEditorBehaviour
+            COMMAND "${CNA_STUDIO_XVFB_RUN}" -a -s "-screen 0 1440x900x24"
+                "$<TARGET_FILE:cna-studio-editor-e2e>" behaviour --graphics=OPENGLES3
+                "--work-dir=${CMAKE_SOURCE_DIR}/build-consumer/studio-editor-behaviour")
+        set_tests_properties(CnaStudioEditorBehaviour PROPERTIES
+            FIXTURES_REQUIRED cna-game-sdk RESOURCE_LOCK cna-studio-heavy-build TIMEOUT 900
+            ENVIRONMENT "SDL_VIDEODRIVER=x11;SDL_AUDIODRIVER=dummy;CNA_GAMEPLAY_SDK=${CNA_STUDIO_SDK_DIR}")
+    endif()
+endif()
+
 # Comparing backends means decoding the captures, and decoding needs a graphics device. A run that
 # went ahead headless would report that every capture was unreadable, which is a confusing way to
 # say "wrong configuration".

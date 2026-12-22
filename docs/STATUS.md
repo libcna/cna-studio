@@ -11,8 +11,8 @@ menu entry.
 | | State |
 |---|---|
 | 0 Restore the baseline | Core and CNA-enabled builds work on Linux, and their tests run. The 1.0 desktop starts on CNA 0.3.0 without shadows and sky |
-| 1 New CNAUI shell | **Partly.** `cna-studio-editor` opens a project, shows its scene in 3D and 2D, selects from the picture or the tree, edits in the Inspector, undoes and saves; checked by hand under Xvfb and, without the window, by `EditorSessionTests.cpp`. Missing: a test that drives the window, dialogs tried out, resizing, and the shadows that the game shows and the view does not |
-| 2 Gameplay, the moving cube | Works through Studio's services, the command line and the shipped game. The step that is missing is the user interface for it |
+| 1 New CNAUI shell | **Works.** `cna-studio-editor` opens a project, shows its scene in 3D and 2D, selects from the picture or the tree, edits in the Inspector and with the gizmo, undoes, saves, reopens, and stays right after resizing. `CnaStudioEditorEditing` does all of it with a real pointer and keyboard on a virtual screen |
+| 2 Gameplay, the moving cube | **Works**, in the window too: project, cube, behaviour, a compile error with its place, Play, the cube walks by keyboard, the speed is edited meanwhile, Pause, Step, Stop, a crash (`CnaStudioEditorBehaviour`). The game alone gives the same result (`CnaStudioGameWorkflow`, `CnaGameRunsWithoutStudio`) |
 | 3 Editor workflows | Not started in the new shell. 1.0's workflows still work in the old one |
 | 4 C++ editing | The model works without a user interface: text, undo, search, colours, clangd |
 | 5 Hardening | Partly: the SDK, a stripped 18 MB game, verification in a sandbox |
@@ -42,6 +42,9 @@ menu entry.
 
 ## Limits of the renderer
 
+The editor's window needs OPENGLES3: CNA's SOFTWARE renderer opens no window. The editor refuses it unless a
+screenshot is asked for.
+
 Three directional lights; one point or spot light per mesh, the strongest; no separate occlusion
 map, only one shared with roughness and metalness; no mipmaps; sprites are filtered linearly. The
 software renderer draws about two 960x540 frames a second and is for tests. It also leaves out some
@@ -64,8 +67,8 @@ cd build && ctest -j 6 -LE slow            # `slow` compiles CNA again, several 
 tools/verify-standalone-game.sh build/sdk  # the shipped game, in a sandbox
 ```
 
-Last results, 2026-12-22, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, CNA enabled: **104 of
-104** CTest cases (1859 cases of `cna-studio-tests`, 41 of `cna-gameplay-tests`) in 35 s with `-LE slow`.
+Last results, 2026-12-22, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, CNA enabled: **106 of
+106** CTest cases (1870 cases of `cna-studio-tests`, 41 of `cna-gameplay-tests`) in 42 s with `-LE slow`.
 
 Tests that open windows do so on an Xvfb which CTest starts and stops. `CNA_STUDIO_TEST_DISPLAY` names
 another display; a build directory configured before 2026-12-22 may still name `:0`, your desktop.
@@ -85,5 +88,5 @@ This is the model and the colouring, without drawing.
 
 ## Next
 
-1. The new editor: find why its view shows no shadows, then a test that drives the window (select, edit, undo, save, reopen, resize), then the dialogs, New C++ Behaviour and Play in it. CNAUI is compiled as a dependency inside this project's build directory, as the owner allowed; its own checkout is never built in.
+1. The Code mode of the new editor, on the model that is there. CNAUI is compiled as a dependency inside this project's build directory, as the owner allowed; its own checkout is never built in.
 2. Check by picture: normal, emissive and roughness maps, fog, tilemaps.

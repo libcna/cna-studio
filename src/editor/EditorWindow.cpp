@@ -255,7 +255,6 @@ namespace CNA::Studio::Editor
         tree_->setShowRoot(false);
         tree_->getRoot()->setExpanded(true);
         tree_->setFixedCellSize(24);
-        tree_->setEditable(true);
         tree_->getSelectionModel()->setSelectionMode(SelectionMode::MULTIPLE);
         tree_->setCellFactory([this](TreeView<EntityRow>&) {
             return std::make_shared<EntityCell>([this](const Uuid& entity, const Uuid& parent) { return session_.reparent(entity, parent); });
@@ -272,15 +271,13 @@ namespace CNA::Studio::Editor
         }));
         tree_->setOnKeyPressed([this](KeyEvent& event) {
             if (event.getCode() == KeyCode::DELETE) { session_.deleteSelection(); event.consume(); }
+            else if (event.getCode() == KeyCode::F2) { renameInTree(); event.consume(); }
         });
         auto menu = std::make_shared<ContextMenu>(menuItem("Create Child", "create-child", "", [this] {
                                                       const Uuid parent = session_.studio().getPrimarySelection();
                                                       (void)session_.create("empty", parent, StudioVector3{});
                                                   }),
-                                                  menuItem("Rename", "rename", "", [this] {
-                                                      const auto found = items_.find(session_.studio().getPrimarySelection());
-                                                      if (found != items_.end()) { tree_->edit(found->second); }
-                                                  }),
+                                                  menuItem("Rename", "rename", "", [this] { renameInTree(); }),
                                                   menuItem("Duplicate", "duplicate-entity", "", [this] { session_.duplicateSelection(); }),
                                                   menuItem("Make Root", "make-root", "", [this] { (void)session_.reparent(session_.studio().getPrimarySelection(), {}); }),
                                                   std::make_shared<SeparatorMenuItem>(), menuItem("Delete", "delete-entity", "", [this] { session_.deleteSelection(); }));
@@ -415,8 +412,18 @@ namespace CNA::Studio::Editor
 
     // --- showing ----------------------------------------------------------------------------------
 
+    void EditorWindow::renameInTree()
+    {
+        const auto found = items_.find(session_.studio().getPrimarySelection());
+        if (found == items_.end()) { return; }
+        tree_->setEditable(true);
+        tree_->edit(found->second);
+    }
+
     void EditorWindow::update(float seconds)
     {
+        // Only while a name is being typed: a press on a row would begin an edit, not a drag.
+        if (tree_->isEditable() && tree_->getEditingItem() == nullptr) { tree_->setEditable(false); }
         for (const std::function<void()>& action : std::exchange(later_, {})) { action(); }
         view_.fly(seconds, flying_, false);
         const NodePtr wanted = session_.studio().hasProject() || !session_.studio().getScenePath().empty() ? workspace_ : start_;

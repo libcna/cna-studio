@@ -153,9 +153,9 @@ int main(int argc, char** argv)
     for (const BuildDiagnostic& entry : game.diagnostics().entries)
     {
         located = located || (entry.severity == BuildDiagnosticSeverity::Error && entry.line > 0
-                              && fs::path{entry.file}.filename() == "Mover.cpp");
+                              && entry.file == "Source/Mover.cpp");
     }
-    expect(located, "the error names the file and the line");
+    expect(located, "the error names the file, as the project knows it, and the line");
     expect(studio.saveScene() && studio.getScene().getEntityCount() == 4, "the editor goes on: the scene saves");
 
     write(source, good);

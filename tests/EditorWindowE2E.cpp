@@ -1,0 +1,532 @@
+// SPDX-License-Identifier: MS-PL
+//
+// The editor's window, used as a person uses it: the X server moves the pointer and presses the keys,
+// so everything between the screen and the scene file is tried. Needs a display of its own, for a
+// screen has one pointer and one keyboard focus; CTest gives it one with xvfb-run.
+//
+//   cna-studio-editor-e2e SCENARIO --work-dir=<directory> [--examples=<directory>] [--graphics=NAME]
+//
+// The scenario runs in a thread of its own. It reads the editor only through ask() and until(), which
+// run in the editor's thread between two frames.
+
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <condition_variable>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iostream>
+#include <mutex>
+#include <optional>
+#include <sstream>
+#include <thread>
+
+#include <CNAUI/scene/Parent.hpp>
+#include <CNAUI/scene/control/Labeled.hpp>
+#include <CNAUI/scene/control/TextField.hpp>
+#include <CNAUI/stage/Window.hpp>
+
+#include "CNA/GraphicsRendererSelection.hpp"
+#include "CNA/GraphicsRendererType.hpp"
+#include "CNA/Studio/Scene/BuiltinComponents.hpp"
+#include "EditorGame.hpp"
+
+// Last: Xlib defines words such as None and Bool as macros.
+#include <X11/Xlib.h>
+#include <X11/extensions/XTest.h>
+#include <X11/keysym.h>
+#undef None
+#undef Bool
+#undef Status
+#undef Success
+
+using namespace CNA::Studio;
+using namespace CNA::Studio::Editor;
+namespace fs = std::filesystem;
+
+namespace
+{
+    struct Failure { std::string what; };
+
+    std::string read(const fs::path& path)
+    {
+        std::ifstream stream{path, std::ios::binary};
+        std::ostringstream text;
+        text << stream.rdbuf();
+        return text.str();
+    }
+
+    class Hand
+    {
+    public:
+        Hand(EditorGame& editor, fs::path shots) : editor_(editor), shots_(std::move(shots)), display_(XOpenDisplay(nullptr))
+        {
+            if (display_ == nullptr) { throw std::runtime_error{"no X display"}; }
+        }
+        ~Hand() { XCloseDisplay(display_); }
+
+        /** @brief In the editor's thread, once per frame. */
+        void frame()
+        {
+            const std::lock_guard lock{mutex_};
+            if (work_ && work_()) { work_ = nullptr; done_.notify_all(); }
+        }
+
+        void until(const std::string& what, std::function<bool()> condition, int seconds = 10)
+        {
+            std::unique_lock lock{mutex_};
+            work_ = std::move(condition);
+            if (!done_.wait_for(lock, std::chrono::seconds{seconds}, [this] { return work_ == nullptr; }))
+            {
+                work_ = nullptr;
+                lock.unlock();
+                shoot("failed");
+                throw Failure{what};
+            }
+            std::cout << "ok: " << what << std::endl;
+        }
+
+        template <typename Question>
+        auto ask(Question question)
+        {
+            std::optional<decltype(question())> answer;
+            std::unique_lock lock{mutex_};
+            work_ = [&] { answer = question(); return true; };
+            if (!done_.wait_for(lock, std::chrono::seconds{20}, [this] { return work_ == nullptr; })) { work_ = nullptr; throw Failure{"the editor draws no frames"}; }
+            return *answer;
+        }
+
+        void frames(int count) { for (int i = 0; i < count; ++i) { (void)ask([] { return 0; }); } }
+        void shoot(const std::string& name)
+        {
+            const std::string why = ask([&] { return editor_.capture((shots_ / (name + ".png")).string()); });
+            if (!why.empty()) { std::cerr << "no picture '" << name << "': " << why << std::endl; }
+        }
+
+        // --- finding ---
+
+        using Point = std::pair<double, double>;
+        using Test = std::function<bool(const cnaui::scene::Node&)>;
+
+        /** @brief Among everything shown, dialogs and menus included. The last one is in front. */
+        static const cnaui::scene::Node* search(const Test& test)
+        {
+            const cnaui::scene::Node* found = nullptr;
+            const auto look = [&](const cnaui::scene::Node& node, const auto& self) -> void {
+                if (!node.isVisible()) { return; }
+                if (test(node)) { found = &node; }
+                if (const auto* parent = dynamic_cast<const cnaui::scene::Parent*>(&node))
+                {
+                    for (const auto& child : parent->getChildrenUnmodifiable().asVector()) { self(*child, self); }
+                }
+            };
+            for (const cnaui::stage::Window* window : cnaui::stage::Window::getWindows().asVector())
+            {
+                if (window->isShowing() && window->getScene()) { look(*window->getScene()->getRoot(), look); }
+            }
+            return found;
+        }
+        static Test id(std::string wanted) { return [wanted = std::move(wanted)](const cnaui::scene::Node& node) { return node.getId() == wanted; }; }
+        static Test text(std::string wanted)
+        {
+            return [wanted = std::move(wanted)](const cnaui::scene::Node& node) {
+                const auto* labeled = dynamic_cast<const cnaui::scene::control::Labeled*>(&node);
+                return labeled != nullptr && labeled->getText() == wanted;
+            };
+        }
+        static std::string textIn(const std::string& field)
+        {
+            const auto* node = dynamic_cast<const cnaui::scene::control::TextField*>(search(id(field)));
+            return node != nullptr ? node->getText() : "(no field)";
+        }
+
+        /** @brief Waits until it is shown and has stopped moving, and says where its middle is. */
+        Point find(const std::string& name, const Test& test)
+        {
+            Point at{-1, -1}, before{-2, -2};
+            until("'" + name + "' is shown", [&] {
+                const cnaui::scene::Node* node = search(test);
+                if (node == nullptr) { return false; }
+                const auto area = node->localToScreen(node->getLayoutBounds());
+                before = std::exchange(at, {area.getMinX() + area.getWidth() / 2, area.getMinY() + area.getHeight() / 2});
+                return at == before && area.getWidth() > 0;
+            });
+            return at;
+        }
+
+        // --- doing ---
+
+        /** @brief The newest window on the screen besides the editor's. */
+        ::Window otherWindow()
+        {
+            ::Window found = 0;
+            for (int i = 0; i < 600 && found == 0; ++i)
+            {
+                ::Window root = 0, parent = 0;
+                ::Window* children = nullptr;
+                unsigned count = 0;
+                XQueryTree(display_, DefaultRootWindow(display_), &root, &parent, &children, &count);
+                for (unsigned k = 0; k < count; ++k)
+                {
+                    XWindowAttributes about;
+                    if (XGetWindowAttributes(display_, children[k], &about) != 0 && about.map_state == IsViewable && about.width > 200 && children[k] != window_) { found = children[k]; }
+                }
+                if (children != nullptr) { XFree(children); }
+                std::this_thread::sleep_for(std::chrono::milliseconds{50});
+            }
+            if (found == 0) { throw Failure{"no window appears"}; }
+            return found;
+        }
+        /** @brief What a window manager would do on a click; there is none here. */
+        void focus(::Window window)
+        {
+            XRaiseWindow(display_, window);
+            XSetInputFocus(display_, window, RevertToParent, CurrentTime);
+            XSync(display_, False);
+            frames(3);
+        }
+        void focusWindow()
+        {
+            if (window_ == 0) { window_ = otherWindow(); }
+            focus(window_);
+        }
+        void resizeWindow(unsigned width, unsigned height) { XResizeWindow(display_, window_, width, height); XSync(display_, False); }
+
+        void move(Point at)
+        {
+            int x = 0, y = 0;
+            ::Window child = 0;
+            XTranslateCoordinates(display_, window_, DefaultRootWindow(display_), 0, 0, &x, &y, &child);
+            XTestFakeMotionEvent(display_, -1, x + static_cast<int>(std::lround(at.first)), y + static_cast<int>(std::lround(at.second)), CurrentTime);
+            XSync(display_, False);
+            frames(2);
+        }
+        void button(unsigned which, bool down) { XTestFakeButtonEvent(display_, which, down ? True : False, CurrentTime); XSync(display_, False); frames(2); }
+        void click(Point at, unsigned which = 1) { move(at); button(which, true); button(which, false); }
+        void click(const std::string& node) { click(find(node, id(node))); }
+        void clickText(const std::string& label) { click(find(label, text(label))); }
+        void drag(Point from, Point to)
+        {
+            move(from);
+            button(1, true);
+            for (int i = 1; i <= 5; ++i) { move({from.first + (to.first - from.first) * i / 5, from.second + (to.second - from.second) * i / 5}); }
+            button(1, false);
+        }
+        /** @param keys Such as "ctrl+shift+z". */
+        void press(const std::string& keys)
+        {
+            std::vector<KeySym> all;
+            std::istringstream parts{keys};
+            for (std::string part; std::getline(parts, part, '+');)
+            {
+                all.push_back(part == "ctrl" ? XK_Control_L : part == "shift" ? XK_Shift_L : XStringToKeysym(part.c_str()));
+            }
+            for (const KeySym key : all) { hold(key, true); }
+            frames(2);
+            for (auto key = all.rbegin(); key != all.rend(); ++key) { hold(*key, false); }
+            frames(2);
+        }
+        void hold(KeySym key, bool down) { XTestFakeKeyEvent(display_, XKeysymToKeycode(display_, key), down ? True : False, CurrentTime); XSync(display_, False); }
+        void type(const std::string& characters)
+        {
+            for (const char c : characters)
+            {
+                const KeySym key = static_cast<KeySym>(static_cast<unsigned char>(c));
+                const KeyCode code = XKeysymToKeycode(display_, key);
+                const bool shifted = XkbKeyOf(code) != key;
+                if (shifted) { hold(XK_Shift_L, true); }
+                hold(key, true);
+                hold(key, false);
+                if (shifted) { hold(XK_Shift_L, false); }
+                frames(1);
+            }
+        }
+        /** @brief Replaces what a field holds. */
+        void fill(const std::string& field, const std::string& characters)
+        {
+            click(field);
+            press("ctrl+a");
+            type(characters);
+            press("Return");
+        }
+
+        EditorGame& editor() { return editor_; }
+
+    private:
+        KeySym XkbKeyOf(KeyCode code)
+        {
+            int per = 0;
+            KeySym* all = XGetKeyboardMapping(display_, code, 1, &per);
+            const KeySym plain = per > 0 ? all[0] : 0;
+            XFree(all);
+            return plain;
+        }
+
+        EditorGame& editor_;
+        fs::path shots_;
+        Display* display_;
+        ::Window window_ = 0;
+        std::mutex mutex_;
+        std::condition_variable done_;
+        std::function<bool()> work_;
+    };
+
+    // --- what the scenarios look at -----------------------------------------------------------------
+
+    const StudioEntity* named(EditorGame& editor, const std::string& name)
+    {
+        for (const StudioEntity& entity : editor.session().scene().getEntities()) { if (entity.getName() == name) { return &entity; } }
+        return nullptr;
+    }
+    StudioVector3 vectorOf(EditorGame& editor, const std::string& name, const char* property)
+    {
+        const StudioEntity* entity = named(editor, name);
+        return entity == nullptr ? StudioVector3{} : entity->findComponent(BuiltinComponentIds::kTransform)->getProperty(property).get<StudioVector3>();
+    }
+    std::string selected(EditorGame& editor)
+    {
+        const StudioEntity* entity = editor.session().scene().findEntity(editor.session().studio().getPrimarySelection());
+        return entity != nullptr ? entity->getName() : std::string{};
+    }
+    /** @brief Where a point of the scene is on the screen. */
+    Hand::Point onScreen(EditorGame& editor, const StudioVector3& at)
+    {
+        const auto pixel = CNA::Gameplay::project(editor.view().camera(), CNA::Gameplay::toRender(editor.view().world(), at), editor.view().size());
+        const auto area = editor.window().viewArea();
+        return pixel ? Hand::Point{area.getMinX() + pixel->x, area.getMinY() + pixel->y} : Hand::Point{-1, -1};
+    }
+    bool near(float a, float b, float slack = 0.02f) { return std::fabs(a - b) <= slack; }
+
+    /** @brief Milestone 1: a 3D scene and a 2D one, selected from both sides, edited, undone, saved, reopened. */
+    void editing(Hand& hand, const fs::path& work)
+    {
+        EditorGame& editor = hand.editor();
+        const std::string scenePath = hand.ask([&] { return editor.session().studio().getScenePath(); });
+        hand.until("the cube is there", [&] { return named(editor, "Cube") != nullptr; });
+
+        hand.click(hand.ask([&] { return onScreen(editor, {0.0f, 0.5f, 0.0f}); }));
+        hand.until("a click in the picture selects the cube", [&] { return selected(editor) == "Cube"; });
+        hand.until("the Inspector shows it", [&] { return Hand::textIn("entity-name") == "Cube" && Hand::textIn("CNA.Transform/position/Y") == "0.5"; });
+
+        hand.fill("CNA.Transform/scale/Y", "2.5");
+        hand.until("a typed value is in the scene", [&] { return near(vectorOf(editor, "Cube", "scale").y, 2.5f); });
+        hand.shoot("edited");
+
+        // The shaft of the gizmo's X arrow, two units along.
+        const auto [grip, goal] = hand.ask([&] {
+            const Hand::Point centre = onScreen(editor, {0.0f, 0.5f, 0.0f}), one = onScreen(editor, {1.0f, 0.5f, 0.0f}), two = onScreen(editor, {2.0f, 0.5f, 0.0f});
+            const double length = std::hypot(one.first - centre.first, one.second - centre.second);
+            const Hand::Point from{centre.first + (one.first - centre.first) * 55 / length, centre.second + (one.second - centre.second) * 55 / length};
+            return std::pair{from, Hand::Point{from.first + two.first - centre.first, from.second + two.second - centre.second}};
+        });
+        hand.drag(grip, goal);
+        hand.until("the gizmo moves it along one axis", [&] {
+            const StudioVector3 at = vectorOf(editor, "Cube", "position");
+            return at.x > 1.0f && near(at.y, 0.5f, 0.0001f) && near(at.z, 0.0f, 0.0001f);
+        });
+        const float moved = hand.ask([&] { return vectorOf(editor, "Cube", "position").x; });
+        hand.press("ctrl+z");
+        hand.until("one undo takes the whole drag back", [&] { return near(vectorOf(editor, "Cube", "position").x, 0.0f, 0.0001f) && near(vectorOf(editor, "Cube", "scale").y, 2.5f); });
+        hand.press("ctrl+shift+z");
+        hand.until("and redo brings it", [&] { return near(vectorOf(editor, "Cube", "position").x, moved, 0.0001f); });
+
+        hand.clickText("Floor");
+        hand.until("a click in the tree selects the floor", [&] { return selected(editor) == "Floor" && Hand::textIn("entity-name") == "Floor"; });
+
+        hand.press("ctrl+s");
+        hand.until("the scene is saved", [&] { return !editor.session().isModified(); });
+        hand.until("reopening shows the same", [&] {
+            return editor.session().openScene(scenePath) && near(vectorOf(editor, "Cube", "position").x, moved, 0.0001f) && near(vectorOf(editor, "Cube", "scale").y, 2.5f);
+        });
+
+        // Resizing: the picture follows, and pointing still hits what is seen.
+        const float width = hand.ask([&] { return editor.view().size().x; });
+        hand.resizeWindow(1000, 640);
+        hand.until("the picture follows the window", [&] { return editor.view().size().x < width - 50.0f; });
+        hand.frames(3);
+        hand.click(hand.ask([&] { return onScreen(editor, vectorOf(editor, "Cube", "position")); }));
+        hand.until("pointing works after resizing", [&] { return selected(editor) == "Cube"; });
+        hand.shoot("resized");
+
+        hand.click("mode-game");
+        hand.until("the game's view is shown", [&] { return editor.view().mode() == ViewMode::Game && editor.view().camera().entity != nullptr; });
+        hand.frames(2);
+        hand.until("with the cube's shadow", [&] { return editor.drawn().shadowCasters == 1; });
+        hand.shoot("game");
+
+        // The same with a 2D scene of Studio 1.0.
+        hand.until("a 2D project opens", [&] { return editor.session().openProject((work / "HelloSprites" / "HelloSprites.cnaproject").string()) && named(editor, "Player") != nullptr; });
+        hand.until("in the 2D view", [&] { return editor.view().mode() == ViewMode::TwoD; });
+        hand.frames(3);
+        const StudioVector3 player = hand.ask([&] { return vectorOf(editor, "Player", "position"); });
+        hand.click(hand.ask([&] { return onScreen(editor, player); }));
+        hand.until("a click selects the sprite", [&] { return selected(editor) == "Player"; });
+        const auto [here, there] = hand.ask([&] { return std::pair{onScreen(editor, player), onScreen(editor, {player.x + 100.0f, player.y + 60.0f, player.z})}; });
+        hand.drag(here, there);
+        hand.until("dragging moves it with the pointer, down being down", [&] {
+            const StudioVector3 at = vectorOf(editor, "Player", "position");
+            return near(at.x, player.x + 100.0f, 3.0f) && near(at.y, player.y + 60.0f, 3.0f);
+        });
+        hand.shoot("sprites");
+
+        // The tree: a new name, and a new parent.
+        const Hand::Point crate = hand.find("Crate", Hand::text("Crate"));
+        hand.click(crate);
+        hand.press("F2");
+        hand.press("ctrl+a");
+        hand.type("Box");
+        hand.press("Return");
+        hand.until("F2 renames in the tree", [&] { return named(editor, "Box") != nullptr && named(editor, "Crate") == nullptr; });
+        const StudioVector3 crateAt = hand.ask([&] { return vectorOf(editor, "Box", "position"); });
+        hand.drag(hand.find("Box", Hand::text("Box")), hand.find("Player", Hand::text("Player")));
+        hand.until("dropping an entity on another makes it its child", [&] { return named(editor, "Box")->getParentId() == named(editor, "Player")->getId(); });
+        hand.press("ctrl+z");
+        hand.until("which undo takes back", [&] { return !named(editor, "Box")->getParentId().isValid() && near(vectorOf(editor, "Box", "position").x, crateAt.x); });
+    }
+
+    /** @brief Milestone 2, by hand: a project from the dialog, a behaviour, Play, a live edit, Stop. */
+    void behaviour(Hand& hand, const fs::path& work)
+    {
+        EditorGame& editor = hand.editor();
+        hand.click("start-new");
+        hand.click("project-place");
+        hand.press("ctrl+a");
+        hand.type(work.string());
+        hand.click("project-name");
+        hand.press("ctrl+a");
+        hand.type("Walker");
+        hand.shoot("new-project");
+        hand.clickText("Create");
+        hand.until("the dialog creates a project", [&] { return editor.session().studio().hasProject() && editor.session().studio().getProject().getName() == "Walker"; });
+        hand.until("which is shown", [&] { return named(editor, "Main Camera") != nullptr && editor.view().size().x > 300.0f; });
+
+        hand.click("create");
+        hand.clickText("Cube");
+        hand.until("the cube is selected", [&] { return selected(editor) == "Cube"; });
+        hand.click("add-component");
+        hand.clickText("New C++ Behaviour\u2026");
+        hand.click("behaviour-name");
+        hand.press("ctrl+a");
+        hand.type("Walk");
+        hand.press("Return");
+        hand.until("a behaviour is written and attached", [&] {
+            return fs::exists(work / "Walker" / "Source" / "Walk.cpp") && named(editor, "Cube")->findComponent("Walker.Walk") != nullptr;
+        });
+        hand.shoot("behaviour");
+        std::cout << read(work / "Walker" / "Source" / "Walk.cpp") << std::endl;
+
+        // Wrong code first: the editor says where, and keeps working.
+        const fs::path source = work / "Walker" / "Source" / "Walk.cpp";
+        const std::string good = read(source);
+        const auto write = [&](const std::string& text) { std::ofstream{source, std::ios::binary} << text; };
+        const auto with = [&](const std::string& extra) { std::string text = good; return text.insert(text.find("    const Vector3 direction"), extra); };
+        const auto state = [&] { return editor.session().game().state(); };
+        write(with("    sped = 1.0f;\n"));
+        hand.click("play");
+        hand.until("Play builds", [&] { return state() == GameWorkflow::State::Building; });
+        hand.shoot("building");
+        hand.until("wrong code ends the build", [&] { return state() == GameWorkflow::State::Idle; }, 300);
+        const auto problem = [](const cnaui::scene::Node& node) {
+            const auto* labeled = dynamic_cast<const cnaui::scene::control::Labeled*>(&node);
+            return labeled != nullptr && labeled->getText().starts_with("Source/Walk.cpp:") && labeled->getText().find("sped") != std::string::npos;
+        };
+        (void)hand.find("the error with its file", problem);
+        hand.shoot("compile-error");
+
+        write(good);
+        const fs::path world = work / "world.json";
+        (void)hand.ask([&] { editor.session().game().setGameArguments({"--dump-world=" + world.string()}); return 0; });
+        hand.click("play");
+        hand.until("right code runs", [&] { return state() == GameWorkflow::State::Playing; }, 300);
+        hand.until("the game reports its frames", [&] { return editor.session().game().frameStats()["framesPerSecond"].asNumber() > 0.0; }, 30);
+        const ::Window game = hand.otherWindow();
+        hand.focus(game);
+        hand.hold(XK_d, true);
+        std::this_thread::sleep_for(std::chrono::milliseconds{700});
+        hand.hold(XK_d, false);
+        hand.frames(3);
+        hand.focusWindow();
+        hand.until("the behaviour's own field is in the Inspector", [&] { return Hand::textIn("Walker.Walk/speed") != "(no field)"; });
+        hand.shoot("playing");
+        hand.fill("Walker.Walk/speed", "7");
+        const auto speed = [&] { return named(editor, "Cube")->findComponent("Walker.Walk")->getProperty("speed").get<float>(); };
+        hand.until("its value is edited while the game runs", [&] { return near(speed(), 7.0f) && state() == GameWorkflow::State::Playing; });
+        hand.click("pause");
+        hand.until("Pause", [&] { return state() == GameWorkflow::State::Paused; });
+        hand.click("step");
+        hand.click("pause");
+        hand.until("and on", [&] { return state() == GameWorkflow::State::Playing; });
+        hand.click("stop");
+        hand.until("Stop ends it", [&] { return state() == GameWorkflow::State::Idle && !editor.session().game().player().isRunning(); });
+        hand.until("and keeps the edit, but not where the cube went", [&] { return near(speed(), 7.0f) && near(vectorOf(editor, "Cube", "position").x, 0.0f, 0.0001f); });
+        std::cout << "the cube went to " << read(world) << std::endl;
+
+        write("#include <cstdlib>\n" + with("    std::abort();\n"));
+        hand.click("play");
+        hand.until("a game with a fatal bug starts", [&] { return state() == GameWorkflow::State::Playing; }, 300);
+        hand.until("its end is noticed", [&] { return state() == GameWorkflow::State::Idle && !editor.session().game().lastFailure().empty(); }, 30);
+        hand.frames(3);
+        hand.shoot("crashed");
+        hand.press("ctrl+s");
+        hand.until("and the editor saves the scene as before", [&] { return !editor.session().isModified(); });
+    }
+}
+
+int main(int argc, char** argv)
+{
+    std::string scenario, graphics;
+    fs::path work, examples;
+    for (int i = 1; i < argc; ++i)
+    {
+        const std::string argument{argv[i]};
+        if (argument.starts_with("--work-dir=")) { work = fs::absolute(argument.substr(11)); }
+        else if (argument.starts_with("--examples=")) { examples = fs::absolute(argument.substr(11)); }
+        else if (argument.starts_with("--graphics=")) { graphics = argument.substr(11); }
+        else { scenario = argument; }
+    }
+    if (work.empty() || (scenario != "editing" && scenario != "behaviour")) { std::cerr << "usage: SCENARIO --work-dir=DIRECTORY\n"; return 2; }
+    fs::remove_all(work);
+    fs::create_directories(work);
+
+    EditorSession session;
+    if (scenario == "editing")
+    {
+        for (const char* example : {"MovingCube", "HelloSprites"}) { fs::copy(examples / example, work / example, fs::copy_options::recursive); }
+        if (!session.openProject((work / "MovingCube" / "MovingCube.cnaproject").string())) { std::cerr << "the example does not open\n"; return 1; }
+    }
+    CNA::GraphicsRendererType renderer{};
+    if (!graphics.empty() && CNA::tryParseGraphicsRendererName(graphics, renderer)) { CNA::GraphicsRendererSelection::SetPreferred(renderer); }
+
+    int code = 0;
+    std::optional<std::thread> script;
+    {
+        EditorGame editor{session, 1440, 900};
+        std::unique_ptr<Hand> hand;
+        std::atomic<bool> over = false;
+        editor.onFrame = [&] {
+            if (over) { editor.Exit(); return; }
+            if (hand == nullptr)
+            {
+                hand = std::make_unique<Hand>(editor, work);
+                script.emplace([&] {
+                    try
+                    {
+                        hand->focusWindow();
+                        (scenario == "editing" ? editing : behaviour)(*hand, work);
+                    }
+                    catch (const Failure& failure) { std::cerr << "FAILED: " << failure.what << std::endl; code = 1; }
+                    catch (const std::exception& error) { std::cerr << "FAILED: " << error.what() << std::endl; code = 1; }
+                    over = true;
+                });
+            }
+            hand->frame();
+        };
+        editor.Run();
+        script->join();
+        session.game().stop();
+    }
+    if (code != 0) { for (const StudioLogEntry& entry : session.log().entries()) { std::cerr << StudioLog::toTextLine(entry) << "\n"; } }
+    return code;
+}

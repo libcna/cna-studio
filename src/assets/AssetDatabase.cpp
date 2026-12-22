@@ -757,6 +757,8 @@ namespace CNA::Studio
             const std::filesystem::path& path = entry.path();
             // Sidecars describe assets; they are not assets themselves.
             if (path.extension() == kSidecarExtension) { continue; }
+            // Nor are files that only the tools look at, such as `.gitkeep`.
+            if (path.filename().string().starts_with(".") && !studioIsWriteTemporaryName(path.filename().string())) { continue; }
 
             // And a half-written file is not an asset either (`plan.md` STUDIO-31010). A crash
             // during a save leaves one of `studioWriteFileAtomically`'s temporaries behind, and a
