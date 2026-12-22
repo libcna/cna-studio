@@ -188,6 +188,13 @@ namespace CNA::Studio::Editor
         return true;
     }
 
+    void EditorSession::goToStep(std::size_t steps)
+    {
+        const CommandHistory& history = studio_.getHistory();
+        while (history.getCursor() > steps && undo()) {}
+        while (history.getCursor() < steps && redo()) {}
+    }
+
     bool EditorSession::redo()
     {
         CommandHistory& history = studio_.getHistory();

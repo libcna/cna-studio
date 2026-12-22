@@ -70,6 +70,8 @@ namespace CNA::Studio::Editor
         void endInteraction() { studio_.getHistory().endInteraction(); }
         bool undo();
         bool redo();
+        /** @brief Undoes or redoes until so many of the history's steps are done. */
+        void goToStep(std::size_t steps);
 
         void select(const Uuid& entity, bool toggle = false);
         void setSelection(std::vector<Uuid> entities);

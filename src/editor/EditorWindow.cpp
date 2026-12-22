@@ -412,6 +412,7 @@ namespace CNA::Studio::Editor
         console_ = makeList("console", "Nothing has been said.");
         problems_ = makeList("problems", "No problems.");
         buildLog_ = makeList("build-log", "The game has not been built.");
+        history_ = makeList("history", "");
         dock_.addPanel("view", "View", buildView());
         dock_.addPanel("code", "Code", codePane_.node());
         dock_.addPanel("scene", "Scene", buildTree());
@@ -420,11 +421,12 @@ namespace CNA::Studio::Editor
         dock_.addPanel("console", "Console", console_);
         dock_.addPanel("build", "Build", buildLog_);
         dock_.addPanel("problems", "Problems", problems_);
+        dock_.addPanel("history", "History", history_);
         const auto arrange = [](const std::string& main, bool sides) {
             StudioDockTree tree;
             (void)tree.addPanel(tree.root(), main);
             const StudioDockNodeId below = tree.split(tree.root(), StudioDockSide::Bottom, 0.26f);
-            for (const char* panel : {"assets", "console", "build", "problems"}) { (void)tree.addPanel(below, panel); }
+            for (const char* panel : {"assets", "console", "build", "problems", "history"}) { (void)tree.addPanel(below, panel); }
             (void)tree.activatePanel("assets");
             if (sides)
             {
@@ -436,6 +438,10 @@ namespace CNA::Studio::Editor
         dock_.addLayout("scene", "view", arrange("view", true));
         dock_.addLayout("code", "code", arrange("code", false));
         dock_.showLayout("scene");
+        history_->setOnMouseClicked([this](MouseEvent&) {
+            // Later: the list is filled anew by it.
+            if (const int row = history_->getSelectionModel()->getSelectedIndex(); row >= 0) { later([this, row] { session_.goToStep(static_cast<std::size_t>(row)); }); }
+        });
         problems_->setOnMouseClicked([this](MouseEvent&) { openProblem(problems_->getSelectionModel()->getSelectedIndex()); });
         assetPane_.onOpenScene = [this](const std::string& path) {
             whenSaved([this, path] { (void)session_.openScene(session_.studio().getAssets().resolvePath(path)); });
@@ -516,6 +522,7 @@ namespace CNA::Studio::Editor
             sceneName_->setText(session_.scene().getName());
             refreshTree();
             refreshSelection();
+            refreshHistory();
         }
         inspector_.refresh();  // Every time: the brush is no part of the scene.
         assetPane_.update();
@@ -671,6 +678,20 @@ namespace CNA::Studio::Editor
         });
         dialog_ = alert;
         alert->show();
+    }
+
+    void EditorWindow::refreshHistory()
+    {
+        const CommandHistory& history = session_.studio().getHistory();
+        std::vector<std::string> lines{"The scene as it was opened"};
+        for (std::size_t i = 0; i < history.getCount(); ++i) { lines.push_back(history.getDescriptionAt(i) + (i < history.getCursor() ? "" : "  (undone)")); }
+        replace(*history_, std::move(lines));
+        const int now = static_cast<int>(history.getCursor());
+        if (history_->getSelectionModel()->getSelectedIndex() != now)
+        {
+            history_->getSelectionModel()->clearAndSelect(now);
+            history_->scrollTo(now);
+        }
     }
 
     void EditorWindow::refreshConsole()

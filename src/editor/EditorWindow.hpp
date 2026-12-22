@@ -98,6 +98,7 @@ namespace CNA::Studio::Editor
         void refreshRecent();
         void offerRecovery();
         void refreshConsole();
+        void refreshHistory();
         void refreshProblems();
 
         void openProject();
@@ -142,7 +143,7 @@ namespace CNA::Studio::Editor
         std::shared_ptr<cnaui::scene::layout::Pane> area_;
         std::shared_ptr<cnaui::scene::control::TreeView<EntityRow>> tree_;
         std::unordered_map<Uuid, TreeItemPtr> items_;
-        std::shared_ptr<cnaui::scene::control::ListView<std::string>> console_, problems_, buildLog_;
+        std::shared_ptr<cnaui::scene::control::ListView<std::string>> console_, problems_, buildLog_, history_;
         std::shared_ptr<cnaui::scene::control::Label> sceneName_, status_, viewStatus_;
         std::shared_ptr<cnaui::scene::control::Button> undo_, redo_, play_, pause_, step_, stop_;
         std::shared_ptr<cnaui::scene::control::MenuItem> undoItem_, redoItem_, convertItem_, groupItem_, ungroupItem_;

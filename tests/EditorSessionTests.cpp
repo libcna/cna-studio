@@ -470,6 +470,21 @@ CNA_STUDIO_TEST(TheStandardViewsShowTheSidesTheyAreNamedAfter)
     CNA_STUDIO_EXPECT(near(edit.position(box), {1, 0, 0}, 0.05f));
 }
 
+CNA_STUDIO_TEST(TheHistoryIsWalkedInBothDirections)
+{
+    Editing edit{SceneCoordinates::YUp};
+    const std::size_t before = edit.session.scene().getEntities().size();
+    for (int i = 0; i < 4; ++i) { (void)edit.add("mesh.box", {static_cast<float>(i), 0, 0}); }
+    edit.session.goToStep(1);
+    CNA_STUDIO_EXPECT_EQ(edit.session.scene().getEntities().size(), before + 1);
+    edit.session.goToStep(3);
+    CNA_STUDIO_EXPECT_EQ(edit.session.scene().getEntities().size(), before + 3);
+    edit.session.goToStep(0);
+    CNA_STUDIO_EXPECT_EQ(edit.session.scene().getEntities().size(), before);
+    edit.session.goToStep(99);  // As far as there is any.
+    CNA_STUDIO_EXPECT_EQ(edit.session.scene().getEntities().size(), before + 4);
+}
+
 CNA_STUDIO_TEST(ASceneMadeInTheEditorIsTheSameAfterReopening)
 {
     const std::filesystem::path root = std::filesystem::temp_directory_path() / "cna-studio-editor-session";

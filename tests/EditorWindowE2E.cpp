@@ -363,6 +363,15 @@ namespace
         hand.press("ctrl+shift+g");
         hand.until("and Ctrl+Shift+G takes it out", [&] { return named(editor, "Group") == nullptr && selected(editor) == "Cube" && near(vectorOf(editor, "Cube", "position").x, moved, 0.0001f); });
 
+        const std::size_t steps = hand.ask([&] { return editor.session().studio().getHistory().getCursor(); });
+        hand.clickText("History");
+        hand.clickText("The scene as it was opened");
+        hand.until("a click in the history goes back to the start", [&] { return near(vectorOf(editor, "Cube", "scale").y, 1.0f) && near(vectorOf(editor, "Cube", "position").x, 0.0f, 0.0001f); });
+        hand.shoot("history");
+        hand.clickText("Ungroup  (undone)");
+        hand.until("and forward to the end", [&] { return editor.session().studio().getHistory().getCursor() == steps && near(vectorOf(editor, "Cube", "position").x, moved, 0.0001f); });
+        hand.clickText("Assets");
+
         hand.clickText("Floor");
         hand.until("a click in the tree selects the floor", [&] { return selected(editor) == "Floor" && Hand::textIn("entity-name") == "Floor"; });
 
