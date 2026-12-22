@@ -317,6 +317,42 @@ namespace CNA::Studio::Editor
 
     // --- keeping ----------------------------------------------------------------------------------
 
+    namespace
+    {
+        /** @brief Told from the arrangements in use, whose names have no colon. */
+        std::string keptAs(const std::string& layout, const std::string& name) { return layout + ": " + name; }
+    }
+
+    std::vector<std::string> DockArea::kept() const
+    {
+        std::vector<std::string> names;
+        const std::string start = keptAs(current_, {});
+        for (const StudioNamedLayout& stored : store_.load().named) { if (stored.name.starts_with(start)) { names.push_back(stored.name.substr(start.size())); } }
+        return names;
+    }
+
+    std::string DockArea::keep(const std::string& name)
+    {
+        readBack();
+        std::string problem;
+        if (StudioWorkspaceStore::sanitizeName(name).empty()) { return "It needs a name."; }
+        if (!store_.saveNamed(keptAs(current_, name), tree().toJson(), &problem) && problem.empty()) { problem = "It could not be written."; }
+        return problem;
+    }
+
+    void DockArea::recall(const std::string& name)
+    {
+        for (const StudioNamedLayout& stored : store_.load().named)
+        {
+            std::string problem;
+            if (stored.name != keptAs(current_, name)) { continue; }
+            StudioDockTree tree = StudioDockTree::fromJson(stored.layout, &problem);
+            if (problem.empty() && adopt(layouts_.at(current_), std::move(tree))) { rebuild(); }
+        }
+    }
+
+    void DockArea::forget(const std::string& name) { (void)store_.removeNamed(keptAs(current_, name)); }
+
     void DockArea::update()
     {
         for (const std::function<void()>& action : std::exchange(later_, {})) { action(); }

@@ -586,6 +586,82 @@ CNA_STUDIO_TEST(TheGizmoOfSeveralStandsInTheMiddleWhenAsked)
     CNA_STUDIO_EXPECT(near(edit.position(a), {2, 0, 0}, 0.1f) && near(edit.position(b), {-2, 0, 0}, 0.1f));
 }
 
+CNA_STUDIO_TEST(MovingGoesAlongTheEntitysOwnAxesWhenAsked)
+{
+    Editing edit{SceneCoordinates::YUp};
+    const Uuid box = edit.add("mesh.box", {0, 0, 0});
+    // A quarter turn round Y takes X to -Z.
+    edit.session.setProperty(box, BuiltinComponentIds::kTransform, "rotation", PropertyValue{StudioQuaternion{0.0f, 0.70710678f, 0.0f, 0.70710678f}});
+    edit.view.setTool(Tool::Move);
+    edit.view.lookFrom(StandardView::Top);
+    edit.view.refresh();
+    const auto pull = [&](const StudioVector3& way) {
+        const StudioVector2 middle = edit.pixel({0, 0, 0}), there = edit.pixel(way);
+        const StudioVector2 step = (there - middle) * (1.0f / std::hypot(there.x - middle.x, there.y - middle.y));
+        edit.view.press(PointerButton::Left, middle + step * 60.0f, {});
+        edit.view.drag(middle + step * 120.0f, {});
+        edit.view.release(PointerButton::Left, middle + step * 120.0f, {});
+        const StudioVector3 at = edit.position(box);
+        (void)edit.session.undo();
+        edit.view.refresh();
+        return at;
+    };
+    const StudioVector3 along = pull({1, 0, 0});
+    CNA_STUDIO_EXPECT(along.x > 0.1f && std::fabs(along.z) < 0.01f);
+    edit.view.ownAxes = true;
+    // The blue handle of its own Z lies along the world's X now, and what is moved goes the same way.
+    const StudioVector3 own = pull({1, 0, 0});
+    CNA_STUDIO_EXPECT(own.x > 0.1f && std::fabs(own.z) < 0.01f);
+    // Turned by an eighth, no handle is there any more.
+    edit.session.setProperty(box, BuiltinComponentIds::kTransform, "rotation", PropertyValue{StudioQuaternion{0.0f, 0.38268343f, 0.0f, 0.92387953f}});
+    edit.view.refresh();
+    const StudioVector3 slanted = pull({1, 0, -1});
+    CNA_STUDIO_EXPECT(slanted.x > 0.1f && near(slanted, {slanted.x, 0.0f, -slanted.x}, 0.01f));
+}
+
+CNA_STUDIO_TEST(TheCameraIsMovedInTheWayTheUserIsUsedTo)
+{
+    Editing edit{SceneCoordinates::YUp};
+    const auto look = [&](StudioNavigationStyle style, bool invert, PointerButton button, Modifiers modifiers) {
+        StudioPreferences preferences = edit.session.preferences();
+        preferences.navigation = style;
+        preferences.invertZoom = invert;
+        (void)edit.session.setPreferences(preferences);
+        const StudioVector3 before = edit.view.camera().position;
+        const StudioMatrix turned = edit.view.camera().view;
+        edit.view.press(button, {300, 200}, modifiers);
+        edit.view.drag({300, 240}, modifiers);
+        edit.view.release(button, {300, 240}, modifiers);
+        const StudioMatrix now = edit.view.camera().view;
+        const bool turns = std::fabs(now.m22 - turned.m22) > 1e-4f || std::fabs(now.m23 - turned.m23) > 1e-4f;
+        const bool moves = !near(edit.view.camera().position, before, 1e-4f);
+        const StudioVector3 gone = subtract(edit.view.camera().position, before);
+        const float deep = gone.x * turned.m13 + gone.y * turned.m23 + gone.z * turned.m33;
+        return turns ? "turns" : !moves ? "stays" : std::fabs(deep) > 0.9f * length(gone) ? "nears" : "slides";
+    };
+    using Style = StudioNavigationStyle;
+    const Modifiers none, shift{true, false, false}, control{false, true, false}, alt{false, false, true};
+    CNA_STUDIO_EXPECT_EQ(std::string{look(Style::Studio, false, PointerButton::Middle, none)}, "slides");
+    CNA_STUDIO_EXPECT_EQ(std::string{look(Style::Studio, false, PointerButton::Left, alt)}, "turns");
+    CNA_STUDIO_EXPECT_EQ(std::string{look(Style::Blender, false, PointerButton::Middle, none)}, "turns");
+    CNA_STUDIO_EXPECT_EQ(std::string{look(Style::Blender, false, PointerButton::Middle, shift)}, "slides");
+    CNA_STUDIO_EXPECT_EQ(std::string{look(Style::Blender, false, PointerButton::Middle, control)}, "nears");
+    CNA_STUDIO_EXPECT_EQ(std::string{look(Style::Maya, false, PointerButton::Right, alt)}, "nears");
+    CNA_STUDIO_EXPECT_EQ(std::string{look(Style::Maya, false, PointerButton::Middle, alt)}, "slides");
+    CNA_STUDIO_EXPECT_EQ(std::string{look(Style::Maya, false, PointerButton::Left, alt)}, "turns");
+
+    const auto reach = [&] { return length(edit.view.camera().position); };
+    const float before = reach();
+    edit.view.wheel({300, 200}, 1.0f);
+    const float nearer = reach();
+    StudioPreferences preferences = edit.session.preferences();
+    preferences.invertZoom = true;
+    (void)edit.session.setPreferences(preferences);
+    edit.view.wheel({300, 200}, 1.0f);
+    CNA_STUDIO_EXPECT(nearer < before && reach() > nearer);
+    (void)edit.session.setPreferences({});
+}
+
 CNA_STUDIO_TEST(ASceneMadeInTheEditorIsTheSameAfterReopening)
 {
     const std::filesystem::path root = std::filesystem::temp_directory_path() / "cna-studio-editor-session";

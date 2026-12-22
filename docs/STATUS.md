@@ -45,6 +45,15 @@ menu entry.
 | Colour, light, metallic or roughness alone, edges, normals, boxes, the gizmo in the middle. Metallic and roughness show the material's number, not its map | Tested; metallic and roughness only by use of the same code | `EditorSessionTests`, `CnaStudioEditor_editing` (pixels) |
 | Changing the shortcuts of the menu's commands; the tools' letters (Q W E R T F) are fixed | Tested | `CnaStudioEditor_layout` |
 | What is missing or contradictory in the scene is listed under Problems; a click selects the entity | Tested | `CnaStudioEditor_layout` |
+| Comparing renderers: the same step of the game drawn by each, with the difference | Tested | `CnaStudioEditor_sprites` (the same picture); a 3D scene differs in 0.014 % of the points |
+| A picture of the view, or of the game while it runs, saved to `Captures` | Tested | `CnaStudioEditor_sprites` |
+| About and diagnostics, to copy into a report | Tested; copying not | `CnaStudioEditor_sprites` |
+| Plugins of 1.0: components, commands, panels of texts, buttons, boxes, fields and trees; `--plugins=DIR` or `plugins/` beside the program | Tested with a real library | `CnaStudioEditor_plugins` |
+| Moving and turning along the entity's own axes; the grid can be hidden | Tested; the grid only by use | `EditorSessionTests` |
+| Mouse as in Maya or Blender, speed of flying, direction of the wheel | Tested; the speed only by use | `EditorSessionTests` |
+| Light colours | Tested, looked at | `CnaStudioEditor_layout` |
+| Named layouts | Tested | `CnaStudioEditor_layout` |
+| Loading the scene anew in the running game | Written; from the menu not tested | `GameWorkflowE2E` tests the message |
 | The history as a list; a click goes to that step | Tested | `EditorSessionTests`, `CnaStudioEditor_editing` |
 | Group and ungroup; the 3D view from six sides, with or without perspective | Tested | `EditorSessionTests`, `CnaStudioEditor_editing` |
 | Restart of the running game | Tested | `CnaStudioEditor_behaviour` |
@@ -64,8 +73,9 @@ The old interface can go when this list is empty, or when an entry is given up o
 
 | Missing in the new editor | Note |
 |---|---|
-| Comparing renderers, capturing a frame, the diagnostics report | |
-| Plugins | |
+| Environment maps, a picture of the surroundings that a shiny surface mirrors | The asset can be made and drawn in 1.0; the gameplay runtime does not know it |
+| Panels in windows of their own | One window is a decision; panels can be moved, hidden and kept as named layouts |
+| Pictures, dragging, context menus and keys in a plugin's panel | The rest of a panel works, see above |
 
 ## Cost of the idle editor
 

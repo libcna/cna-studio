@@ -402,6 +402,7 @@ target_link_libraries(cna-studio-code PUBLIC cna-studio-core)
 add_library(cna-studio-context STATIC
     src/context/StudioContext.cpp
     src/context/GameWorkflow.cpp
+    src/context/RendererComparison.cpp
     src/context/StudioStartupDocument.cpp
     src/context/StudioAssetReload.cpp
     src/context/ProjectCommands.cpp
@@ -520,12 +521,15 @@ if(CNA_STUDIO_WITH_CNA AND CNA_STUDIO_BUILD_EDITOR)
         src/editor/EditorWindow.cpp
         src/editor/InspectorAssets.cpp
         src/editor/Inspector.cpp
+        src/editor/PluginPane.cpp
         src/editor/Style.cpp
         src/editor/ViewPainter.cpp)
     target_include_directories(cna-studio-editor-window PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/editor")
     target_link_libraries(cna-studio-editor-window PUBLIC cna-studio-editor-core cna-studio-workspace cna-gameplay cnaui::cna cnaui::controls)
     add_executable(cna-studio-editor src/editor/Main.cpp)
-    target_link_libraries(cna-studio-editor PRIVATE cna-studio-editor-window)
+    target_link_libraries(cna-studio-editor PRIVATE cna-studio-editor-window cna-studio-plugins)
+    # A plugin finds Studio's functions in the program that loads it, as with cna-studio below.
+    set_target_properties(cna-studio-editor PROPERTIES ENABLE_EXPORTS ON)
 
     # Studio to take away: build/package/cna-studio. The editor uses the libraries of the SDK that lies
     # beside it. A component of its own, so that `cmake --install` alone still makes only the SDK.

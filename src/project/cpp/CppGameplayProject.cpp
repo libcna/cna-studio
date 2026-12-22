@@ -161,7 +161,7 @@ void @CLASS@::onUpdate(float elapsed)
         return {
             {"CMakeLists.txt", filled(kGameCMakeLists, {{"@TARGET@", target}})},
             {"README.md", filled(kGameReadme, {{"@TARGET@", target}, {"@NAME@", scaffold.projectName}})},
-            {".gitignore", "/build/\n/dist/\n"},
+            {".gitignore", "/build/\n/dist/\n/Captures/\n"},
             // The directory has to exist for the first behaviour and for version control to keep it.
             {"Source/.gitkeep", ""},
         };

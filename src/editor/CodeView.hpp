@@ -45,6 +45,9 @@ namespace CNA::Studio::Editor
         /** @brief Milliseconds that the last drawing took, without what the window does with it. */
         [[nodiscard]] double drawTime() const { return drawTime_; }
 
+        /** @brief Dark writing on light ground, or the other way round. */
+        void setLight(bool light) { light_ = light; }
+
         std::function<void()> onFind, onGoToLine, onSave;
 
     protected:
@@ -58,7 +61,7 @@ namespace CNA::Studio::Editor
             TextPosition caret, anchor;
             double x = 0, y = 0, width = 0, height = 0;
             std::uint64_t code = 0;
-            bool caretShown = false, focused = false;
+            bool caretShown = false, focused = false, light = false;
             std::string composed, note;
             std::uint64_t marks = 0;
             friend bool operator==(const Seen&, const Seen&) = default;
@@ -82,6 +85,7 @@ namespace CNA::Studio::Editor
         [[nodiscard]] cnaui::geometry::Point2D placeOf(const TextPosition& at) const;
         [[nodiscard]] std::size_t pageLines() const;
 
+        bool light_ = false;
         CodeWorkspace& code_;
         CodeFile* file_ = nullptr;
         std::shared_ptr<cnaui::scene::canvas::Canvas> canvas_;

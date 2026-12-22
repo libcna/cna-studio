@@ -260,6 +260,10 @@ namespace CNA::Studio
                     context_.log(LogSeverity::Error, "[game] " + failure_);
                     break;
                 case StudioMessageType::ReportFrameStats: stats_ = message.payload; break;
+                case StudioMessageType::ScreenshotReady:
+                    if (message.payload["written"].asBoolean(false)) { context_.log(LogSeverity::Info, "Saved the picture " + message.payload["path"].asString() + "."); }
+                    else { context_.log(LogSeverity::Error, "The game saved no picture: " + message.payload["error"].asString("no reason given")); }
+                    break;
                 case StudioMessageType::Ready:
                     context_.log(LogSeverity::Info, "The game runs on " + player_.getReportedBackend() + ".");
                     break;

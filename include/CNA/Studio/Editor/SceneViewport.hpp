@@ -57,7 +57,6 @@ namespace CNA::Studio::Editor
         [[nodiscard]] ViewMode mode() const { return mode_; }
         void setTool(Tool tool);
         [[nodiscard]] Tool tool() const { return tool_; }
-        /** @brief Steps for moving in units, turning in degrees and scaling; holding Ctrl swaps on and off. */
         /** @brief The edges of the triangles: not, over the picture, or instead of it. */
         enum class Edges { None, Over, Only };
         Edges edges = Edges::None;
@@ -66,6 +65,10 @@ namespace CNA::Studio::Editor
         bool showBoxes = false;
         /** @brief The gizmo of several entities is in their middle, not at the one selected last. */
         bool gizmoInMiddle = false;
+        /** @brief Moving and turning go along the entity's own axes, not the world's. Scaling always does. */
+        bool ownAxes = false;
+        bool showGrid = true;
+        /** @brief Steps for moving in units, turning in degrees and scaling; holding Ctrl swaps on and off. */
         bool snapping = false;
         float moveStep = 0.5f;
         float turnStep = 15.0f;
@@ -113,7 +116,9 @@ namespace CNA::Studio::Editor
         [[nodiscard]] StudioVector3 placeAt(StudioVector2 at) const;
 
     private:
-        enum class Action { None, Click, Look, Orbit, Pan, Gizmo, Paint, Fill };
+        enum class Action { None, Click, Look, Orbit, Pan, Dolly, Gizmo, Paint, Fill };
+        /** @brief What a button moves the camera by, in the way the user is used to; None when it does not. */
+        [[nodiscard]] Action navigationOf(PointerButton button, Modifiers modifiers) const;
         enum class Handle { None, X, Y, Z, Free };
 
         struct Start
@@ -147,6 +152,7 @@ namespace CNA::Studio::Editor
         void addIcon(const Gameplay::Entity& entity, bool selected, std::vector<GuideLine>& lines) const;
         void addGrid(std::vector<GuideLine>& lines) const;
         void pan(StudioVector2 by);
+        void zoom(StudioVector2 at, float notches);
         /** @brief The cell of the selected tilemap under @p at, also outside its edges. */
         [[nodiscard]] std::optional<TileCoordinate> cellAt(StudioVector2 at) const;
         [[nodiscard]] std::optional<TilemapGrid> tilemap() const;

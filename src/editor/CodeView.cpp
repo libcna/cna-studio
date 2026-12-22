@@ -23,25 +23,37 @@ namespace CNA::Studio::Editor
     {
         constexpr double kFontSize = 13, kBar = 12, kRow = 20;
         constexpr std::size_t kRows = 10;
-        const Color kGround = Color::rgb(27, 30, 34), kGutter = Color::rgb(31, 34, 39), kNumber = Color::rgb(92, 101, 113), kThisNumber = Color::rgb(180, 188, 200),
-                    kThisLine = Color::rgb(35, 39, 45), kSelected = Color::rgb(52, 84, 120), kUnfocused = Color::rgb(56, 63, 73), kMark = Color::rgb(92, 78, 36),
-                    kText = Color::rgb(212, 216, 223), kError = Color::rgb(240, 100, 95), kWarning = Color::rgb(225, 175, 80), kNote = Color::rgb(45, 50, 58);
-
-        const Color& colourOf(CodeTokenKind kind)
+        struct Palette
         {
-            static const Color keyword = Color::rgb(198, 134, 220), type = Color::rgb(95, 190, 200), function = Color::rgb(110, 170, 240), number = Color::rgb(215, 160, 105),
-                               string = Color::rgb(155, 195, 125), comment = Color::rgb(115, 125, 138), directive = Color::rgb(215, 130, 140);
+            Color ground, gutter, number, thisNumber, thisLine, selected, unfocused, mark, text, error, warning, note;
+            Color keyword, type, function, literal, string, comment, directive;
+        };
+        const Palette& paletteOf(bool light)
+        {
+            static const Palette dark{
+                Color::rgb(27, 30, 34), Color::rgb(31, 34, 39), Color::rgb(92, 101, 113), Color::rgb(180, 188, 200), Color::rgb(35, 39, 45), Color::rgb(52, 84, 120), Color::rgb(56, 63, 73),
+                Color::rgb(92, 78, 36), Color::rgb(212, 216, 223), Color::rgb(240, 100, 95), Color::rgb(225, 175, 80), Color::rgb(45, 50, 58),
+                Color::rgb(198, 134, 220), Color::rgb(95, 190, 200), Color::rgb(110, 170, 240), Color::rgb(215, 160, 105), Color::rgb(155, 195, 125), Color::rgb(115, 125, 138), Color::rgb(215, 130, 140)};
+            static const Palette bright{
+                Color::rgb(251, 251, 252), Color::rgb(240, 242, 245), Color::rgb(130, 138, 148), Color::rgb(50, 58, 68), Color::rgb(240, 244, 249), Color::rgb(176, 208, 240), Color::rgb(214, 219, 226),
+                Color::rgb(255, 230, 150), Color::rgb(31, 36, 43), Color::rgb(190, 35, 30), Color::rgb(165, 105, 0), Color::rgb(232, 235, 239),
+                Color::rgb(135, 45, 160), Color::rgb(0, 110, 125), Color::rgb(25, 90, 175), Color::rgb(160, 85, 10), Color::rgb(55, 115, 30), Color::rgb(105, 115, 128), Color::rgb(165, 45, 65)};
+            return light ? bright : dark;
+        }
+
+        const Color& colourOf(CodeTokenKind kind, const Palette& look)
+        {
             switch (kind)
             {
-                case CodeTokenKind::Keyword: return keyword;
-                case CodeTokenKind::Type: return type;
-                case CodeTokenKind::Function: return function;
-                case CodeTokenKind::Number: return number;
-                case CodeTokenKind::String: return string;
-                case CodeTokenKind::Comment: return comment;
-                case CodeTokenKind::Preprocessor: return directive;
+                case CodeTokenKind::Keyword: return look.keyword;
+                case CodeTokenKind::Type: return look.type;
+                case CodeTokenKind::Function: return look.function;
+                case CodeTokenKind::Number: return look.literal;
+                case CodeTokenKind::String: return look.string;
+                case CodeTokenKind::Comment: return look.comment;
+                case CodeTokenKind::Preprocessor: return look.directive;
             }
-            return kText;
+            return look.text;
         }
 
         /** @brief CNAUI brings no font of equal widths, so one of the system's is taken. */
@@ -275,6 +287,7 @@ namespace CNA::Studio::Editor
         now_.width = getWidth();
         now_.height = getHeight();
         now_.focused = isFocused();
+        now_.light = light_;
         if (file_ != nullptr)
         {
             now_.text = file_->text.revision();
@@ -301,7 +314,7 @@ namespace CNA::Studio::Editor
     {
         auto& g = canvas_->getGraphicsContext2D();
         const double width = getWidth(), height = getHeight();
-        g.setFill(kGround);
+        g.setFill(paletteOf(light_).ground);
         g.fillRect(0, 0, width, height);
         if (file_ == nullptr || width <= 0 || height <= 0) { return; }
 
@@ -329,14 +342,14 @@ namespace CNA::Studio::Editor
                 g.setFill(colour);
                 g.fillRect(x(from), y, x(to) - x(from) + extra, lineHeight_);
             };
-            if (line == caret.line && selection.isEmpty()) { g.setFill(kThisLine); g.fillRect(left, y, width - left, lineHeight_); }
+            if (line == caret.line && selection.isEmpty()) { g.setFill(paletteOf(light_).thisLine); g.fillRect(left, y, width - left, lineHeight_); }
             if (!marked_.text.empty())
             {
                 TextPosition from{line, 0};
                 while (const auto found = text.find(marked_, from))
                 {
                     if (found->start.line != line || found->start < from || found->isEmpty()) { break; }
-                    box(found->start.byte, found->end.line == line ? found->end.byte : bytes.size(), kMark);
+                    box(found->start.byte, found->end.line == line ? found->end.byte : bytes.size(), paletteOf(light_).mark);
                     if (found->end.line != line) { break; }
                     from = found->end;
                 }
@@ -345,7 +358,7 @@ namespace CNA::Studio::Editor
             {
                 const std::size_t from = line == selection.start.line ? selection.start.byte : 0;
                 const bool on = line < selection.end.line;
-                box(from, on ? bytes.size() : selection.end.byte, isFocused() ? kSelected : kUnfocused, on ? charWidth_ / 2 : 0);
+                box(from, on ? bytes.size() : selection.end.byte, isFocused() ? paletteOf(light_).selected : paletteOf(light_).unfocused, on ? charWidth_ / 2 : 0);
             }
 
             // Runs of one colour. What is not ASCII is placed one by one: another font may draw it, with other widths.
@@ -373,11 +386,11 @@ namespace CNA::Studio::Editor
             std::size_t done = 0;
             for (const CodeToken& token : file_->colours.tokens(line))
             {
-                run(done, token.start, kText);
-                run(token.start, token.start + token.length, colourOf(token.kind));
+                run(done, token.start, paletteOf(light_).text);
+                run(token.start, token.start + token.length, colourOf(token.kind, paletteOf(light_)));
                 done = token.start + token.length;
             }
-            run(done, bytes.size(), kText);
+            run(done, bytes.size(), paletteOf(light_).text);
             widest_ = std::max(widest_, (columnOf(line, bytes.size()) + 4) * charWidth_);
         }
         for (const CodeDiagnostic& problem : file_->problems)
@@ -386,7 +399,7 @@ namespace CNA::Studio::Editor
             const TextPosition from = text.clamp(problem.range.start), to = text.clamp(problem.range.end);
             if (from.line < first || from.line >= last) { continue; }
             const auto a = placeOf(from), b = to.line == from.line && to > from ? placeOf(to) : a.add(charWidth_, 0);
-            g.setStroke(problem.severity == 1 ? kError : kWarning);
+            g.setStroke(problem.severity == 1 ? paletteOf(light_).error : paletteOf(light_).warning);
             g.setLineWidth(1.2);
             std::vector<double> xs, ys;
             for (double at = a.getX(); at <= b.getX() + 0.1; at += 3) { xs.push_back(at); ys.push_back(a.getY() + lineHeight_ - (xs.size() % 2 == 0 ? 3.5 : 1.5)); }
@@ -396,16 +409,16 @@ namespace CNA::Studio::Editor
         if (!composed_.empty())
         {
             const double wide = widthOf(composed_, font_);
-            g.setFill(kNote);
+            g.setFill(paletteOf(light_).note);
             g.fillRect(at.getX(), at.getY(), wide, lineHeight_);
-            g.setFill(kText);
+            g.setFill(paletteOf(light_).text);
             g.fillText(composed_, at.getX(), at.getY() + baseline);
             g.fillRect(at.getX(), at.getY() + lineHeight_ - 2, wide, 1);
         }
         else if (seen_.caretShown) { g.setFill(Color::WHITE); g.fillRect(at.getX() - 0.5, at.getY(), 1.5, lineHeight_); }
         g.restore();
 
-        g.setFill(kGutter);
+        g.setFill(paletteOf(light_).gutter);
         g.fillRect(0, 0, left - charWidth_ / 2, height);
         g.setTextAlign(scene::text::TextAlignment::RIGHT);
         for (std::size_t line = first; line < last; ++line)
@@ -414,12 +427,12 @@ namespace CNA::Studio::Editor
             if (y > bottom) { break; }
             int worst = 0;
             for (const CodeDiagnostic& problem : file_->problems) { if (problem.range.start.line == line && problem.severity <= 2 && (worst == 0 || problem.severity < worst)) { worst = problem.severity; } }
-            if (worst != 0) { g.setFill(worst == 1 ? kError : kWarning); g.fillOval(3, y + lineHeight_ / 2 - 3, 6, 6); }
-            g.setFill(line == caret.line ? kThisNumber : kNumber);
+            if (worst != 0) { g.setFill(worst == 1 ? paletteOf(light_).error : paletteOf(light_).warning); g.fillOval(3, y + lineHeight_ / 2 - 3, 6, 6); }
+            g.setFill(line == caret.line ? paletteOf(light_).thisNumber : paletteOf(light_).number);
             g.fillText(std::to_string(line + 1), left - 1.3 * charWidth_, y + baseline);
         }
         g.setTextAlign(scene::text::TextAlignment::LEFT);
-        g.setFill(kGround);
+        g.setFill(paletteOf(light_).ground);
         g.fillRect(0, bottom, width, height - bottom);
         if (!note_.empty()) { drawNote(); }
     }
@@ -450,12 +463,12 @@ namespace CNA::Studio::Editor
         wide += 16;
         const double x = std::clamp(noteAt_.getX(), 0.0, std::max(0.0, getWidth() - kBar - wide));
         const double y = noteAt_.getY() + lineHeight_ + tall < textHeight() ? noteAt_.getY() + lineHeight_ : std::max(0.0, noteAt_.getY() - tall - 4);
-        g.setFill(kNote);
+        g.setFill(paletteOf(light_).note);
         g.fillRoundRect(x, y, wide, tall, 6, 6);
-        g.setStroke(kNumber);
+        g.setStroke(paletteOf(light_).number);
         g.setLineWidth(1);
         g.strokeRoundRect(x + 0.5, y + 0.5, wide - 1, tall - 1, 6, 6);
-        g.setFill(kText);
+        g.setFill(paletteOf(light_).text);
         for (std::size_t i = 0; i < lines.size(); ++i) { g.fillText(lines[i], x + 8, y + 5 + lineHeight_ * (static_cast<double>(i) + 0.74)); }
     }
 

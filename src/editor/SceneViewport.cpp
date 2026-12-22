@@ -258,6 +258,24 @@ namespace CNA::Studio::Editor
 
     // --- the pointer ------------------------------------------------------------------------------
 
+    SceneViewport::Action SceneViewport::navigationOf(PointerButton button, Modifiers modifiers) const
+    {
+        const bool flat = mode_ == ViewMode::TwoD;
+        const StudioNavigationStyle style = session_.preferences().navigation;
+        if (button == PointerButton::Middle)
+        {
+            if (style != StudioNavigationStyle::Blender) { return Action::Pan; }
+            return modifiers.control ? Action::Dolly : modifiers.shift || flat ? Action::Pan : Action::Orbit;
+        }
+        if (button == PointerButton::Right)
+        {
+            if (style == StudioNavigationStyle::Maya && modifiers.alt) { return Action::Dolly; }
+            return flat ? Action::Pan : Action::Look;
+        }
+        // In the 2D view Alt takes a tile.
+        return modifiers.alt && !flat ? Action::Orbit : Action::None;
+    }
+
     void SceneViewport::press(PointerButton button, StudioVector2 at, Modifiers modifiers)
     {
         if (action_ != Action::None || mode_ == ViewMode::Game) { return; }
@@ -265,9 +283,7 @@ namespace CNA::Studio::Editor
         button_ = button;
         pressedAt_ = last_ = at;
         edited_ = false;
-        if (button == PointerButton::Middle) { action_ = Action::Pan; return; }
-        if (button == PointerButton::Right) { action_ = mode_ == ViewMode::TwoD ? Action::Pan : Action::Look; return; }
-        if (modifiers.alt && mode_ == ViewMode::ThreeD) { action_ = Action::Orbit; return; }
+        if (action_ = navigationOf(button, modifiers); action_ != Action::None || button != PointerButton::Left) { return; }
         if (tool_ == Tool::Tiles && canPaint())
         {
             const std::optional<TileCoordinate> cell = cellAt(at);
@@ -310,6 +326,7 @@ namespace CNA::Studio::Editor
                 pitch_ = std::clamp(pitch_ - by.y * kTurn, -kMaximumPitch, kMaximumPitch);
                 break;
             case Action::Pan: pan(by); break;
+            case Action::Dolly: zoom(pressedAt_, by.y * -0.03f); break;
             case Action::Gizmo: dragGizmo(at, snapping != modifiers.control); break;
             case Action::Paint: if (const auto cell = cellAt(at)) { paintTo(*cell); } break;
             case Action::Fill:
@@ -347,7 +364,9 @@ namespace CNA::Studio::Editor
         if (action_ == Action::None) { hovered_ = mode_ == ViewMode::Game ? Handle::None : handleAt(at); }
     }
 
-    void SceneViewport::wheel(StudioVector2 at, float notches)
+    void SceneViewport::wheel(StudioVector2 at, float notches) { zoom(at, session_.preferences().invertZoom ? -notches : notches); }
+
+    void SceneViewport::zoom(StudioVector2 at, float notches)
     {
         const float factor = std::pow(0.85f, notches);
         if (mode_ == ViewMode::TwoD)
@@ -387,7 +406,7 @@ namespace CNA::Studio::Editor
         way += forward() * (held('W') - held('S'));
         way += right * (held('D') - held('A'));
         way += Vector3{0.0f, 1.0f, 0.0f} * (held('E') - held('Q'));
-        pivot_ += normalize(way) * (distance_ * (fast ? 2.5f : 0.8f) * seconds);
+        pivot_ += normalize(way) * (distance_ * (fast ? 2.5f : 0.8f) * session_.preferences().cameraSpeed * seconds);
     }
 
     void SceneViewport::pan(StudioVector2 by)
@@ -439,8 +458,7 @@ namespace CNA::Studio::Editor
     Vector3 SceneViewport::axisOf(Handle handle) const
     {
         const Vector3 axis = handle == Handle::X ? Vector3{1, 0, 0} : handle == Handle::Y ? Vector3{0, 1, 0} : Vector3{0, 0, 1};
-        // An entity is scaled along axes of its own; it is moved and turned along those of the world.
-        if (tool_ != Tool::Scale) { return axis; }
+        if (tool_ != Tool::Scale && !ownAxes) { return axis; }
         const Entity* entity = world_->find(session_.studio().getPrimarySelection());
         return entity == nullptr ? axis : rotate(toRender(*world_, entity->transform().world().rotation), axis);
     }
@@ -858,7 +876,7 @@ namespace CNA::Studio::Editor
     {
         std::vector<GuideLine> lines;
         if (mode_ == ViewMode::Game) { return lines; }
-        addGrid(lines);
+        if (showGrid) { addGrid(lines); }
         if (edges != Edges::None || showNormals) { addEdges(lines); }
         for (const SpriteQuad& quad : spriteQuads(*world_, textures_))
         {

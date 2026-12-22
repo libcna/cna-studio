@@ -25,6 +25,7 @@
 #include <sstream>
 #include <thread>
 
+#include <CNAUI/scene/control/TextArea.hpp>
 #include <CNAUI/scene/Parent.hpp>
 #include <CNAUI/scene/control/Labeled.hpp>
 #include <CNAUI/scene/control/ListView.hpp>
@@ -35,6 +36,8 @@
 #include "CNA/GraphicsRendererType.hpp"
 #include "CNA/Studio/Core/UserPaths.hpp"
 #include "CNA/Studio/Assets/ImageDecode.hpp"
+#include "CNA/Studio/Plugins/Plugin.hpp"
+#include "CNA/Studio/Plugins/PluginStartup.hpp"
 #include "CNA/Studio/Scene/BuiltinComponents.hpp"
 #include "CNA/Studio/Scene/Tilemap.hpp"
 #include "EditorGame.hpp"
@@ -723,6 +726,39 @@ namespace
         }));
         hand.until("a click on the problem selects the entity", [&] { return selected(editor) == flat; });
         hand.shoot("problems");
+
+        // An arrangement that is kept, spoilt and recalled.
+        hand.clickText("_View");
+        hand.click("layouts");
+        hand.click("layout-keep");
+        hand.type("Mine");
+        hand.clickText("OK");
+        hand.until("the layout is kept", [&] { return editor.window().dock().kept() == std::vector<std::string>{"Mine"}; });
+        hand.clickText("_View");
+        hand.click("show/inspector");
+        hand.until("a panel is hidden", [&] { return !editor.window().dock().isShown("inspector"); });
+        hand.clickText("_View");
+        hand.click("layouts");
+        hand.click("layout/Mine");
+        hand.until("and comes back with the kept layout", [&] { return editor.window().dock().isShown("inspector"); });
+
+        hand.clickText("_Edit");
+        hand.click("preferences");
+        hand.click("pref-theme");
+        hand.clickText("Light");
+        hand.click("pref-scale");
+        hand.clickText("100 %");
+        hand.clickText("OK");
+        hand.until("the interface is smaller again", [&] { return near(static_cast<float>(editor.ui().getUiScale()), 1.0f); });
+        hand.frames(5);
+        hand.shoot("light");
+        hand.until("and light", [&] {
+            const StudioDecodedImage image = studioDecodeImageFile((work / "light.png").string()).image;
+            return !image.isEmpty() && image.pixels[(4 * (image.width - 40)) + 1] > 200;
+        });
+        hand.click("mode-code");
+        hand.frames(10);
+        hand.shoot("light-code");
     }
 
     /** @brief Milestone 5: a level of tiles is painted with the pointer. */
@@ -776,6 +812,125 @@ namespace
     }
 
     /** @brief Milestone 3: a 2D game from nothing. A picture becomes a sprite, the sprite walks by keyboard, the game runs alone. */
+    /** @brief What the panel of the scenario `plugins` was told; the editor's thread writes it. */
+    struct PanelState
+    {
+        int pressed = 0, drawn = 0;
+        bool on = false;
+        PropertyValue speed{1.5f}, way{std::string{"slow"}};
+        std::string note;
+        bool noted = false, chosen = false, open = false;
+    };
+    PanelState panel;
+
+    void addTestPanel(StudioContext& studio)
+    {
+        PluginPanel made;
+        made.ownerId = "test";
+        made.title = "Everything";
+        made.preferredSide = DockSide::Left;
+        made.draw = [](StudioUi& ui, StudioContext&) {
+            ++panel.drawn;
+            ui.text("Pressed " + std::to_string(panel.pressed) + " times");
+            if (ui.button("Press")) { ++panel.pressed; }
+            ui.sameLine();
+            (void)ui.checkbox("On", panel.on);
+            ui.separator();
+            (void)ui.propertyField("Speed", panel.speed);
+            const UiTextFieldResult typed = ui.inputText("note", panel.note);
+            panel.noted = panel.noted || typed.committed;
+            const UiTreeNodeResult node = ui.treeNode(std::string{"root"}, "Root", panel.chosen, false);
+            panel.open = node.expanded;
+            if (node.clicked) { panel.chosen = true; }
+            if (node.expanded)
+            {
+                (void)ui.treeNode(std::string{"leaf"}, "Leaf", false, true);
+                ui.treePop();
+            }
+            if (panel.pressed == 3) { throw std::runtime_error{"three is too many"}; }
+        };
+        studio.getPluginExtensions().addPanel(std::move(made));
+    }
+
+    void plugins(Hand& hand, const fs::path&)
+    {
+        EditorGame& editor = hand.editor();
+        const auto said = [&](const std::string& what) {
+            return std::ranges::any_of(editor.session().log().entries(), [&](const StudioLogEntry& entry) { return entry.message.find(what) != std::string::npos; });
+        };
+        // From the library of the test plugin.
+        hand.clickText("Tools");
+        hand.clickText("Test Plugin Command");
+        hand.until("a plugin's command runs from the menu it names", [&] { return said("Test plugin command ran."); });
+        hand.clickText("Test Plugin Panel");
+        (void)hand.find("what the plugin's panel says", [](const cnaui::scene::Node& node) {
+            const auto* labeled = dynamic_cast<const cnaui::scene::control::Labeled*>(&node);
+            return labeled != nullptr && labeled->getText() == "Drawn by the test plugin.";
+        });
+        hand.clickText("Inspector");
+        hand.clickText("Cube");
+        hand.click("add-component");
+        hand.clickText("Test");
+        hand.clickText("Plugin Component");
+        hand.until("a plugin's component is added like Studio's own", [&] { return named(editor, "Cube")->findComponent("Test.PluginComponent") != nullptr; });
+
+        // Every kind of node a panel can have.
+        hand.clickText("Everything");
+        hand.clickText("Press");
+        hand.until("a button is pressed once", [] { return panel.pressed == 1; });
+        (void)hand.find("the new text", [](const cnaui::scene::Node& node) {
+            const auto* labeled = dynamic_cast<const cnaui::scene::control::Labeled*>(&node);
+            return labeled != nullptr && labeled->getText() == "Pressed 1 times";
+        });
+        hand.clickText("On");
+        hand.until("a box is checked", [] { return panel.on; });
+        const auto field = [&](const std::string& now) {
+            return hand.find("a field with '" + now + "'", [now](const cnaui::scene::Node& node) {
+                const auto* text = dynamic_cast<const cnaui::scene::control::TextField*>(&node);
+                if (text == nullptr || text->getText() != now) { return false; }
+                for (const cnaui::scene::Parent* above = text->getParent(); above != nullptr; above = above->getParent()) { if (above->getId() == "plugin-panel") { return true; } }
+                return false;
+            });
+        };
+        hand.click(field("1.5"));
+        hand.press("ctrl+a");
+        hand.type("2.25");
+        hand.press("Return");
+        hand.until("a number is taken over", [] { return near(panel.speed.get<float>(), 2.25f); });
+        hand.press("ctrl+a");
+        hand.type("fast");
+        hand.press("Return");
+        (void)field("2.25");
+        hand.until("and what is no number is not", [] { return near(panel.speed.get<float>(), 2.25f); });
+        hand.click(field(""));
+        hand.type("hello");
+        hand.until("a text is heard while it is typed", [] { return panel.note == "hello" && !panel.noted; });
+        hand.press("Return");
+        hand.until("and when it is finished", [] { return panel.noted; });
+        hand.clickText("\u25b8 Root");
+        hand.until("a branch is chosen by its name", [] { return panel.chosen && !panel.open; });
+        const auto root = hand.find("Root", [](const cnaui::scene::Node& node) {
+            const auto* labeled = dynamic_cast<const cnaui::scene::control::Labeled*>(&node);
+            return labeled != nullptr && labeled->getText() == "\u25b8 Root";
+        });
+        const double left = hand.ask([&] {
+            const cnaui::scene::Node* node = hand.search([](const cnaui::scene::Node& candidate) {
+                const auto* labeled = dynamic_cast<const cnaui::scene::control::Labeled*>(&candidate);
+                return labeled != nullptr && labeled->getText() == "\u25b8 Root";
+            });
+            return node->localToScreen(node->getLayoutBounds()).getMinX();
+        });
+        hand.click(Hand::Point{left + 5, root.second});
+        hand.until("and opened by its arrow", [] { return panel.open; });
+        hand.shoot("panel");
+        hand.clickText("Press");
+        hand.clickText("Press");
+        hand.until("a panel that fails is told of", [&] { return said("three is too many"); });
+        const int drawn = hand.ask([] { return panel.drawn; });
+        hand.frames(30);
+        hand.until("and is not asked again", [&] { return panel.drawn == drawn; });
+    }
+
     void sprites(Hand& hand, const fs::path& work)
     {
         EditorGame& editor = hand.editor();
@@ -830,6 +985,9 @@ namespace
         hand.hold(XK_s, false);
         hand.frames(3);
         hand.focusWindow();
+        hand.clickText("_File");
+        hand.click("save-picture");
+        hand.until("a picture of the running game is saved", [&] { return !studioDecodeImageFile((work / "Glider/Captures/Main-1.png").string()).image.isEmpty(); });
         hand.click("stop");
         hand.until("Stop ends it", [&] { return state() == GameWorkflow::State::Idle && !editor.session().game().player().isRunning(); });
         const auto went = [&](const fs::path& dump) {
@@ -846,6 +1004,38 @@ namespace
         std::cout << "played: " << played.x << ", " << played.y << std::endl;
         hand.until("D and S move the sprite right and down", [&] { return played.x > 50.0f && played.y > 50.0f; });
         hand.until("and the scene is as it was", [&] { return near(vectorOf(editor, "ship", "position").x, start.x) && !editor.session().isModified(); });
+
+        // What the view shows, without its lines.
+        hand.press("F12");
+        hand.until("F12 saves the picture of the view", [&] { return fs::exists(work / "Glider/Captures/Main-2.png"); });
+        const auto points = [](const fs::path& path) {
+            const StudioDecodedImage image = studioDecodeImageFile(path.string()).image;
+            return image.isEmpty() ? std::size_t{0} : countDistinctColors(image.pixels.data(), image.pixels.size() / 4, 64);
+        };
+        hand.until("with the sprite in it", [&] { return points(work / "Glider/Captures/Main-2.png") > 3; });
+
+        hand.clickText("_Help");
+        hand.click("diagnostics");
+        (void)hand.find("a report that names the renderer", [](const cnaui::scene::Node& node) {
+            const auto* text = dynamic_cast<const cnaui::scene::control::TextArea*>(&node);
+            return text != nullptr && text->getText().find("Renderer: OPENGLES3") != std::string::npos;
+        });
+        hand.shoot("diagnostics");
+        hand.clickText("Close");
+
+        hand.clickText("_Game");
+        hand.click("compare-renderers");
+        (void)hand.find("the comparison", [](const cnaui::scene::Node& node) { return node.getId() == "comparison"; });
+        hand.until("both renderers left a picture", [&] {
+            const auto& entries = editor.window().comparison().entries();
+            return entries.size() == 2 && entries[0].problem.empty() && entries[1].problem.empty() && entries[1].difference.comparable;
+        });
+        const double differs = hand.ask([&] { return editor.window().comparison().entries()[1].difference.getDifferingFraction(); });
+        std::cout << "renderers differ in " << differs * 100.0 << " %" << std::endl;
+        hand.until("of much the same thing", [&] { return differs < 0.02; });
+        hand.shoot("renderers");
+        hand.focusWindow();  // The compared games had the keyboard, and nobody here gives it back.
+        hand.clickText("Close");
         hand.shoot("sprite");
 
         // The same game without the editor: a second to the right, at 60 steps.
@@ -1144,7 +1334,7 @@ int main(int argc, char** argv)
         else if (argument.starts_with("--graphics=")) { graphics = argument.substr(11); }
         else { scenario = argument; }
     }
-    const std::map<std::string, void (*)(Hand&, const fs::path&)> scenarios{{"editing", editing}, {"assets", assets}, {"recovery", recovery}, {"layout", layout}, {"code", writing}, {"behaviour", behaviour}, {"sprites", sprites}, {"tiles", tiles}};
+    const std::map<std::string, void (*)(Hand&, const fs::path&)> scenarios{{"editing", editing}, {"assets", assets}, {"recovery", recovery}, {"layout", layout}, {"code", writing}, {"behaviour", behaviour}, {"sprites", sprites}, {"tiles", tiles}, {"plugins", plugins}};
     if (work.empty() || (!scenarios.contains(scenario))) { std::cerr << "usage: SCENARIO --work-dir=DIRECTORY\n"; return 2; }
     fs::remove_all(work);
     fs::create_directories(work);
@@ -1153,7 +1343,13 @@ int main(int argc, char** argv)
     ::setenv("XDG_CONFIG_HOME", (work / "config").c_str(), 1);
     ::setenv("XDG_STATE_HOME", (work / "state").c_str(), 1);
 
+    PluginHost host;
     EditorSession session;
+    if (scenario == "plugins")
+    {
+        (void)studioLoadPlugins(host, session.studio(), CNA_STUDIO_TEST_PLUGIN_DIR, {});
+        addTestPanel(session.studio());
+    }
     if (scenario != "behaviour" && scenario != "sprites")
     {
         for (const char* example : {"MovingCube", "HelloSprites"}) { fs::copy(examples / example, work / example, fs::copy_options::recursive); }
@@ -1211,6 +1407,7 @@ int main(int argc, char** argv)
         script->join();
         session.game().stop();
     }
+    studioUnloadPlugins(host, session.studio());
     if (code != 0) { for (const StudioLogEntry& entry : session.log().entries()) { std::cerr << StudioLog::toTextLine(entry) << "\n"; } }
     return code;
 }

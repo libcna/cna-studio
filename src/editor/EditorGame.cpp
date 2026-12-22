@@ -5,6 +5,8 @@
 #include <cmath>
 #include <thread>
 
+#include "CNA/GraphicsRendererSelection.hpp"
+#include "CNA/GraphicsRendererType.hpp"
 #include "CNA/Studio/Assets/AssetDatabase.hpp"
 #include "CnaEngine/Graphics/ScreenCapture.hpp"
 #include "Microsoft/Xna/Framework/GameTime.hpp"
@@ -48,6 +50,9 @@ namespace CNA::Studio::Editor
         view_ = std::make_unique<SceneViewport>(session_);
         window_ = std::make_unique<EditorWindow>(session_, *view_, ui_->getStage());
         window_->onQuit = [this] { Exit(); };
+        window_->renderer = CNA::getGraphicsRendererName(CNA::GraphicsRendererSelection::GetActive());
+        for (const CNA::GraphicsRendererType type : CNA::GraphicsRendererSelection::GetAvailable()) { window_->renderers.emplace_back(CNA::getGraphicsRendererName(type)); }
+        window_->onSavePicture = [this](const std::string& path) { return painter_->capture(*view_, path); };
         ui_->setScene(window_->scene());
         window_->scene()->addEventFilter(cnaui::event::Event::ANY, [this](cnaui::event::Event&) { awakeUntil_ = std::chrono::steady_clock::now() + kAwake; });
         ui_->getStage().titleProperty().subscribe([this] { getWindowProperty().setTitleProperty(ui_->getStage().getTitle()); });
@@ -134,7 +139,7 @@ namespace CNA::Studio::Editor
             const Gameplay::SceneRenderStats& drawn = painter_->stats();
             window_->setViewStatus(std::to_string(drawn.drawCalls) + " draws, " + std::to_string(drawn.triangles) + " triangles, " + std::to_string(drawn.lights) + " lights");
         }
-        device.Clear(xna::Color(23, 25, 28));
+        device.Clear(session_.preferences().theme == "light" ? xna::Color(201, 206, 213) : xna::Color(23, 25, 28));
         if (shown) { painter_->show(static_cast<int>(std::lround(area.getMinX() * scale)), static_cast<int>(std::lround(area.getMinY() * scale))); }
         Game::Draw(time);
         if (onFrame) { onFrame(); }

@@ -30,6 +30,8 @@
 #include "CodePane.hpp"
 #include "DockArea.hpp"
 #include "Inspector.hpp"
+#include "PluginPane.hpp"
+#include "CNA/Studio/RendererComparison.hpp"
 #include "CNA/Studio/Editor/SceneViewport.hpp"
 #include "CNA/Gameplay/SceneRenderer.hpp"
 
@@ -69,6 +71,7 @@ namespace CNA::Studio::Editor
         /** @brief The Code mode takes the place of the scene and the Inspector. */
         void showCode(bool code);
         [[nodiscard]] bool isCodeShown() const { return coding_; }
+        [[nodiscard]] const RendererComparison& comparison() const { return comparison_; }
         /** @brief Shows a source file, given absolutely or as the project names it. */
         void openCode(const std::string& path, const std::optional<TextPosition>& at = {});
         [[nodiscard]] CodeWorkspace& code() { return code_; }
@@ -81,6 +84,11 @@ namespace CNA::Studio::Editor
         /** @brief What the scene's meshes are shown as in the 2D and the 3D view. */
         [[nodiscard]] Gameplay::MeshView meshView() const;
         std::function<void()> onQuit;
+        /** @brief The renderer that draws here, and those a game built with this Studio has. */
+        std::string renderer;
+        std::vector<std::string> renderers;
+        /** @brief Writes the scene as the view shows it. @return What is wrong, or an empty string. */
+        std::function<std::string(const std::string&)> onSavePicture;
 
     private:
         using TreeItemPtr = std::shared_ptr<cnaui::scene::control::TreeItem<EntityRow>>;
@@ -119,6 +127,15 @@ namespace CNA::Studio::Editor
         Gameplay::MeshView surfaces_ = Gameplay::MeshView::Picture;
         void openExternally();
         void makePackage();
+        /** @brief Writes what the view shows to the project's `Captures`. */
+        void savePicture();
+        /** @brief Builds the game, then has every renderer draw the same moment of it. */
+        void compareRenderers();
+        void showComparison();
+        /** @brief What a report of a fault should say about this editor and the machine. */
+        void showDiagnostics();
+        /** @brief The colours the user chose. */
+        void applyTheme();
         void openRecent(const std::string& path);
         void askName(const std::string& title, const std::string& question, const std::string& name, std::function<void(const std::string&)> done);
         void importAssets(const std::string& folder);
@@ -181,7 +198,11 @@ namespace CNA::Studio::Editor
         std::optional<GameWorkflow::State> seenGame_;
         struct Command { std::string id, name, keys; cnaui::scene::control::MenuItemPtr item; };  ///< With the keys it came with.
         std::vector<Command> commands_;
+        std::vector<std::pair<std::string, std::unique_ptr<PluginPane>>> pluginPanes_;  ///< With the ids of their panels.
+        std::optional<bool> light_;
         std::vector<SceneIssue> issues_;
+        RendererComparison comparison_;
+        bool compareAfterBuild_ = false;
         std::uint64_t checked_ = 0;  ///< The revision the scene was checked at.
         std::chrono::steady_clock::time_point checkedAt_{};
         bool syncing_ = false;

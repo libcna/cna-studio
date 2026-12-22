@@ -5,6 +5,10 @@
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <sstream>
+#include <thread>
 
 #include <CNAUI/scene/control/CheckBox.hpp>
 #include <CNAUI/scene/control/CheckMenuItem.hpp>
@@ -12,17 +16,21 @@
 #include <CNAUI/scene/control/ContextMenu.hpp>
 #include <CNAUI/scene/control/MenuBar.hpp>
 #include <CNAUI/scene/control/MenuButton.hpp>
+#include <CNAUI/scene/control/TextArea.hpp>
 #include <CNAUI/scene/control/TextField.hpp>
 #include <CNAUI/scene/control/TextInputDialog.hpp>
 #include <CNAUI/scene/control/ToggleGroup.hpp>
 #include <CNAUI/scene/control/Tooltip.hpp>
 #include <CNAUI/scene/control/cell/TextFieldTreeCell.hpp>
+#include <CNAUI/scene/image/ImageView.hpp>
+#include <CNAUI/scene/input/Clipboard.hpp>
 #include <CNAUI/scene/layout/GridPane.hpp>
 #include <CNAUI/scene/layout/HBox.hpp>
 #include <CNAUI/stage/DirectoryChooser.hpp>
 
 #include "CNA/Studio/Assets/AssetDatabase.hpp"
 #include "CNA/Studio/Core/UserPaths.hpp"
+#include "CNA/Studio/Project/LanguageAdapter.hpp"
 #include "CNA/Studio/Project/ProjectTemplate.hpp"
 #include "CNA/Studio/Scene/EntityArchetypes.hpp"
 #include "CNA/Studio/Scene/SceneCommands.hpp"
@@ -162,7 +170,7 @@ namespace CNA::Studio::Editor
         root_->setCenter(start_);
         root_->setBottom(foot);
         scene_ = std::make_shared<scene::Scene>(root_);
-        scene_->getStylesheets().add(styleSheet());
+        applyTheme();
     }
 
     EditorWindow::~EditorWindow() = default;
@@ -194,7 +202,8 @@ namespace CNA::Studio::Editor
                                 menuItem("New 2D Scene", "new-scene-2d", "", [this] { whenSaved([this] { session_.newScene("Untitled", SceneCoordinates::YDown); }); }),
                                 menuItem("Open _Scene\u2026", "open-scene", "Shortcut+O", [this] { openScene(); }),
                                 menuItem("_Save", "save", "Shortcut+S", [this] { save(); }),
-                                menuItem("Save Scene _As\u2026", "save-as", "Shortcut+Shift+S", [this] { saveAs(); }), line(),
+                                menuItem("Save Scene _As\u2026", "save-as", "Shortcut+Shift+S", [this] { saveAs(); }),
+                                menuItem("Save _Picture", "save-picture", "F12", [this] { savePicture(); }), line(),
                                 menuItem("_Quit", "quit", "Shortcut+Q", [this] { whenSaved([this] { if (onQuit) { onQuit(); } }); }));
         undoItem_ = menuItem("_Undo", "undo-item", "Shortcut+Z", [this] { undo(); });
         redoItem_ = menuItem("_Redo", "redo-item", "Shortcut+Shift+Z", [this] { redo(); });
@@ -216,16 +225,39 @@ namespace CNA::Studio::Editor
         auto game = std::make_shared<Menu>("_Game");
         game->getItems().addAll(menuItem("_Play", "play-item", "F5", [this] { playOrResume(); }), menuItem("_Stop", "stop-item", "Shift+F5", [this] { session_.game().stop(); }),
                                 menuItem("_Restart", "restart", "Shortcut+Shift+F5", [this] { restart(); }),
+                                menuItem("Load the Scene Anew in the Game", "reload-scene", "", [this] { (void)session_.game().reloadScene(); }),
                                 menuItem("_Build", "build", "Shortcut+B", [this] { build(); }),
                                 menuItem("_Clean Build", "clean-build", "", [this] { if (saveCode()) { dock_.select("build"); (void)session_.game().build(StudioBuildKind::Clean); } }),
-                                menuItem("Make Finished _Game", "package", "", [this] { makePackage(); }), line(),
+                                menuItem("Make Finished _Game", "package", "", [this] { makePackage(); }),
+                                menuItem("C_ompare Renderers", "compare-renderers", "", [this] { compareRenderers(); }), line(),
                                 menuItem("New C++ _Behaviour\u2026", "new-behaviour-item", "", [this] { newBehaviour(); }));
         viewMenu_ = std::make_shared<Menu>("_View");
         viewMenu_->setId("view-menu");
         // Not when a menu inside it opens, which is told here too: its items are in use then.
         viewMenu_->setOnShowing([this](event::Event& event) { if (event.getTarget() == viewMenu_.get()) { fillViewMenu(); } });
         viewMenu_->getItems().add(line());  // An empty menu does not open; what it shows is made then.
+        auto help = std::make_shared<Menu>("_Help");
+        help->getItems().add(menuItem("_About and Diagnostics\u2026", "diagnostics", "", [this] { showDiagnostics(); }));
         auto bar = std::make_shared<MenuBar>(file, edit, viewMenu_, entity, game);
+        // A plugin's command goes into the menu it names, which is made when there is none.
+        std::vector<std::shared_ptr<Menu>> menus{file, edit, entity, game, help};
+        for (const PluginMenuCommand& command : session_.studio().getPluginExtensions().getMenuCommands())
+        {
+            const auto isIt = [&command](const std::shared_ptr<Menu>& menu) { std::string title = menu->getText(); std::erase(title, '_'); return title == command.menu; };
+            auto found = std::ranges::find_if(menus, isIt);
+            if (found == menus.end())
+            {
+                auto made = std::make_shared<Menu>(command.menu);
+                bar->getMenus().add(made);
+                found = menus.insert(menus.end(), made);
+            }
+            else if (std::ranges::none_of((*found)->getItems().asVector(), [](const MenuItemPtr& item) { return item->getId().starts_with("plugin/"); })) { (*found)->getItems().add(line()); }
+            (*found)->getItems().add(menuItem(command.label, "plugin/" + command.ownerId + "/" + command.label, "", [this, command] {
+                try { command.invoke(session_.studio()); }
+                catch (const std::exception& error) { tell("The plugin's command failed.", error.what()); }
+            }));
+        }
+        bar->getMenus().add(help);
         bar->setId("menu");
         const auto note = [this](const Menu& menu) {
             for (const MenuItemPtr& item : menu.getItems().asVector())
@@ -238,7 +270,7 @@ namespace CNA::Studio::Editor
                 commands_.push_back({item->getId(), name, item->getAccelerator().getDisplayText(), item});
             }
         };
-        for (const auto& menu : {file, edit, entity, game}) { note(*menu); }
+        for (const auto& menu : menus) { note(*menu); }
         applyShortcuts();
         return bar;
     }
@@ -330,6 +362,15 @@ namespace CNA::Studio::Editor
         });
         dialog_ = dialog;
         dialog->show();
+    }
+
+    void EditorWindow::applyTheme()
+    {
+        const bool light = session_.preferences().theme == "light";
+        if (light_ == light) { return; }
+        light_ = light;
+        scene_->getStylesheets().setAll(std::vector<std::string>{styleSheet(light)});
+        codePane_.view().setLight(light);
     }
 
     void EditorWindow::applyShortcuts()
@@ -475,6 +516,8 @@ namespace CNA::Studio::Editor
         items.push_back(wires);
         items.push_back(check("Normals", "view-normals", view_.showNormals, [this] { view_.showNormals = !view_.showNormals; }));
         items.push_back(check("Boxes round All Meshes", "view-boxes", view_.showBoxes, [this] { view_.showBoxes = !view_.showBoxes; }));
+        items.push_back(check("Grid", "view-grid", view_.showGrid, [this] { view_.showGrid = !view_.showGrid; }));
+        items.push_back(check("Gizmo along the Entity's Own Axes", "view-own-axes", view_.ownAxes, [this] { view_.ownAxes = !view_.ownAxes; }));
         items.push_back(check("Gizmo in the Middle of the Selection", "view-middle", view_.gizmoInMiddle, [this] { view_.gizmoInMiddle = !view_.gizmoInMiddle; }));
         auto parallel = std::make_shared<CheckMenuItem>("Parallel Projection");
         parallel->setId("view-parallel");
@@ -482,6 +525,21 @@ namespace CNA::Studio::Editor
         parallel->setOnAction([this](event::ActionEvent&) { view_.setParallel(!view_.isParallel()); });
         items.push_back(parallel);
         items.push_back(std::make_shared<SeparatorMenuItem>());
+        auto layouts = std::make_shared<Menu>("Layouts");
+        layouts->setId("layouts");
+        auto forget = std::make_shared<Menu>("Forget");
+        forget->setId("layout-forget");
+        for (const std::string& name : dock_.kept())
+        {
+            layouts->getItems().add(menuItem(name, "layout/" + name, "", [this, name] { later([this, name] { dock_.recall(name); }); }));
+            forget->getItems().add(menuItem(name, "forget/" + name, "", [this, name] { dock_.forget(name); }));
+        }
+        if (!layouts->getItems().isEmpty()) { layouts->getItems().add(std::make_shared<SeparatorMenuItem>()); }
+        layouts->getItems().add(menuItem("Keep This One\u2026", "layout-keep", "", [this] {
+            askName("Layout", "Name:", {}, [this](const std::string& name) { if (const std::string problem = dock_.keep(name); !problem.empty()) { tell("The layout was not kept.", problem); } });
+        }));
+        if (!forget->getItems().isEmpty()) { layouts->getItems().add(forget); }
+        items.push_back(layouts);
         items.push_back(menuItem("Reset Layout", "reset-layout", "", [this] { later([this] { dock_.reset(); }); }));
         viewMenu_->getItems().setAll(items);
     }
@@ -656,7 +714,13 @@ namespace CNA::Studio::Editor
         dock_.addPanel("build", "Build", buildLog_);
         dock_.addPanel("problems", "Problems", problems_);
         dock_.addPanel("history", "History", history_);
-        const auto arrange = [](const std::string& main, bool sides) {
+        for (const PluginPanel& panel : session_.studio().getPluginExtensions().getPanels())
+        {
+            const std::string id = "plugin/" + panel.title;
+            pluginPanes_.emplace_back(id, std::make_unique<PluginPane>(panel, session_.studio()));
+            dock_.addPanel(id, panel.title, pluginPanes_.back().second->node());
+        }
+        const auto arrange = [this](const std::string& main, bool sides) {
             StudioDockTree tree;
             (void)tree.addPanel(tree.root(), main);
             const StudioDockNodeId below = tree.split(tree.root(), StudioDockSide::Bottom, 0.26f);
@@ -666,6 +730,12 @@ namespace CNA::Studio::Editor
             {
                 (void)tree.addPanel(tree.split(tree.findPanel(main), StudioDockSide::Right, 0.25f), "inspector");
                 (void)tree.addPanel(tree.split(tree.findPanel(main), StudioDockSide::Left, 0.225f), "scene");
+            }
+            for (const PluginPanel& panel : session_.studio().getPluginExtensions().getPanels())
+            {
+                const char* beside = !sides ? "assets" : panel.preferredSide == DockSide::Left ? "scene" : panel.preferredSide == DockSide::Right ? "inspector" : "assets";
+                (void)tree.addPanel(tree.findPanel(beside), "plugin/" + panel.title);
+                (void)tree.activatePanel(beside);
             }
             return tree;
         };
@@ -758,6 +828,7 @@ namespace CNA::Studio::Editor
             refreshSelection();
             refreshHistory();
         }
+        for (const auto& [id, pane] : pluginPanes_) { if (dock_.isShown(id)) { pane->update(); } }
         inspector_.refresh();  // Every time: the brush is no part of the scene.
         assetPane_.update();
         refreshRecent();
@@ -769,6 +840,22 @@ namespace CNA::Studio::Editor
             seenGame_ = session_.game().state();
             refreshProblems();
         }
+        if (compareAfterBuild_ && session_.game().state() != GameWorkflow::State::Building)
+        {
+            compareAfterBuild_ = false;
+            if (session_.game().lastBuildSucceeded() == true)
+            {
+                StudioContext& studio = session_.studio();
+                RendererComparison::Request request;
+                request.executable = studio.getLanguage()->builtGame(studio.getProject()).executable;
+                request.project = studio.getProject().getFilePath();
+                request.scene = std::filesystem::relative(studio.getScenePath(), studio.getProject().getRootPath()).generic_string();
+                request.directory = (std::filesystem::path{studio.getProject().getRootPath()} / "Captures" / "renderers").string();
+                request.renderers = renderers;
+                if (const std::string problem = comparison_.start(request); !problem.empty()) { tell("The renderers were not compared.", problem); }
+            }
+        }
+        if (comparison_.poll()) { showComparison(); }
         // Not at every step of a drag: it looks at every entity.
         if (const auto now = std::chrono::steady_clock::now(); checked_ != session_.revision() && now - checkedAt_ > std::chrono::milliseconds{300} && !view_.isDragging())
         {
@@ -1134,6 +1221,126 @@ namespace CNA::Studio::Editor
         (void)session_.game().package();
     }
 
+    void EditorWindow::savePicture()
+    {
+        if (!session_.studio().hasProject() || !onSavePicture) { return; }
+        const std::filesystem::path directory = std::filesystem::path{session_.studio().getProject().getRootPath()} / "Captures";
+        std::error_code failed;
+        std::filesystem::create_directories(directory, failed);
+        std::filesystem::path path;
+        for (int number = 1; path.empty() || std::filesystem::exists(path, failed); ++number) { path = directory / (session_.scene().getName() + "-" + std::to_string(number) + ".png"); }
+        // Of the game while it runs, else of the view.
+        if (const auto state = session_.game().state(); state == GameWorkflow::State::Playing || state == GameWorkflow::State::Paused)
+        {
+            (void)session_.game().send(StudioMessage::makeScreenshot(path.string()));
+            return;
+        }
+        if (const std::string problem = onSavePicture(path.string()); !problem.empty()) { tell("The picture was not saved.", problem); return; }
+        session_.studio().log(LogSeverity::Info, "Saved the picture " + path.string() + ".");
+    }
+
+    void EditorWindow::compareRenderers()
+    {
+        if (!saveCode() || comparison_.isRunning() || session_.game().state() != GameWorkflow::State::Idle) { return; }
+        save([this] {
+            dock_.select("build");
+            compareAfterBuild_ = session_.game().build();
+        });
+    }
+
+    void EditorWindow::showComparison()
+    {
+        const auto shown = [](const ImageBuffer& picture) {
+            auto view = std::make_shared<scene::image::ImageView>(std::make_shared<scene::image::Image>(picture.width, picture.height, picture.pixels));
+            view->setFitWidth(380);
+            view->setPreserveRatio(true);
+            return view;
+        };
+        auto grid = std::make_shared<scene::layout::GridPane>();
+        grid->setId("comparison");
+        grid->setHgap(8);
+        grid->setVgap(6);
+        int row = 0;
+        const std::vector<RendererComparison::Entry>& entries = comparison_.entries();
+        for (const RendererComparison::Entry& entry : entries)
+        {
+            std::string text = entry.renderer;
+            if (!entry.problem.empty()) { text += ": " + entry.problem; }
+            else if (row == 0) { text += ", which the others are held against"; }
+            else if (!entry.difference.comparable) { text += ": " + entry.difference.incomparableReason; }
+            else if (entry.difference.matches()) { text += ": the same picture"; }
+            else
+            {
+                std::ostringstream share;
+                share << std::fixed << std::setprecision(2) << entry.difference.getDifferingFraction() * 100.0;
+                text += ": " + share.str() + " % of the points differ, by " + std::to_string(entry.difference.maxChannelDelta) + " of 255 at most";
+            }
+            session_.studio().log(entry.problem.empty() ? LogSeverity::Info : LogSeverity::Error, "Comparison: " + text + ".");
+            grid->add(std::make_shared<Label>(text), 0, row * 2, 2, 1);
+            if (!entry.picture.isEmpty()) { grid->add(shown(entry.picture), 0, row * 2 + 1); }
+            if (!entry.differencePicture.isEmpty() && !entry.difference.matches()) { grid->add(shown(entry.differencePicture), 1, row * 2 + 1); }
+            ++row;
+        }
+        auto dialog = std::make_shared<Dialog<ButtonType>>();
+        dialog->setTitle("Renderers");
+        dialog->getDialogPane()->setContent(grid);
+        dialog->getDialogPane()->getButtonTypes().setAll(ButtonType::CLOSE);
+        dialog->initOwner(&stage_);
+        dialog_ = dialog;
+        dialog->show();
+    }
+
+    void EditorWindow::showDiagnostics()
+    {
+        const StudioContext& studio = session_.studio();
+        std::ostringstream text;
+        text << "CNA Studio " << CNA_STUDIO_VERSION << ", compiled with "
+#if defined(__clang__)
+             << "Clang "
+#elif defined(__GNUC__)
+             << "GCC "
+#endif
+             << __VERSION__ << "\n";
+#if defined(__linux__)
+        std::ifstream release{"/etc/os-release"};
+        for (std::string line; std::getline(release, line);) { if (line.starts_with("PRETTY_NAME=")) { text << "System: " << line.substr(12) << "\n"; } }
+#endif
+        text << "Processors: " << std::thread::hardware_concurrency() << "\n";
+        text << "Renderer: " << renderer << "; this build has";
+        for (const std::string& name : renderers) { text << " " << name; }
+        text << "\nWindow: " << scene_->getWidth() << " x " << scene_->getHeight() << ", interface " << session_.preferences().uiScale * 100.0f << " %\n";
+        text << "View: " << viewStatus_->getText() << "\n";
+        if (const auto language = studio.getLanguage(); language != nullptr)
+        {
+            const StudioToolchainReport tools = language->probeToolchain(session_.preferences().cmakePath);
+            text << "Build tool: " << (tools.toolchainPath.empty() ? "not found" : tools.toolchainPath) << "\n";
+            text << "Game SDK: " << (tools.gameplaySdk.empty() ? "not found" : tools.gameplaySdk) << "\n";
+        }
+        if (studio.hasProject())
+        {
+            text << "Project: " << studio.getProject().getName() << ", scene " << session_.scene().getName() << " with " << session_.scene().getEntities().size() << " entities\n";
+            const std::optional<bool> built = session_.game().lastBuildSucceeded();
+            text << "Last build: " << (!built ? "none" : *built ? "succeeded" : "failed") << "\n";
+            if (!session_.game().lastFailure().empty()) { text << "Last game: " << session_.game().lastFailure() << "\n"; }
+        }
+        auto area = std::make_shared<TextArea>(text.str());
+        area->setId("diagnostics-text");
+        area->setEditable(false);
+        area->setPrefWidth(620);
+        area->setPrefHeight(260);
+        const ButtonType copy{"Copy", ButtonBar::ButtonData::LEFT};
+        auto dialog = std::make_shared<Dialog<ButtonType>>();
+        dialog->setTitle("Diagnostics");
+        dialog->getDialogPane()->setContent(area);
+        dialog->getDialogPane()->getButtonTypes().setAll(copy, ButtonType::CLOSE);
+        dialog->initOwner(&stage_);
+        dialog->setOnHidden([raw = dialog.get(), copy, all = text.str()](DialogEvent&) {
+            if (raw->getResult() == copy) { scene::input::Clipboard::getSystemClipboard().setContent(scene::input::ClipboardContent().putString(all)); }
+        });
+        dialog_ = dialog;
+        dialog->show();
+    }
+
     void EditorWindow::openExternally()
     {
         if (!session_.studio().hasProject() || !saveCode()) { return; }
@@ -1157,6 +1364,22 @@ namespace CNA::Studio::Editor
             made->setPrefColumnCount(24);
             return made;
         };
+        auto theme = std::make_shared<ComboBox<std::string>>();
+        theme->setId("pref-theme");
+        theme->getItems().addAll("Dark", "Light");
+        theme->setValue(now.theme == "light" ? "Light" : "Dark");
+        auto style = std::make_shared<ComboBox<std::string>>();
+        style->setId("pref-navigation");
+        style->getItems().addAll("CNA Studio", "Maya", "Blender");
+        style->setValue(style->getItems().get(static_cast<int>(now.navigation)));
+        auto speed = std::make_shared<ComboBox<std::string>>();
+        speed->setId("pref-speed");
+        std::set<int> speeds{25, 50, 100, 200, 400, static_cast<int>(std::lround(now.cameraSpeed * 100.0f))};
+        for (const int step : speeds) { speed->getItems().add(std::to_string(step) + " %"); }
+        speed->setValue(std::to_string(std::lround(now.cameraSpeed * 100.0f)) + " %");
+        auto invert = std::make_shared<CheckBox>("Turning the wheel up moves away");
+        invert->setId("pref-invert");
+        invert->setSelected(now.invertZoom);
         auto external = field("pref-editor", now.externalEditor, "found by itself, or a program");
         auto jobs = field("pref-jobs", now.buildJobs == 0 ? "" : std::to_string(now.buildJobs), "3");
         auto rescue = field("pref-autosave", std::to_string(now.autosaveSeconds), "0 keeps no copies");
@@ -1171,14 +1394,18 @@ namespace CNA::Studio::Editor
         grid->addRow(1, std::make_shared<Label>("External editor"), external);
         grid->addRow(2, std::make_shared<Label>("Files compiled at once"), jobs);
         grid->addRow(3, std::make_shared<Label>("Seconds between rescue copies"), rescue);
-        grid->add(reopen, 0, 4, 2, 1);
+        grid->addRow(4, std::make_shared<Label>("Colours"), theme);
+        grid->addRow(5, std::make_shared<Label>("Mouse in the 3D view as in"), style);
+        grid->addRow(6, std::make_shared<Label>("Speed of flying"), speed);
+        grid->add(invert, 0, 7, 2, 1);
+        grid->add(reopen, 0, 8, 2, 1);
 
         auto dialog = std::make_shared<Dialog<ButtonType>>();
         dialog->setTitle("Preferences");
         dialog->getDialogPane()->setContent(grid);
         dialog->getDialogPane()->getButtonTypes().setAll(ButtonType::OK, ButtonType::CANCEL);
         dialog->initOwner(&stage_);
-        dialog->setOnHidden([this, now, scale, external, jobs, rescue, reopen, raw = dialog.get()](DialogEvent&) {
+        dialog->setOnHidden([this, now, scale, theme, style, speed, invert, external, jobs, rescue, reopen, raw = dialog.get()](DialogEvent&) {
             if (raw->getResult() != ButtonType::OK) { return; }
             StudioPreferences next = now;
             next.uiScale = static_cast<float>(std::atoi(scale->getValue().c_str())) / 100.0f;
@@ -1186,8 +1413,13 @@ namespace CNA::Studio::Editor
             next.buildJobs = std::atoi(jobs->getText().c_str());
             next.autosaveSeconds = std::atoi(rescue->getText().c_str());
             next.reopenLastProject = reopen->isSelected();
+            next.theme = theme->getValue() == "Light" ? "light" : "dark";
+            next.navigation = static_cast<StudioNavigationStyle>(std::max(style->getSelectionModel()->getSelectedIndex(), 0));
+            next.cameraSpeed = static_cast<float>(std::atoi(speed->getValue().c_str())) / 100.0f;
+            next.invertZoom = invert->isSelected();
             later([this, next] {
                 if (const std::string problem = session_.setPreferences(next); !problem.empty()) { tell("The preferences were not kept.", problem); }
+                applyTheme();
             });
         });
         dialog_ = dialog;

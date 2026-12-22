@@ -8,6 +8,8 @@
 #include "EditorGame.hpp"
 #include "CNA/GraphicsRendererSelection.hpp"
 #include "CNA/GraphicsRendererType.hpp"
+#include "CNA/Studio/Plugins/Plugin.hpp"
+#include "CNA/Studio/Plugins/PluginStartup.hpp"
 
 namespace
 {
@@ -16,6 +18,7 @@ namespace
         "  --scene=PATH       a scene of the project instead of its startup scene\n"
         "  --start-page       do not open the last project\n"
         "  --graphics=NAME    the renderer to use, for example OPENGLES3 or SOFTWARE\n"
+        "  --plugins=DIR      where the plugins are, instead of plugins/ beside this program\n"
         "  --size=WxH         the window's size\n"
         "  --frames=N         end after N frames\n"
         "  --screenshot=FILE  write the last frame as PNG; needs --frames\n"
@@ -31,7 +34,7 @@ namespace
 int main(int argc, char** argv)
 {
     using namespace CNA::Studio;
-    std::string open, scene, graphics, screenshot;
+    std::string open, scene, graphics, screenshot, plugins;
     int width = 1440, height = 900, frames = 0;
     bool startPage = false;
     for (int i = 1; i < argc; ++i)
@@ -43,6 +46,7 @@ int main(int argc, char** argv)
         bool good = true;
         if (argument == "--help" || argument == "-h") { std::cout << kUsage; return 0; }
         if (name == "--scene") { scene = value; }
+        else if (name == "--plugins") { plugins = value; }
         else if (name == "--graphics") { graphics = value; }
         else if (name == "--screenshot") { screenshot = value; }
         else if (name == "--frames") { good = number(value, frames); }
@@ -76,7 +80,18 @@ int main(int argc, char** argv)
             }
             CNA::GraphicsRendererSelection::SetPreferred(wanted);
         }
+        PluginHost pluginHost;
         Editor::EditorSession session;
+        // What a plugin gave the session goes before the plugin's code does, and after the window that shows it.
+        struct Unload
+        {
+            PluginHost& host;
+            StudioContext& studio;
+            ~Unload() { studioUnloadPlugins(host, studio); }
+        } unload{pluginHost, session.studio()};
+        std::error_code unknown;
+        const std::filesystem::path self = std::filesystem::read_symlink("/proc/self/exe", unknown);
+        (void)studioLoadPlugins(pluginHost, session.studio(), plugins, self.empty() ? std::string{argv[0]} : self.string());
         const auto absolute = [](const std::string& path) { return std::filesystem::absolute(path).string(); };
         if (!open.empty() && !(open.ends_with(".cnascene") ? session.openScene(absolute(open)) : session.openProject(absolute(open))))
         {

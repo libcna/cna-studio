@@ -4,6 +4,7 @@
 #include <algorithm>
 
 #include "CNA/Gameplay/CnaAccess.hpp"
+#include "CnaEngine/Graphics/ScreenCapture.hpp"
 #include "CNA/Studio/Assets/AssetDatabase.hpp"
 #include "Microsoft/Xna/Framework/Graphics/BasicEffect.hpp"
 #include "Microsoft/Xna/Framework/Graphics/BlendState.hpp"
@@ -88,6 +89,23 @@ namespace CNA::Studio::Editor
         stats_ = scene_.draw(view.world(), camera);
         drawGuides(camera);
         device_.SetRenderTarget(static_cast<gfx::RenderTarget2D*>(nullptr));
+    }
+
+    std::string ViewPainter::capture(const SceneViewport& view, const std::string& path)
+    {
+        if (target_ == nullptr) { return "The view is not shown."; }
+        const Gameplay::ViewCamera camera = view.camera();
+        scene_.prepare(view.world(), camera);
+        device_.SetRenderTarget(target_.get());
+        device_.Clear(toXna(camera.clearColor));
+        (void)scene_.draw(view.world(), camera);
+        device_.SetRenderTarget(static_cast<gfx::RenderTarget2D*>(nullptr));
+        drawn_ = false;  // What is shown has the lines, and is drawn anew.
+        CnaEngine::Graphics::CaptureOptions options;
+        options.path = path;
+        options.opaque = true;
+        const auto result = CnaEngine::Graphics::CaptureRenderTarget(device_, *target_, options);
+        return result.success ? std::string{} : result.error.empty() ? "The picture could not be read." : result.error;
     }
 
     void ViewPainter::setMeshView(Gameplay::MeshView view)

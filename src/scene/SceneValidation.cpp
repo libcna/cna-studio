@@ -472,7 +472,7 @@ namespace CNA::Studio
                         component.getTypeId(),
                         "Component type \"" + component.getTypeId() +
                             "\" is not registered. Its data is preserved, but nothing can edit or "
-                            "run it -- a plugin is probably missing."));
+                            "run it. A behaviour of the project's own is known after a build; else a plugin is missing."));
                     continue;
                 }
 

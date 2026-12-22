@@ -2,6 +2,7 @@
 #pragma once
 
 #include <memory>
+#include <string>
 
 #include "CNA/Gameplay/SceneRenderer.hpp"
 #include "CNA/Studio/Editor/SceneViewport.hpp"
@@ -33,6 +34,8 @@ namespace CNA::Studio::Editor
         void render(const SceneViewport& view, float pixelsPerUnit, std::uint64_t revision);
         /** @brief Draws the next picture whatever it is: an asset changed, or the device lost it. */
         void forget() { drawn_ = false; }
+        /** @brief Writes the scene as the view shows it, without its lines and handles, as PNG. @return What is wrong, or an empty string. */
+        [[nodiscard]] std::string capture(const SceneViewport& view, const std::string& path);
         /** @brief What the meshes are drawn as from now on. */
         void setMeshView(Gameplay::MeshView view);
         [[nodiscard]] int pictures() const { return pictures_; }

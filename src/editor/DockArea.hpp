@@ -55,6 +55,13 @@ namespace CNA::Studio::Editor
         /** @brief This arrangement as it was in the beginning. */
         void reset();
 
+        /** @brief Arrangements the user gave a name, for the one that is shown. */
+        [[nodiscard]] std::vector<std::string> kept() const;
+        /** @return What is wrong, or an empty string. */
+        std::string keep(const std::string& name);
+        void recall(const std::string& name);
+        void forget(const std::string& name);
+
         /** @brief Writes what the user changed, now and then. Once per frame. */
         void update();
         /** @return What is wrong, or an empty string. */
