@@ -121,7 +121,20 @@ int main(int argc, char** argv)
     }
 
     std::error_code code;
-    std::filesystem::remove_all(workDirectory, code);
+    // CNA's own objects stay from the last run: building them anew wrote hundreds of megabytes each time
+    // and tested nothing. The game and the configuration start from nothing.
+    const std::filesystem::path projectDirectory = std::filesystem::path{workDirectory} / "Core Walk";
+    const std::filesystem::path keptBuild = std::filesystem::path{workDirectory} / "kept-build";
+    std::filesystem::rename(projectDirectory / "build", keptBuild, code);
+    for (const auto& entry : std::filesystem::directory_iterator{workDirectory, code})
+    {
+        if (entry.path() != keptBuild) { std::filesystem::remove_all(entry.path(), code); }
+    }
+    for (const auto& entry : std::filesystem::directory_iterator{keptBuild, code})
+    {
+        std::filesystem::remove(entry.path() / "CMakeCache.txt", code);
+        std::filesystem::remove_all(entry.path() / "CMakeFiles", code);
+    }
     std::filesystem::create_directories(workDirectory, code);
 
     // --- 1. Create a project from a template -----------------------------------------------------
@@ -144,7 +157,7 @@ int main(int argc, char** argv)
 
     StudioNewProjectRequest request;
     request.name = "Core Walk";
-    request.directory = (std::filesystem::path{workDirectory} / "Core Walk").generic_string();
+    request.directory = projectDirectory.generic_string();
     request.templateId = "basic-sample";
 
     const StudioNewProjectResult created = createStudioProject(request, templates, languages);
@@ -156,6 +169,8 @@ int main(int argc, char** argv)
         }
         return 1;
     }
+
+    std::filesystem::rename(keptBuild, projectDirectory / "build", code);
 
     // --- 2. Open it ------------------------------------------------------------------------------
     StudioContext context;

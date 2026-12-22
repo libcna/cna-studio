@@ -3,7 +3,7 @@
 # The template build test (plan.md STUDIO-08011), driven as a CMake script so one CTest case can
 # run four steps and fail on the first that does not work.
 #
-#   cmake -DSTUDIO=<cna-studio> -DTEMPLATE=<id> -DCNA_ROOT=<cna checkout> -DWORK_DIR=<empty dir>
+#   cmake -DSTUDIO=<cna-studio> -DTEMPLATE=<id> -DCNA_ROOT=<cna checkout> -DWORK_DIR=<dir of its own>
 #         [-DRENDERER=SOFTWARE] [-DJOBS=N] [-DGENERATOR=...] [-DGAME_SDK=<CnaGameplay SDK>]
 #         -P TemplateBuildTest.cmake
 #
@@ -45,7 +45,9 @@ set(_build "${WORK_DIR}/project-build")
 
 # A previous run's tree would make creation refuse -- and, worse, could let a stale file pass a test
 # the current Studio would fail.
-file(REMOVE_RECURSE "${WORK_DIR}")
+# CNA's own objects stay from the last run: building them anew wrote more than a gigabyte each time and
+# tested nothing. The game and the configuration start from nothing, as they would for a user.
+file(REMOVE_RECURSE "${_project}" "${_build}/CMakeCache.txt" "${_build}/CMakeFiles")
 file(MAKE_DIRECTORY "${WORK_DIR}")
 
 # -------------------------------------------------------------------------------------------------

@@ -4,7 +4,7 @@
 # run four steps and fail on the first that does not work.
 #
 #   cmake -DSTUDIO=<cna-studio> -DPROJECT_FILE=<x.cnaproject> -DCNA_ROOT=<cna checkout>
-#         -DWORK_DIR=<empty dir> [-DRENDERER=SOFTWARE] [-DJOBS=N]
+#         -DWORK_DIR=<dir of its own> [-DRENDERER=SOFTWARE] [-DJOBS=N]
 #         -P StandaloneExportTest.cmake
 #
 # Export the project into an empty directory, configure it with nothing but CMake and a CNA
@@ -38,7 +38,9 @@ set(_build "${WORK_DIR}/exported-build")
 
 # A previous run's tree would make the export refuse, and -- worse -- could let a stale exported
 # file pass a test the current export would fail.
-file(REMOVE_RECURSE "${WORK_DIR}")
+# CNA's own objects stay from the last run: building them anew wrote more than a gigabyte each time and
+# tested nothing. The game and the configuration start from nothing, as they would for a user.
+file(REMOVE_RECURSE "${_export}" "${_build}/CMakeCache.txt" "${_build}/CMakeFiles")
 file(MAKE_DIRECTORY "${WORK_DIR}")
 
 # ---------------------------------------------------------------------------------------------
