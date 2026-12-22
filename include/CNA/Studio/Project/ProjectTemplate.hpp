@@ -184,7 +184,7 @@ namespace CNA::Studio
      * of a build directory offers the same templates a user gets — which is also what lets CI
      * build every one of them without an install step.
      *
-     * @param executablePath `argv[0]`, or empty when it is not known.
+     * @param executablePath `argv[0]`, or empty for the running program (known on Linux only).
      * @return Directories to search, in order. Ones that do not exist are included; the catalogue
      *         skips them.
      */

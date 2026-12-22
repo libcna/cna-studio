@@ -196,6 +196,17 @@ namespace CNA::Studio
     {
         std::vector<std::string> paths;
 
+#if defined(__linux__)
+        // Whoever does not say where the program is means the running one.
+        std::string running;
+        if (executablePath.empty())
+        {
+            std::error_code code;
+            running = std::filesystem::read_symlink("/proc/self/exe", code).generic_string();
+            executablePath = running;
+        }
+#endif
+
         // Beside the executable, where an installed Studio keeps what it shipped with. Two
         // spellings because a Unix install puts them under `share/` and a self-contained directory
         // puts them next to the binary, and Studio should work when unpacked either way.

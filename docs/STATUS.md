@@ -15,7 +15,7 @@ menu entry.
 | 2 Gameplay, the moving cube | **Works**, in the window too: project, cube, behaviour, a compile error with its place, Play, the cube walks by keyboard, the speed is edited meanwhile, Pause, Step, Stop, a crash (`CnaStudioEditor_behaviour`). The game alone gives the same result (`CnaStudioGameWorkflow`, `CnaGameRunsWithoutStudio`) |
 | 3 Editor workflows | **Works**, with the gaps listed below: assets, materials, prefabs, moving panels, recovery, recent projects, preferences (`CnaStudioEditor_assets`, `_layout`, `_recovery`), and a 2D game made from nothing in the window, played by keyboard, then run alone (`CnaStudioEditor_sprites`) |
 | 4 C++ editing | **Works.** The Code mode has the project's files, tabs, colours, find and replace, search in the project, completion, errors as you type, go to definition and back (`CnaStudioEditor_code`, `CnaStudioEditor_behaviour`). Ctrl+Shift+E opens the project or the file in the user's own editor (`CnaStudioEditor_layout`). An input method is written and not exercised |
-| 5 Hardening | Partly: the SDK, a stripped 18 MB game, verification in a sandbox |
+| 5 Hardening | Partly: a packaged Studio, an idle editor that rests, the SDK, a stripped 18 MB game, verification in a sandbox |
 
 ## Feature parity and new features
 
@@ -40,9 +40,11 @@ menu entry.
 | Prefabs in the editor: create, place, what differs, apply, revert | Tested | same |
 | Panels moved by their tabs, closed, shown again, kept between runs | Tested. A panel cannot float in a window of its own | `CnaStudioEditor_layout` |
 | Unsaved work offered after a crash; recent projects | Tested | `CnaStudioEditor_recovery` |
+| The history as a list; a click goes to that step | Tested | `EditorSessionTests`, `CnaStudioEditor_editing` |
 | Group and ungroup; the 3D view from six sides, with or without perspective | Tested | `EditorSessionTests`, `CnaStudioEditor_editing` |
 | Restart of the running game | Tested | `CnaStudioEditor_behaviour` |
 | Tiles: painting, erasing, filling, taking one, a sheet to choose from; another size of the map keeps every tile in its place | Tested | `EditorSessionTests`, `CnaStudioEditor_tiles` |
+| Studio as a package, `build/package/cna-studio`, 128 MB with the SDK | Tested on Debian 13 in a sandbox without this checkout: opens a project; makes, builds, plays and ships a 2D game | `CnaStudioPackageRunsAlone` |
 | Game > Make Finished Game writes `dist`, which runs without Studio, and removes what the project no longer has | Tested | `CnaStudioEditor_sprites` |
 | Preferences: interface size, external editor, build jobs, rescue copies, reopening the last project | Size, editor and keeping them are tested; build jobs and reopening are written, **not exercised**. The rows of a layout keep their share of the window, so a large interface may leave the picture narrow until View > Reset Layout | `CnaStudioEditor_layout` |
 | Text of a source file: byte-exact files, undo, UTF-8 and UTF-16 positions, tabs, search | Tested | `CodeEditingTests` |
@@ -59,7 +61,6 @@ The old interface can go when this list is empty, or when an entry is given up o
 |---|---|
 | Layers; the values of several entities at once in the Inspector | Several can be selected, moved, copied and deleted |
 | Wireframe, unlit and the other debug views, bounds, pivot | |
-| History as a list | Undo and redo work |
 | Changing the shortcuts | The store for it is shared already |
 | Comparing renderers, capturing a frame, the diagnostics report | |
 | Plugins | |
@@ -99,10 +100,12 @@ cmake -S . -B build -G Ninja -DCNA_STUDIO_WITH_CNA=ON -DCMAKE_BUILD_TYPE=RelWith
 cmake --build build --parallel 3
 cd build && ctest -j 6 -LE slow            # `slow` compiles CNA again, several times
 tools/verify-standalone-game.sh build/sdk  # the shipped game, in a sandbox
+cmake --build build --target cna-game-sdk && cmake --build build --target cna-studio-package
+tools/verify-studio-package.sh build       # the packaged Studio, in a sandbox
 ```
 
-Last results, 2026-12-22, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, CNA enabled: **111 of
-111** CTest cases in 82 s with `-LE slow`, while another build was running.
+Last results, 2026-12-22, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, CNA enabled: **114 of
+114** CTest cases in 112 s with `-LE slow`, while another build was running.
 
 Without CNA, Debug with AddressSanitizer (`build-asan/`, `-DCNA_STUDIO_WITH_CNA=OFF`): **77 of 77**, nothing
 reported, 259 s with three jobs on a busy machine.
@@ -135,4 +138,5 @@ Completion and checking need clangd and the first build, which writes the compil
 ## Next
 
 1. Audio, gamepad and mouse in a running game are written and not exercised.
-2. Milestone 5: packaging, and leaving out the 1.0 interface.
+2. Milestone 5: leaving out the 1.0 interface; trying the package on another distribution. It needs CMake,
+   Ninja and a C++23 compiler there, as for any game project, and the C++ library it was built with or a newer one.

@@ -1191,6 +1191,16 @@ if(TARGET cna-studio-editor-window AND CNA_STUDIO_XVFB_RUN AND X11_XTest_FOUND)
         set_tests_properties(CnaStudioEditor_${_scenario} PROPERTIES TIMEOUT 240 ENVIRONMENT "SDL_VIDEODRIVER=x11;SDL_AUDIODRIVER=dummy")
     endforeach()
     if(TARGET cna-studio-game-e2e)
+        if(CNA_STUDIO_BWRAP)
+            add_test(NAME CnaStudioPackageMakes
+                COMMAND "${CMAKE_SOURCE_DIR}/tools/package-studio.sh" "${CMAKE_BINARY_DIR}")
+            set_tests_properties(CnaStudioPackageMakes PROPERTIES
+                FIXTURES_REQUIRED cna-game-sdk FIXTURES_SETUP cna-studio-package RESOURCE_LOCK cna-studio-heavy-build TIMEOUT 300)
+            add_test(NAME CnaStudioPackageRunsAlone
+                COMMAND "${CMAKE_SOURCE_DIR}/tools/verify-studio-package.sh" "${CMAKE_BINARY_DIR}")
+            set_tests_properties(CnaStudioPackageRunsAlone PROPERTIES
+                FIXTURES_REQUIRED cna-studio-package RESOURCE_LOCK cna-studio-heavy-build TIMEOUT 600)
+        endif()
         # These two build a game, so they share the SDK and take turns with the other heavy builds.
         foreach(_scenario behaviour sprites)
             add_test(NAME CnaStudioEditor_${_scenario}
