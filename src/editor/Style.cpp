@@ -50,6 +50,8 @@ namespace CNA::Studio::Editor
 .code-foot { -fx-padding: 3 8 3 8; -fx-background-color: -fx-background; }
 .code-foot .label:problem { -fx-text-fill: #ff8a80; }
 .dock-mark { -fx-background-color: #3f7fbf60; -fx-border-color: #4f93d6; }
+.floating { -fx-background-color: -fx-background; -fx-border-color: #4f93d6; -fx-border-width: 1; }
+.floating-head { -fx-background-color: #31353c; -fx-padding: 3 4 3 8; }
 .dock-title { -fx-padding: 0 2 0 2; }
 .asset-letters { -fx-background-color: #31353c; -fx-background-radius: 3; -fx-min-width: 26; -fx-min-height: 26; -fx-alignment: center; -fx-font-size: 11px; -fx-text-fill: #b8bec8; }
 .list-cell:missing { -fx-opacity: 0.5; }
@@ -63,7 +65,7 @@ namespace CNA::Studio::Editor
             constexpr std::pair<const char*, const char*> kLight[] = {
                 {"#3a3f47", "#e4e7eb"}, {"#464c56", "#d6dbe1"}, {"#25282d", "#f3f4f6"}, {"#1d2024", "#ffffff"}, {"#202328", "#f7f8fa"}, {"#3f7fbf", "#4b8fd1"}, {"#35618c", "#9cc4ea"},
                 {"#3b4654", "#d5dfea"}, {"#17191c", "#c9ced5"}, {"#31353c", "#e3e6eb"}, {"#b8bec8", "#424a55"}, {"#ffb070", "#a35200"}, {"#ff8a80", "#b3261e"}, {"#8a93a0", "#626c79"},
-                {"#9aa3b0", "#566070"}, {"#454b55", "#d6dbe1"}, {"#7f8896", "#737d8a"}, {"#1b1e22", "#fbfbfc"}, {"#e4e8ee", "#1f242b"}};
+                {"#9aa3b0", "#566070"}, {"#454b55", "#d6dbe1"}, {"#7f8896", "#737d8a"}, {"#1b1e22", "#fbfbfc"}, {"#e4e8ee", "#1f242b"}, {"#4f93d6", "#2f74b8"}};
             for (const auto& [from, to] : kLight) { for (std::size_t at = 0; (at = style.find(from, at)) != std::string::npos; at += 7) { style.replace(at, 7, to); } }
         }
         std::string address = "data:text/css,";

@@ -13,6 +13,7 @@
 #include <CNAUI/scene/control/SplitPane.hpp>
 #include <CNAUI/scene/control/TabPane.hpp>
 #include <CNAUI/scene/input/DragEvent.hpp>
+#include <CNAUI/scene/layout/BorderPane.hpp>
 #include <CNAUI/scene/layout/StackPane.hpp>
 
 #include "CNA/Studio/UiCore/StudioDockTree.hpp"
@@ -50,6 +51,9 @@ namespace CNA::Studio::Editor
         [[nodiscard]] std::vector<std::pair<std::string, std::string>> panels() const;
         [[nodiscard]] bool isShown(const std::string& id) const;
         void setShown(const std::string& id, bool shown);
+        /** @brief Lets the panel float over the others, where it can be moved and sized; Dock on it puts it back. */
+        void lift(const std::string& id);
+        [[nodiscard]] bool isFloating(const std::string& id) const { return !current_.empty() && tree().findFloatingPanel(id) != kInvalidFloatingDock; }
         /** @brief Brings the panel's tab to the front, if the panel is in this arrangement. */
         void select(const std::string& id);
         /** @brief This arrangement as it was in the beginning. */
@@ -87,6 +91,9 @@ namespace CNA::Studio::Editor
         void readBack();
         [[nodiscard]] std::shared_ptr<cnaui::scene::Node> build(StudioDockNodeId id);
         [[nodiscard]] std::shared_ptr<cnaui::scene::Node> buildLeaf(StudioDockNodeId id);
+        [[nodiscard]] std::shared_ptr<cnaui::scene::layout::BorderPane> buildFloating(const std::string& panel);
+        /** @brief Puts the floating panels where they were left, as far as they fit. */
+        void placeFloating();
         [[nodiscard]] bool holdsMain(StudioDockNodeId id) const;
         /** @brief Makes a stored arrangement fit the panels there are. */
         [[nodiscard]] bool adopt(Layout& layout, StudioDockTree tree) const;
@@ -102,6 +109,9 @@ namespace CNA::Studio::Editor
         std::shared_ptr<cnaui::scene::layout::StackPane> node_;
         std::map<StudioDockNodeId, std::shared_ptr<cnaui::scene::control::SplitPane>> splits_;
         std::map<StudioDockNodeId, std::shared_ptr<cnaui::scene::control::TabPane>> tabs_;
+        std::shared_ptr<cnaui::scene::layout::Pane> above_;  ///< Holds the floating panels.
+        std::map<std::string, std::shared_ptr<cnaui::scene::layout::BorderPane>> floating_;
+        std::pair<double, double> grab_;  ///< Where the pointer took hold of the panel it moves or sizes.
         std::shared_ptr<cnaui::scene::layout::StackPane> main_;  ///< Holds the main panel.
         std::shared_ptr<cnaui::scene::control::ContextMenu> menu_;
         std::vector<std::function<void()>> later_;  ///< Nodes are not replaced while one of them handles an event.

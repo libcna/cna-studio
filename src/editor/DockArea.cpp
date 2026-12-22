@@ -5,9 +5,12 @@
 #include <cmath>
 #include <utility>
 
+#include <CNAUI/scene/Cursor.hpp>
+#include <CNAUI/scene/control/Button.hpp>
 #include <CNAUI/scene/control/ContextMenu.hpp>
 #include <CNAUI/scene/control/Label.hpp>
 #include <CNAUI/scene/control/Tab.hpp>
+#include <CNAUI/scene/layout/HBox.hpp>
 
 #include "Widgets.hpp"
 
@@ -62,8 +65,13 @@ namespace CNA::Studio::Editor
     {
         for (const std::string& id : tree.panels()) { if (!panels_.contains(id)) { (void)tree.removePanel(id); } }
         const StudioDockNodeId place = tree.findPanel(layout.main);
-        // The main panel is alone in its place, and nothing floats.
-        if (place == kInvalidDockNode || tree.node(place).panels.size() != 1 || !tree.floating().empty() || !tree.isWellFormed()) { return false; }
+        // The main panel is alone in its place.
+        if (place == kInvalidDockNode || tree.node(place).panels.size() != 1 || !tree.isWellFormed()) { return false; }
+        // Each floats alone here.
+        for (std::size_t i = 0; i < tree.floating().size(); ++i)
+        {
+            while (tree.floating()[i].panels.size() > 1) { const StudioFloatingDock now = tree.floating()[i]; (void)tree.floatPanel(now.panels.back(), now.x + 24.0f, now.y + 24.0f, now.width, now.height); }
+        }
         layout.tree = std::move(tree);
         return true;
     }
@@ -104,7 +112,7 @@ namespace CNA::Studio::Editor
         return found;
     }
 
-    bool DockArea::isShown(const std::string& id) const { return !current_.empty() && tree().findPanel(id) != kInvalidDockNode; }
+    bool DockArea::isShown(const std::string& id) const { return !current_.empty() && (tree().findPanel(id) != kInvalidDockNode || isFloating(id)); }
 
     void DockArea::setShown(const std::string& id, bool shown)
     {
@@ -137,7 +145,7 @@ namespace CNA::Studio::Editor
 
     void DockArea::select(const std::string& id)
     {
-        if (!isShown(id)) { return; }
+        if (!isShown(id) || isFloating(id)) { return; }
         const StudioDockNodeId leaf = tree().findPanel(id);
         const auto shown = tabs_.find(leaf);
         const auto& panels = tree().node(leaf).panels;
@@ -177,6 +185,9 @@ namespace CNA::Studio::Editor
         // A panel's node has one parent, so it leaves the old one before it is given to another.
         for (const auto& [id, pane] : tabs_) { for (const TabPtr& tab : pane->getTabs().asVector()) { tab->setContent(nullptr); } }
         for (const auto& [id, pane] : splits_) { pane->getItems().clear(); }
+        for (const auto& [id, frame] : floating_) { frame->setCenter(nullptr); }
+        if (above_ != nullptr) { above_->getChildren().clear(); }
+        floating_.clear();
         node_->getChildren().clear();
         for (auto& [id, panel] : panels_) { panel.label = nullptr; }
         tabs_.clear();
@@ -189,6 +200,95 @@ namespace CNA::Studio::Editor
         if (main_ != nullptr) { main_->getChildren().clear(); }
         takeDown();
         node_->getChildren().add(build(tree().root()));
+        above_ = std::make_shared<scene::layout::Pane>();
+        above_->setPickOnBounds(false);
+        node_->getChildren().add(above_);
+        for (const StudioFloatingDock& one : tree().floating())
+        {
+            floating_[one.panels.front()] = buildFloating(one.panels.front());
+            above_->getChildren().add(floating_.at(one.panels.front()));
+        }
+        placeFloating();
+    }
+
+    void DockArea::lift(const std::string& id)
+    {
+        if (id == layouts_.at(current_).main || !isShown(id) || isFloating(id)) { return; }
+        readBack();
+        // Each a little beside the last, so that none hides another.
+        const float step = 28.0f * static_cast<float>(tree().floating().size() % 6 + 1);
+        (void)tree().floatPanel(id, static_cast<float>(node_->getWidth()) * 0.3f + step, static_cast<float>(node_->getHeight()) * 0.15f + step);
+        rebuild();
+    }
+
+    void DockArea::placeFloating()
+    {
+        // The place is the user's; a small window shows the panel at its edge without forgetting it.
+        const double width = node_->getWidth(), height = node_->getHeight();
+        for (const StudioFloatingDock& one : tree().floating())
+        {
+            const auto found = floating_.find(one.panels.front());
+            if (found == floating_.end()) { continue; }
+            const double w = width > 0 ? std::min<double>(one.width, width) : one.width, h = height > 0 ? std::min<double>(one.height, height) : one.height;
+            found->second->setPrefSize(w, h);
+            found->second->relocate(width > 0 ? std::clamp<double>(one.x, 0.0, width - w) : one.x, height > 0 ? std::clamp<double>(one.y, 0.0, height - h) : one.y);
+        }
+    }
+
+    std::shared_ptr<scene::layout::BorderPane> DockArea::buildFloating(const std::string& id)
+    {
+        Panel& panel = panels_.at(id);
+        auto frame = styled(std::make_shared<scene::layout::BorderPane>(), "floating");
+        frame->setId("floating/" + id);
+        panel.label = styled(std::make_shared<Label>(panel.title), "panel-title");
+        panel.label->setId("panel/" + id);
+        auto gap = std::make_shared<scene::layout::Region>();
+        scene::layout::HBox::setHgrow(gap, scene::layout::Priority::ALWAYS);
+        auto dock = styled(std::make_shared<Button>("Dock"), "flat");
+        dock->setId("dock/" + id);
+        dock->setOnAction([this, id](event::ActionEvent&) { later_.push_back([this, id] { setShown(id, false); setShown(id, true); }); });
+        auto head = styled(std::make_shared<scene::layout::HBox>(4, panel.label, gap, dock), "floating-head");
+        head->setAlignment(geometry::Pos::CENTER_LEFT);
+        auto grip = styled(std::make_shared<Label>("\u25e2"), "grip");
+        grip->setId("size/" + id);
+        grip->setCursor(scene::Cursor::SE_RESIZE);
+        auto foot = std::make_shared<scene::layout::HBox>(grip);
+        foot->setAlignment(geometry::Pos::CENTER_RIGHT);
+        frame->setTop(head);
+        frame->setCenter(panel.content);
+        frame->setBottom(foot);
+
+        const auto mine = [this, id]() -> StudioFloatingDock* {
+            const std::size_t at = tree().findFloatingPanel(id);
+            return at == kInvalidFloatingDock ? nullptr : &tree().floatingAt(at);
+        };
+        (void)frame->addEventFilter(MouseEvent::MOUSE_PRESSED, [this, id, raw = frame.get()](MouseEvent&) {
+            (void)tree().raiseFloating(tree().findFloatingPanel(id));
+            raw->toFront();
+        });
+        head->setOnMousePressed([this, mine, raw = frame.get()](MouseEvent& event) {
+            // From where it is seen, which in a small window is not where it was left.
+            if (StudioFloatingDock* one = mine()) { one->x = static_cast<float>(raw->getLayoutX()); one->y = static_cast<float>(raw->getLayoutY()); grab_ = {event.getSceneX() - one->x, event.getSceneY() - one->y}; }
+            event.consume();
+        });
+        head->setOnMouseDragged([this, mine](MouseEvent& event) {
+            if (StudioFloatingDock* one = mine()) { one->x = static_cast<float>(event.getSceneX() - grab_.first); one->y = static_cast<float>(event.getSceneY() - grab_.second); placeFloating(); }
+            event.consume();
+        });
+        grip->setOnMousePressed([this, mine](MouseEvent& event) {
+            if (const StudioFloatingDock* one = mine()) { grab_ = {event.getSceneX() - one->width, event.getSceneY() - one->height}; }
+            event.consume();
+        });
+        grip->setOnMouseDragged([this, mine](MouseEvent& event) {
+            if (StudioFloatingDock* one = mine())
+            {
+                one->width = static_cast<float>(std::max(event.getSceneX() - grab_.first, 160.0));
+                one->height = static_cast<float>(std::max(event.getSceneY() - grab_.second, 100.0));
+                placeFloating();
+            }
+            event.consume();
+        });
+        return frame;
     }
 
     void DockArea::readBack()
@@ -272,7 +372,8 @@ namespace CNA::Studio::Editor
             pane->setOnContextMenuRequested([this, raw = pane.get(), tabUnder](ContextMenuEvent& event) {
                 const std::string name = tabUnder(event);
                 if (name.empty()) { return; }
-                menu_ = std::make_shared<ContextMenu>(menuItem("Hide " + panels_.at(name).title, "hide-panel", "", [this, name] { later_.push_back([this, name] { setShown(name, false); }); }),
+                menu_ = std::make_shared<ContextMenu>(menuItem("Float", "float-panel", "", [this, name] { later_.push_back([this, name] { lift(name); }); }),
+                                                      menuItem("Hide " + panels_.at(name).title, "hide-panel", "", [this, name] { later_.push_back([this, name] { setShown(name, false); }); }),
                                                       menuItem("Reset Layout", "", "", [this] { later_.push_back([this] { reset(); }); }));
                 menu_->show(*raw, event.getScreenX(), event.getScreenY());
                 event.consume();
@@ -356,6 +457,7 @@ namespace CNA::Studio::Editor
     void DockArea::update()
     {
         for (const std::function<void()>& action : std::exchange(later_, {})) { action(); }
+        placeFloating();
         const auto now = std::chrono::steady_clock::now();
         if (now - checked_ < std::chrono::seconds{2}) { return; }
         checked_ = now;

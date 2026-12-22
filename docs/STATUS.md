@@ -52,7 +52,7 @@ menu entry.
 | Moving and turning along the entity's own axes; the grid can be hidden | Tested; the grid only by use | `EditorSessionTests` |
 | Mouse as in Maya or Blender, speed of flying, direction of the wheel | Tested; the speed only by use | `EditorSessionTests` |
 | Light colours | Tested, looked at | `CnaStudioEditor_layout` |
-| Named layouts | Tested | `CnaStudioEditor_layout` |
+| Named layouts; panels that float over the others inside the window | Tested | `CnaStudioEditor_layout` |
 | Loading the scene anew in the running game | Written; from the menu not tested | `GameWorkflowE2E` tests the message |
 | The history as a list; a click goes to that step | Tested | `EditorSessionTests`, `CnaStudioEditor_editing` |
 | Group and ungroup; the 3D view from six sides, with or without perspective | Tested | `EditorSessionTests`, `CnaStudioEditor_editing` |
@@ -69,13 +69,13 @@ menu entry.
 
 ## What the 1.0 interface has and the new editor does not
 
-The old interface can go when this list is empty, or when an entry is given up on purpose.
+Nothing that works. Two things look as if they were missing:
 
-| Missing in the new editor | Note |
-|---|---|
-| Environment maps, a picture of the surroundings that a shiny surface mirrors | The asset can be made and drawn in 1.0; the gameplay runtime does not know it |
-| Panels in windows of their own | One window is a decision; panels can be moved, hidden and kept as named layouts |
-| Pictures, dragging, context menus and keys in a plugin's panel | The rest of a panel works, see above |
+- A scene's sky (`.cnaenv`, in the scene's `environment`) is drawn and lights the scene in neither. CNA
+  dropped what 1.0 drew it with; 1.0 still offers the setting. Its values are read and kept. The next
+  rendering work here.
+- A plugin's panel cannot show pictures, take drops or open context menus. 1.0's native interface did not
+  draw such panels at all.
 
 ## Cost of the idle editor
 

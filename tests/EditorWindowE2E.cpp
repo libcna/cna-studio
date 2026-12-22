@@ -742,6 +742,25 @@ namespace
         hand.click("layout/Mine");
         hand.until("and comes back with the kept layout", [&] { return editor.window().dock().isShown("inspector"); });
 
+        // A panel over the others.
+        hand.click(hand.find("the Console's tab", Hand::id("panel/console")), 3);
+        hand.click("float-panel");
+        hand.until("a panel floats", [&] { return editor.window().dock().isFloating("console") && areaOf("floating/console").getWidth() > 300; });
+        hand.frames(3);
+        const auto before_ = hand.ask([&] { return areaOf("floating/console"); });
+        const auto title = hand.find("its title", Hand::id("panel/console"));
+        hand.drag(title, {title.first - 150, title.second + 60});
+        hand.until("it is moved by its title", [&] {
+            const auto now = areaOf("floating/console");
+            return std::abs(now.getMinX() - before_.getMinX() + 150) < 12 && std::abs(now.getMinY() - before_.getMinY() - 60) < 12;
+        });
+        const auto corner = hand.find("its corner", Hand::id("size/console"));
+        hand.drag(corner, {corner.first + 90, corner.second + 40});
+        hand.until("and sized by its corner", [&] { return std::abs(areaOf("floating/console").getWidth() - before_.getWidth() - 90) < 12; });
+        hand.shoot("floating");
+        hand.click("dock/console");
+        hand.until("and docks again", [&] { return editor.window().dock().isShown("console") && !editor.window().dock().isFloating("console"); });
+
         hand.clickText("_Edit");
         hand.click("preferences");
         hand.click("pref-theme");
