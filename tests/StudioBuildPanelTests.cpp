@@ -319,8 +319,8 @@ CNA_STUDIO_TEST(TheRendererListOffersOnlyWhatCnaWillConfigureForTheChosenSystem)
     harness.settle();
 
     CNA_STUDIO_EXPECT(isRendererAvailableOn("opengles3", StudioTargetOs::Linux));
-    CNA_STUDIO_EXPECT(!isRendererAvailableOn("directx11", StudioTargetOs::Linux));
-    CNA_STUDIO_EXPECT(isRendererAvailableOn("directx11", StudioTargetOs::Windows));
+    CNA_STUDIO_EXPECT(!isRendererAvailableOn("directx9", StudioTargetOs::Linux));
+    CNA_STUDIO_EXPECT(isRendererAvailableOn("directx9", StudioTargetOs::Windows));
 }
 
 CNA_STUDIO_TEST(ChangingAnAxisReachesTheProjectRatherThanThePanel)
@@ -426,7 +426,7 @@ CNA_STUDIO_TEST(TheBuildButtonIsRefusedWhenTheProfileCannotBeBuilt)
 
     std::vector<StudioTargetProfile> profiles = harness.context.getProject().getTargetProfiles();
     profiles.front().os = StudioTargetOs::Linux;
-    profiles.front().renderer = "directx11";
+    profiles.front().renderer = "directx9";
     harness.context.getProject().setTargetProfiles(profiles);
     harness.settle();
 

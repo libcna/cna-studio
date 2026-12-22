@@ -60,26 +60,23 @@ namespace CNA::Studio
         const std::vector<RendererOsGate>& rendererOsGates()
         {
             static const std::vector<RendererOsGate> gates = {
-                {{"directx1", "directx2", "directx3", "directx5", "directx6", "directx7",
-                  "directx8", "directx9", "directx10", "directx11", "directx12", "direct2d",
-                  "glide", "gdi"},
+                {{"directx9"},
                  {StudioTargetOs::Windows},
-                 "d3d and ddraw headers exist only on Windows; CNA makes this a hard configure "
-                 "error rather than failing later"},
+                 "d3d9.h exists only on Windows; CNA makes this a hard configure error rather than failing later"},
 
-                {{"canvas", "html_dom", "svg_dom", "pixijs", "webgl1", "webgl2"},
+                {{"webgl2"},
                  {StudioTargetOs::Web},
-                 "these render through browser APIs -- the DOM, HTML canvas or WebGL -- which do "
-                 "not exist outside a browser"},
+                 "WebGL is a browser API and does not exist outside a browser"},
 
-                {{"opengles2", "opengles3", "opengl33", "magnum"},
+                {{"opengles3", "opengl33"},
                  {StudioTargetOs::Linux, StudioTargetOs::Windows, StudioTargetOs::MacOs,
-                  StudioTargetOs::Android, StudioTargetOs::IOs},
-                 "a native GL renderer; for a browser build CNA wants WEBGL1 or WEBGL2"},
+                  StudioTargetOs::Android},
+                 "a native GL renderer; for a browser build CNA wants WEBGL2, and for iOS SDLGPU or SOFTWARE"},
 
-                {{"nanovg", "rlgl"},
-                 {StudioTargetOs::Linux, StudioTargetOs::Windows, StudioTargetOs::MacOs},
-                 "needs a real desktop OpenGL context, which CNA supports on desktop only"},
+                {{"webgpu", "headless", "stub", "fna3d"},
+                 {StudioTargetOs::Linux, StudioTargetOs::Windows, StudioTargetOs::MacOs,
+                  StudioTargetOs::Android, StudioTargetOs::Web},
+                 "for iOS, CNA builds only SDLGPU and SOFTWARE"},
             };
             return gates;
         }
@@ -396,6 +393,11 @@ namespace CNA::Studio
 
     bool isRendererAvailableOn(std::string_view renderer, StudioTargetOs os, std::string* outReason)
     {
+        if (findRenderer(renderer) == nullptr)
+        {
+            if (outReason != nullptr) { *outReason = "CNA has no such renderer"; }
+            return false;
+        }
         const std::string key = lowered(renderer);
         for (const RendererOsGate& gate : rendererOsGates())
         {
@@ -421,7 +423,8 @@ namespace CNA::Studio
         StudioProfileValidation validation;
 
         // --- Renderer ---------------------------------------------------------------------------
-        if (const RendererAlias* alias = findLegacyRendererAlias(profile.renderer))
+        const RendererAlias* alias = findLegacyRendererAlias(profile.renderer);
+        if (alias != nullptr && !alias->replacement.empty())
         {
             // Migrated and *told*. Silently substituting would change which renderer the user's
             // game ships on; silently failing would make an old project look corrupt.
@@ -429,13 +432,16 @@ namespace CNA::Studio
                 "'" + profile.renderer + "' no longer exists in CNA and has been changed to '"
                 + std::string{alias->replacement} + "'. " + std::string{alias->reason});
             profile.renderer = std::string{alias->replacement};
+            alias = nullptr;
         }
 
         const RendererInfo* renderer = findRenderer(profile.renderer);
         if (renderer == nullptr)
         {
+            // The name stays as written: the choice of another is the user's.
             add(validation, StudioProfileSeverity::Error, "renderer",
-                "CNA has no renderer called '" + profile.renderer + "'.");
+                alias != nullptr ? "'" + profile.renderer + "' cannot be built. " + std::string{alias->reason} + " Choose another."
+                                 : "CNA has no renderer called '" + profile.renderer + "'.");
         }
         else
         {
@@ -453,12 +459,6 @@ namespace CNA::Studio
                 add(validation, StudioProfileSeverity::Error, "renderer",
                     "CNA cannot build the " + std::string{renderer->displayName} + " renderer for "
                     + std::string{studioTargetOsDisplayName(profile.os)} + ": " + reason + ".");
-            }
-            if (profile.renderer == "glide" && profile.architecture != StudioArchitecture::X86)
-            {
-                add(validation, StudioProfileSeverity::Error, "architecture",
-                    "The Glide renderer targets the 32-bit x86 Glide ABI; CNA refuses to build it "
-                    "for " + std::string{studioArchitectureName(profile.architecture)} + ".");
             }
         }
 

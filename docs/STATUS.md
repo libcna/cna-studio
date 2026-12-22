@@ -104,5 +104,4 @@ Completion and checking need clangd and the first build, which writes the compil
 
 ## Next
 
-1. The renderer catalogue (`RendererCatalog.cpp`) lists 50 renderers; the pinned CNA 0.3.0 has 10. Studio must not offer the others.
-2. Check by picture: normal, emissive and roughness maps, fog, tilemaps.
+1. Check by picture: normal, emissive and roughness maps, fog, tilemaps.

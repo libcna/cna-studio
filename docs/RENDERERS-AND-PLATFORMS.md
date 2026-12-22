@@ -2,7 +2,7 @@
 
 `plan.md` `CORE-09` (`STUDIO-29006`).
 
-What the model *is* — two axes, fifty renderer identities, a runtime capability profile — is
+What the model *is* — two axes, CNA's renderer identities, a runtime capability profile — is
 [`ARCHITECTURE.md`](ARCHITECTURE.md) §2 to §4, and this document does not repeat it. What is here
 is the part a contributor needs: **where each piece of it lives, what is allowed to know what, and
 which guard fails when you get it wrong.**
@@ -45,10 +45,10 @@ a Vulkan game, and a Studio that refused would be wrong.
 
 CNA adds one; Studio finds out. In order:
 
-1. **Do nothing first.** `TheRendererCatalogueClassifiesEveryAuditedCnaRenderer` fails,
+1. **Do nothing first.** `TheCataloguesAreThoseOfTheCnaThisBuildUses` fails in a build with CNA. Copy
+   the identity into the audited list; `TheRendererCatalogueClassifiesEveryAuditedCnaRenderer` then fails,
    naming the identity — and `TheRendererCatalogueClaimsNothingCnaDoesNotHave` fails from the
-   other direction if you ever classify one CNA does not have. That failure *is* the notification, and it is why Studio does not keep a
-   copy of CNA's list that somebody has to remember to update.
+   other direction if you ever classify one CNA does not have. That failure *is* the notification.
 2. **Classify it in the catalogue** — its family, and the operating systems CNA will configure it
    on. The gate table is transcribed from `cmake/RendererSelection.cmake`, and
    `TheRendererGateTranscriptionStillMatchesCnasOwnConfigureRules` reads CNA's own file and

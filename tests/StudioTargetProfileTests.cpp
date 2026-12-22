@@ -137,7 +137,7 @@ CNA_STUDIO_TEST(ARendererCnaCannotBuildForTheTargetIsAnErrorNamingCnasReason)
     // configure error. Studio says so before the build rather than after it.
     StudioTargetProfile profile = StudioTargetProfile::defaults();
     profile.os = StudioTargetOs::Linux;
-    profile.renderer = "directx11";
+    profile.renderer = "directx9";
 
     const StudioProfileValidation validation = validateStudioTargetProfile(profile);
     CNA_STUDIO_EXPECT(!validation.isBuildable());
@@ -165,22 +165,7 @@ CNA_STUDIO_TEST(BrowserOnlyAndNativeOnlyRenderersAreBothGated)
     // CNA does not state.
     CNA_STUDIO_EXPECT(isRendererAvailableOn("software", StudioTargetOs::Linux));
     CNA_STUDIO_EXPECT(isRendererAvailableOn("software", StudioTargetOs::Web));
-    CNA_STUDIO_EXPECT(isRendererAvailableOn("vulkan", StudioTargetOs::Android));
-}
-
-CNA_STUDIO_TEST(GlideIsGatedOnTheArchitectureCnaGatesItOn)
-{
-    StudioTargetProfile profile = StudioTargetProfile::defaults();
-    profile.os = StudioTargetOs::Windows;
-    profile.renderer = "glide";
-    profile.architecture = StudioArchitecture::X86_64;
-
-    const StudioProfileValidation validation = validateStudioTargetProfile(profile);
-    CNA_STUDIO_EXPECT(!validation.isBuildable());
-    CNA_STUDIO_EXPECT(problemOn(validation, "architecture") != nullptr);
-
-    profile.architecture = StudioArchitecture::X86;
-    CNA_STUDIO_EXPECT(validateStudioTargetProfile(profile).isBuildable());
+    CNA_STUDIO_EXPECT(isRendererAvailableOn("webgpu", StudioTargetOs::Android));
 }
 
 CNA_STUDIO_TEST(WebAssemblyAndWebGoTogetherOrNotAtAll)
@@ -249,10 +234,11 @@ CNA_STUDIO_TEST(ARendererThatCannotHostStudioIsStillAValidGameTarget)
     // functionality has every right to ship on a renderer Studio's own UI could never run on, and
     // the day those two decisions share a code path is the day a user is told they cannot build
     // for a platform because the tool could not run on it.
-    std::size_t checked = 0;
+    std::size_t checked = 0, expected = 0;
     for (const RendererInfo& renderer : getKnownRenderers())
     {
         if (renderer.hostSupport == RendererHostSupport::StudioHost) { continue; }
+        ++expected;
 
         StudioTargetProfile profile = StudioTargetProfile::defaults();
         profile.renderer = std::string{renderer.commandLineName};
@@ -267,7 +253,6 @@ CNA_STUDIO_TEST(ARendererThatCannotHostStudioIsStillAValidGameTarget)
             profile.os = os;
             profile.architecture = os == StudioTargetOs::Web ? StudioArchitecture::Wasm32
                                                              : StudioArchitecture::X86_64;
-            if (profile.renderer == "glide") { profile.architecture = StudioArchitecture::X86; }
 
             const StudioProfileValidation validation = validateStudioTargetProfile(profile);
             if (!validation.isBuildable())
@@ -281,7 +266,8 @@ CNA_STUDIO_TEST(ARendererThatCannotHostStudioIsStillAValidGameTarget)
             break;
         }
     }
-    CNA_STUDIO_EXPECT(checked > 20);
+    // Each of them can be built somewhere.
+    CNA_STUDIO_EXPECT(expected > 0 && checked == expected);
 }
 
 CNA_STUDIO_TEST(TheTargetProfileNeverConsultsTheHostCapabilityContract)
@@ -306,7 +292,7 @@ CNA_STUDIO_TEST(TheTargetProfileNeverConsultsTheHostCapabilityContract)
 CNA_STUDIO_TEST(AProfileTranslatesToTheCMakeArgumentsStudioWouldRun)
 {
     StudioTargetProfile profile = StudioTargetProfile::defaults();
-    profile.renderer = "vulkan";
+    profile.renderer = "webgpu";
     profile.platform = "sdl3";
     profile.configuration = StudioBuildConfiguration::RelWithDebInfo;
     profile.setFeature("net", true);
@@ -317,7 +303,7 @@ CNA_STUDIO_TEST(AProfileTranslatesToTheCMakeArgumentsStudioWouldRun)
     CNA_STUDIO_EXPECT(has(arguments, "-DCMAKE_BUILD_TYPE=RelWithDebInfo"));
     // Upper case, because that is how CNA spells its identities; Studio stores them lower case
     // because that is how a user types them, and converts in exactly one place.
-    CNA_STUDIO_EXPECT(has(arguments, "-DCNA_GRAPHICS_RENDERER=VULKAN"));
+    CNA_STUDIO_EXPECT(has(arguments, "-DCNA_GRAPHICS_RENDERER=WEBGPU"));
     CNA_STUDIO_EXPECT(has(arguments, "-DCNA_PLATFORM=SDL3"));
 
     // Every known feature, on *or off*, explicitly. Passing only the enabled ones lets a stale
@@ -420,7 +406,7 @@ CNA_STUDIO_TEST(AProfileRoundTripsThroughJson)
     profile.name = "Windows 32-bit";
     profile.os = StudioTargetOs::Windows;
     profile.architecture = StudioArchitecture::X86;
-    profile.platform = "sdl2";
+    profile.platform = "headless";
     profile.renderer = "directx9";
     profile.configuration = StudioBuildConfiguration::MinSizeRel;
     profile.setFeature("cnaext", true);
@@ -462,13 +448,13 @@ CNA_STUDIO_TEST(AProjectWithNoProfilesMigratesItsOneRendererIntoOne)
     JsonValue json = JsonValue::makeObject();
     json.set("formatVersion", JsonValue{Project::kFormatVersion});
     json.set("name", JsonValue{"OldGame"});
-    json.set("defaultGraphicsBackend", JsonValue{"vulkan"});
+    json.set("defaultGraphicsBackend", JsonValue{"webgpu"});
 
     Project project;
     const ProjectLoadResult result = project.loadFromJson(json);
     CNA_STUDIO_EXPECT(result.succeeded);
     CNA_STUDIO_EXPECT_EQ(project.getTargetProfiles().size(), std::size_t{1});
-    CNA_STUDIO_EXPECT_EQ(project.getActiveTargetProfile().renderer, std::string{"vulkan"});
+    CNA_STUDIO_EXPECT_EQ(project.getActiveTargetProfile().renderer, std::string{"webgpu"});
 
     bool explained = false;
     for (const std::string& warning : result.warnings)
@@ -488,14 +474,14 @@ CNA_STUDIO_TEST(ProjectProfilesRoundTripAndKeepTheLegacyFieldInStep)
     StudioTargetProfile windows = StudioTargetProfile::defaults();
     windows.name = "Windows";
     windows.os = StudioTargetOs::Windows;
-    windows.renderer = "directx11";
+    windows.renderer = "directx9";
 
     CNA_STUDIO_EXPECT(project.setTargetProfiles({desktop, windows}));
     CNA_STUDIO_EXPECT(project.setActiveTargetProfileIndex(1));
 
     // `defaultGraphicsBackend` is a serialized contract the player's discovery depends on, so it
     // follows the active profile rather than becoming a second place the renderer is decided.
-    CNA_STUDIO_EXPECT_EQ(project.getDefaultGraphicsBackend(), std::string{"directx11"});
+    CNA_STUDIO_EXPECT_EQ(project.getDefaultGraphicsBackend(), std::string{"directx9"});
 
     Project reloaded;
     const ProjectLoadResult result = reloaded.loadFromJson(project.toJson());
@@ -555,9 +541,7 @@ CNA_STUDIO_TEST(EveryGatedRendererNameIsARendererCnaActuallyHas)
     }
 
     // And each name Studio gates must be one CNA has, or the gate is protecting nothing.
-    for (const char* gated : {"directx11", "directx12", "directx9", "direct2d", "glide", "gdi",
-                              "canvas", "html_dom", "svg_dom", "webgl1", "webgl2",
-                              "opengles2", "opengles3", "opengl33", "magnum"})
+    for (const char* gated : {"directx9", "webgl2", "opengles3", "opengl33"})
     {
         if (findRenderer(gated) == nullptr)
         {
@@ -636,15 +620,15 @@ CNA_STUDIO_TEST(TheBuildRequestComesFromTheActiveProfileAndSetsTheVariablesCnaHa
 {
     Project project;
     StudioTargetProfile profile = StudioTargetProfile::defaults();
-    profile.name = "Vulkan";
-    profile.renderer = "vulkan";
+    profile.name = "WebGPU";
+    profile.renderer = "webgpu";
     profile.platform = "sdl3";
     profile.configuration = StudioBuildConfiguration::Debug;
     profile.setFeature("net", true);
     CNA_STUDIO_EXPECT(project.setTargetProfiles({profile}));
 
     const BuildRequest request = makeBuildRequestFromActiveProfile(project);
-    CNA_STUDIO_EXPECT_EQ(request.graphicsBackend, std::string{"VULKAN"});
+    CNA_STUDIO_EXPECT_EQ(request.graphicsBackend, std::string{"WEBGPU"});
     CNA_STUDIO_EXPECT_EQ(request.platform, std::string{"SDL3"});
     CNA_STUDIO_EXPECT_EQ(request.configuration, std::string{"Debug"});
     CNA_STUDIO_EXPECT(!request.extraDefinitions.empty());
@@ -674,7 +658,7 @@ CNA_STUDIO_TEST(TheBuildRequestComesFromTheActiveProfileAndSetsTheVariablesCnaHa
         if (step.description != "Configure") { continue; }
         for (const std::string& argument : step.arguments) { configure += argument + " "; }
     }
-    CNA_STUDIO_EXPECT(configure.find("-DCNA_GRAPHICS_RENDERER=VULKAN") != std::string::npos);
+    CNA_STUDIO_EXPECT(configure.find("-DCNA_GRAPHICS_RENDERER=WEBGPU") != std::string::npos);
     CNA_STUDIO_EXPECT(configure.find("-DCNA_PLATFORM=SDL3") != std::string::npos);
     CNA_STUDIO_EXPECT(configure.find("-DCNA_GRAPHICS_BACKEND=") == std::string::npos);
 

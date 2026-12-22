@@ -77,7 +77,7 @@ CNA_STUDIO_TEST(ProjectRoundTripsThroughAFile)
     const std::string path = (directory / "MyGame.cnaproject").generic_string();
 
     Project original = Project::createDefault("MyGame", directory.generic_string());
-    original.setDefaultGraphicsBackend("vulkan");
+    original.setDefaultGraphicsBackend("webgpu");
     original.setModules({"cna-core", "cna-graphics-2d", "cna-audio"});
     original.setTargetPlatforms({"linux-x64", "windows-x64"});
 
@@ -91,7 +91,7 @@ CNA_STUDIO_TEST(ProjectRoundTripsThroughAFile)
     CNA_STUDIO_EXPECT_EQ(result.warnings.size(), std::size_t{0});
     CNA_STUDIO_EXPECT_EQ(restored.getName(), std::string{"MyGame"});
     CNA_STUDIO_EXPECT(restored.getKind() == ProjectKind::CnaNative);
-    CNA_STUDIO_EXPECT_EQ(restored.getDefaultGraphicsBackend(), std::string{"vulkan"});
+    CNA_STUDIO_EXPECT_EQ(restored.getDefaultGraphicsBackend(), std::string{"webgpu"});
     CNA_STUDIO_EXPECT_EQ(restored.getModules().size(), std::size_t{3});
     CNA_STUDIO_EXPECT_EQ(restored.getStartupScene(), std::string{"Scenes/MainMenu.cnascene"});
     CNA_STUDIO_EXPECT_EQ(restored.getRootPath(), directory.generic_string());
@@ -254,11 +254,11 @@ CNA_STUDIO_TEST(RendererIdentitiesAndCommandLineNamesAreUnique)
 
 CNA_STUDIO_TEST(RendererLookupIsCaseInsensitiveOverBothSpellings)
 {
-    CNA_STUDIO_EXPECT(findRenderer("vulkan") != nullptr);
-    CNA_STUDIO_EXPECT(findRenderer("VULKAN") != nullptr);
-    CNA_STUDIO_EXPECT(findRenderer("Vulkan") != nullptr);
-    CNA_STUDIO_EXPECT(findRenderer("SDL_RENDERER") != nullptr);
-    CNA_STUDIO_EXPECT(findRenderer("sdlrenderer") != nullptr);
+    CNA_STUDIO_EXPECT(findRenderer("opengles3") != nullptr);
+    CNA_STUDIO_EXPECT(findRenderer("OPENGLES3") != nullptr);
+    CNA_STUDIO_EXPECT(findRenderer("OpenGLES3") != nullptr);
+    CNA_STUDIO_EXPECT(findRenderer("SDLGPU") != nullptr);
+    CNA_STUDIO_EXPECT(findRenderer("sdlgpu") != nullptr);
     CNA_STUDIO_EXPECT(findRenderer("no-such-renderer") == nullptr);
 }
 
@@ -266,19 +266,15 @@ CNA_STUDIO_TEST(StudioHostSupportIsAStricterQuestionThanRunningAGame)
 {
     // A renderer that cannot host Studio is still a perfectly good game target. Conflating the two
     // would deny a 2D game a 2D renderer because Studio's own viewport happens to be 3D.
-    CNA_STUDIO_EXPECT(findRenderer("vulkan")->hostSupport == RendererHostSupport::StudioHost);
+    CNA_STUDIO_EXPECT(findRenderer("opengles3")->hostSupport == RendererHostSupport::StudioHost);
     CNA_STUDIO_EXPECT(findRenderer("opengl33")->hostSupport == RendererHostSupport::StudioHost);
-
-    // 2D-only: it can draw the UI but not the 3D viewport, so it cannot host Studio -- and it is
-    // still a first-class target for a 2D game.
-    CNA_STUDIO_EXPECT(findRenderer("sdlrenderer")->hostSupport == RendererHostSupport::PreviewOnly);
 
     // A CPU rasterizer is a fine reference renderer and a hopeless interactive host.
     CNA_STUDIO_EXPECT(findRenderer("software")->hostSupport == RendererHostSupport::PreviewOnly);
 
     // Historical and browser-only renderers are exactly why the player is a separate process.
-    CNA_STUDIO_EXPECT(findRenderer("directx3")->hostSupport == RendererHostSupport::PreviewOnly);
-    CNA_STUDIO_EXPECT(findRenderer("canvas")->hostSupport == RendererHostSupport::RuntimeOnly);
+    CNA_STUDIO_EXPECT(findRenderer("directx9")->hostSupport == RendererHostSupport::PreviewOnly);
+    CNA_STUDIO_EXPECT(findRenderer("webgl2")->hostSupport == RendererHostSupport::RuntimeOnly);
     CNA_STUDIO_EXPECT(findRenderer("headless")->hostSupport == RendererHostSupport::RuntimeOnly);
 }
 
@@ -286,9 +282,13 @@ CNA_STUDIO_TEST(AtLeastOneRendererCanHostStudioOnEachMajorDesktopPlatform)
 {
     // If this ever fails, Studio cannot be run at all on some platform -- which is worth failing
     // loudly for rather than discovering when someone tries to build it there.
-    CNA_STUDIO_EXPECT(findRenderer("vulkan")->hostSupport == RendererHostSupport::StudioHost);
-    CNA_STUDIO_EXPECT(findRenderer("directx12")->hostSupport == RendererHostSupport::StudioHost);
-    CNA_STUDIO_EXPECT(findRenderer("metal")->hostSupport == RendererHostSupport::StudioHost);
+    for (const StudioTargetOs os : {StudioTargetOs::Linux, StudioTargetOs::Windows, StudioTargetOs::MacOs})
+    {
+        const std::vector<RendererInfo>& all = getKnownRenderers();
+        CNA_STUDIO_EXPECT(std::any_of(all.begin(), all.end(), [&](const RendererInfo& renderer) {
+            return renderer.hostSupport == RendererHostSupport::StudioHost && isRendererAvailableOn(renderer.commandLineName, os);
+        }));
+    }
 }
 
 CNA_STUDIO_TEST(ThePlatformCatalogueSeparatesPlatformFromRenderer)
@@ -327,8 +327,55 @@ CNA_STUDIO_TEST(TheAuditRecordsWhichCnaItWasTakenFrom)
     CNA_STUDIO_EXPECT(!getAuditedCnaCommit().empty());
     CNA_STUDIO_EXPECT_EQ(getAuditedCnaCommit().size(), std::size_t{40});
     CNA_STUDIO_EXPECT(!getAuditedCnaBranch().empty());
-    CNA_STUDIO_EXPECT(getAuditedCnaRendererIdentities().size() > 40);
 }
+
+CNA_STUDIO_TEST(ARendererThatCnaDroppedIsNamedAndLeftToTheUser)
+{
+    for (const char* gone : {"vulkan", "VULKAN", "sdlrenderer", "SDL_RENDERER", "directx11", "d3d11", "html_dom", "bgfx"})
+    {
+        CNA_STUDIO_EXPECT(findRenderer(gone) == nullptr);
+        StudioTargetProfile profile = StudioTargetProfile::defaults();
+        profile.renderer = gone;
+        const StudioProfileValidation validation = validateStudioTargetProfile(profile);
+        CNA_STUDIO_EXPECT(!validation.isBuildable());
+        CNA_STUDIO_EXPECT(profile.renderer == gone);
+        CNA_STUDIO_EXPECT(validation.report().find("0.3.0") != std::string::npos);
+    }
+    StudioTargetProfile renamed = StudioTargetProfile::defaults();
+    renamed.renderer = "SDL_GPU";
+    CNA_STUDIO_EXPECT(validateStudioTargetProfile(renamed).isBuildable() && renamed.renderer == "sdlgpu");
+}
+
+#if defined(CNA_STUDIO_TEST_CNA_ROOT)
+CNA_STUDIO_TEST(TheCataloguesAreThoseOfTheCnaThisBuildUses)
+{
+    const auto words = [](const char* file, const std::string& from, const std::string& to) {
+        std::ifstream stream{std::filesystem::path{CNA_STUDIO_TEST_CNA_ROOT} / "cmake" / file};
+        const std::string text{std::istreambuf_iterator<char>{stream}, {}};
+        const std::size_t begin = text.find(from), end = text.find(to, begin);
+        CNA_STUDIO_EXPECT(begin != std::string::npos && end != std::string::npos);
+        std::vector<std::string> found;
+        if (begin == std::string::npos || end == std::string::npos) { return found; }
+        std::istringstream list{text.substr(begin + from.size(), end - begin - from.size())};
+        for (std::string word; list >> word;) { found.push_back(word); }
+        return found;
+    };
+
+    std::set<std::string> renderers, known;
+    const std::vector<std::string> map = words("RendererRegistry.cmake", "set(_map", ")");
+    for (std::size_t i = 0; i < map.size(); i += 2) { renderers.insert(map[i]); }
+    for (const RendererInfo& renderer : getKnownRenderers()) { known.insert(std::string{renderer.cnaIdentity}); }
+    CNA_STUDIO_EXPECT(!renderers.empty() && renderers == known);
+
+    std::set<std::string> platforms{"TERMINAL"}, implemented;  // TERMINAL is added below the list, for POSIX.
+    for (const std::string& name : words("PlatformSelection.cmake", "set(_cna_platforms_available", ")")) { platforms.insert(name); }
+    for (const PlatformInfo& platform : getKnownPlatforms())
+    {
+        if (platform.status == PlatformStatus::Implemented) { implemented.insert(std::string{platform.cnaIdentity}); }
+    }
+    CNA_STUDIO_EXPECT(platforms == implemented);
+}
+#endif
 
 CNA_STUDIO_TEST(AssetDatabaseAssignsStableIdsAndWritesSidecars)
 {

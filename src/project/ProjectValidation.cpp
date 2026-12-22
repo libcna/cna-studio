@@ -156,9 +156,10 @@ namespace CNA::Studio
         }
 
         // --- The renderer the project names outside its profiles --------------------------------
+        const RendererAlias* alias = findLegacyRendererAlias(project.getDefaultGraphicsBackend());
         if (!project.getDefaultGraphicsBackend().empty()
             && findRenderer(project.getDefaultGraphicsBackend()) == nullptr
-            && findLegacyRendererAlias(project.getDefaultGraphicsBackend()) == nullptr)
+            && (alias == nullptr || alias->replacement.empty()))
         {
             add(StudioProjectDiagnosticSeverity::Warning, "renderer",
                 "'" + project.getDefaultGraphicsBackend()

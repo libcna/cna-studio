@@ -80,13 +80,15 @@ The prototype modelled one flat "backend" concept. Current CNA does not:
 tolerating them until something dereferences null. Studio models these separately everywhere:
 target profiles, the Build panel, diagnostics and the capability contract.
 
-**Platforms implemented today:** `SDL3` (default), `SDL2`, `HEADLESS`, and `TERMINAL` (POSIX only).
+**Platforms implemented today:** `SDL3` (default), `HEADLESS`, and `TERMINAL` (POSIX only).
 **Reserved but unimplemented, and a hard configure error:** `SDL12`, `WIN32`, `EMSCRIPTEN`.
 
-### 2.2 There are 50 renderer identities, not 14
+### 2.2 The renderer identities are CNA's, and they change
 
-`cmake/RendererRegistry.cmake` maps 50 renderer identities to implementing families. The
-prototype's table of 14 is historical, and not merely incomplete — it is **wrong**:
+CNA 0.3.0, which Studio pins, has ten: `OPENGLES3`, `OPENGL33`, `WEBGL2`, `WEBGPU`, `HEADLESS`,
+`SOFTWARE`, `STUB`, `DIRECTX9`, `SDLGPU`, `FNA3D`. The revision before it had 50, and Studio went on
+offering all of them until 2026-12-22, because nothing compared its table with CNA's.
+`TheCataloguesAreThoseOfTheCnaThisBuildUses` does now. The prototype's table of 14 is older still:
 
 - `EASYGL`, the prototype's *default* renderer, is no longer a renderer identity at all. EasyGL
   became a renderer **family** serving five GL profiles (`OPENGLES2`, `OPENGLES3`, `OPENGL33`,
@@ -96,10 +98,11 @@ prototype's table of 14 is historical, and not merely incomplete — it is **wro
 - `ASCII` is no longer a renderer; the equivalent presentation is a CNAEXT post-process effect
   applied on top of an ordinary renderer.
 
-Studio's catalogue (`CNA/Studio/Project/RendererCatalog.hpp`) classifies all 50, models platforms
+Studio's catalogue (`CNA/Studio/Project/RendererCatalog.hpp`) classifies them all, models platforms
 as their own axis, and carries a **legacy alias table** so a `.cnaproject` written by the prototype
 migrates rather than failing — and is told what changed, because silently substituting a renderer
-changes what a user's game ships on.
+changes what a user's game ships on. A renderer that CNA dropped has no replacement in that table:
+the project opens, says so, and cannot be built until its author chooses another.
 
 Studio must never hard-code this list. `STUDIO-02030` adds a test that fails loudly when CNA
 registers an identity Studio has not classified, and a guard test rejects scattered
@@ -507,7 +510,7 @@ Recorded rather than guessed at. Each has a task id in the archived roadmap
 | `STUDIO-15001` | Which C++ reflection mechanism for project-defined gameplay components — registration functions, descriptor files, lightweight macros, or a small project-side generator? Decided on maintainability and ABI safety, not elegance |
 | `STUDIO-16020` | How does player output reach a Studio viewport efficiently without compromising the separate-process architecture? |
 | `STUDIO-16021` | Does native code hot reload beyond "rebuild and restart the player with state restored" earn its reliability cost? |
-| `STUDIO-02010` | Which of the 50 renderer identities actually exhibit G-03's render-target flip? |
+| `STUDIO-02010` | Which of the renderer identities actually exhibit G-03's render-target flip? |
 
 ---
 
