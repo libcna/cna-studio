@@ -1347,6 +1347,25 @@ namespace
         hand.click("play");
         hand.until("the game runs", [&] { return state() == GameWorkflow::State::Playing; }, 300);
         hand.until("and reports its frames", [&] { return editor.session().game().frameStats()["framesPerSecond"].asNumber() > 0.0; }, 30);
+
+        // Where its time goes.
+        const auto& profiler = editor.window().profilerPane();
+        hand.focusWindow();
+        hand.clickText("Profiler");
+        hand.until("the Profiler names the behaviour and how often it is called", [&] { return profiler.rows().size() == 1 && profiler.rows()[0].type == "Glider.Glide" && profiler.rows()[0].calls > 1.9 && profiler.rows()[0].calls < 12.0; });
+        hand.until("and counts frames", [&] { return profiler.status().find("frames per second") != std::string::npos && editor.session().game().profile().frames().size() > 300; });
+        const auto graph = hand.find("the graph", Hand::id("profiler-graph"));
+        hand.click("profiler-hold");
+        hand.move(graph);
+        hand.until("a frame under the pointer tells its parts", [&] { return profiler.status().find("Drawing") != std::string::npos; });
+        hand.shoot("profiler");
+        hand.click("profiler-hold");
+        const auto cost = hand.find("the behaviour's row", Hand::text("Glider.Glide"));
+        hand.click(cost);
+        hand.click(cost);
+        hand.until("a double click opens its source", [&] { const auto* file = editor.window().code().active(); return file != nullptr && file->path.ends_with("Glide.cpp"); });
+        hand.clickText("2D");
+        hand.clickText("Assets");
         hand.focus(hand.otherWindow());
         hand.hold(XK_d, true);
         hand.hold(XK_s, true);

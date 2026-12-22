@@ -27,6 +27,7 @@ menu entry.
 | Entities, transforms, behaviours, lifecycle, fixed steps | Tested | `CnaGameplayTests` |
 | Bodies that fall, push, roll, bounce and rest, in 2D and 3D; triggers, rays, moving platforms, floors of tiles; the same steps give the same result. 300 crates in a heap take 0.7 ms a step | Tested; from a scene made with Studio to the finished game too | `CnaGameplayTests`, `CnaStudioGameWorkflow` |
 | Particles in 2D and 3D: rate, burst, colour, size, drag, gravity, light; those of the selected entity fly in the editor | Tested, by both renderers | `CnaGameplayTests`, `CnaGameplayPictures`, `CnaStudioEditor_editing` |
+| Profiler: each frame's parts, and what each behaviour takes; the source by a double click | Tested; no times of the graphics card | `CnaGameplayTests`, `CnaStudioTests`, `CnaStudioEditor_sprites` |
 | Colliders get the size of what is seen, and are drawn | Tested | `EditorSessionTests` |
 | The licences of the libraries go with a finished game, in `Licenses` | Looked at | |
 | Named input actions; keyboard, mouse, gamepad | Tested: a real mouse pointer under Xvfb, and a gamepad that SDL makes up, unplugged too. No real gamepad was held | `CnaGameplayTests`, `CnaGameplayDevices` |
@@ -183,4 +184,4 @@ Completion and checking need clangd and the first build, which writes the compil
 2. CI is written for the editor and has run nowhere: there is no remote.
 3. Physics: colliders of models, joints, and choosing by layer what collides with what. A picture between
    two fixed steps, for screens faster than 60 Hz.
-4. Skeletal animation, a profiler in the editor.
+4. Skeletal animation.

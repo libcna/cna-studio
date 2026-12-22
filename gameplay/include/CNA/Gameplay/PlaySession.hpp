@@ -49,6 +49,8 @@ namespace CNA::Gameplay
         using LogSink = World::LogSink;
         void setLogSink(LogSink sink) { log_ = std::move(sink); }
         void setHost(void* host) { host_ = host; }
+        /** @brief Lets every world measure where its time goes. */
+        void setProfiling(bool profiling) { profiling_ = profiling; if (world_) { world_->setProfiling(profiling); } }
 
     private:
         void report(LogLevel level, const std::string& message) const;
@@ -71,5 +73,6 @@ namespace CNA::Gameplay
         std::vector<Uuid> reloaded_;
         LogSink log_;
         void* host_ = nullptr;
+        bool profiling_ = false;
     };
 }

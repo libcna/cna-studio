@@ -18,6 +18,7 @@
 
 #include "CNA/Studio/Code/Breakpoints.hpp"
 #include "CNA/Studio/Code/DebugAdapter.hpp"
+#include "CNA/Studio/GameProfile.hpp"
 #include "CNA/Studio/Project/BuildDiagnostics.hpp"
 #include "CNA/Studio/Project/BuildRunner.hpp"
 #include "CNA/Studio/Project/LanguageAdapter.hpp"
@@ -112,6 +113,8 @@ namespace CNA::Studio
         [[nodiscard]] const std::string& lastFailure() const { return failure_; }
         /** @brief The newest frame statistics the game sent; an empty object before the first. */
         [[nodiscard]] const JsonValue& frameStats() const { return stats_; }
+        /** @brief Where the time of the game went, also after it has ended. */
+        [[nodiscard]] const GameProfile& profile() const { return profile_; }
 
         /** @brief Further arguments for the game, for tests and special launches. */
         void setGameArguments(std::vector<std::string> arguments) { arguments_ = std::move(arguments); }
@@ -158,6 +161,7 @@ namespace CNA::Studio
         std::optional<bool> lastBuild_;
         std::string failure_;
         JsonValue stats_ = JsonValue::makeObject();
+        GameProfile profile_;
         std::vector<std::string> arguments_;
     };
 }

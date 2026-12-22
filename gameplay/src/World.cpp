@@ -6,6 +6,11 @@
 
 #include <algorithm>
 #include <exception>
+#include <chrono>
+#include <cstdlib>
+#if __has_include(<cxxabi.h>)
+#include <cxxabi.h>
+#endif
 
 namespace CNA::Gameplay
 {
@@ -197,11 +202,43 @@ namespace CNA::Gameplay
         for (Entity* child : children) { refreshActivity(*child); }
     }
 
+    namespace
+    {
+        /** @brief The class as it is written, for a component that was never registered. */
+        std::string nameOf(std::type_index type)
+        {
+#if __has_include(<cxxabi.h>)
+            int status = 0;
+            const std::unique_ptr<char, void (*)(void*)> name{abi::__cxa_demangle(type.name(), nullptr, nullptr, &status), std::free};
+            if (status == 0 && name != nullptr) { return name.get(); }
+#endif
+            return type.name();
+        }
+    }
+
+    World::Profile World::takeProfile()
+    {
+        Profile profile;
+        profile.physics = std::exchange(physicsTime_, 0.0);
+        profile.effects = std::exchange(effectsTime_, 0.0);
+        for (const auto& [type, of] : std::exchange(costs_, {}))
+        {
+            Cost& cost = profile.behaviours[of.first != nullptr ? of.first->id() : nameOf(type)];
+            cost.seconds += of.second.seconds;
+            cost.calls += of.second.calls;
+        }
+        return profile;
+    }
+
     template <typename Call>
     void World::guarded(Behaviour& behaviour, const char* callback, Call&& call)
     {
         if (behaviour.faulted_) { return; }
         std::string reason;
+        using Clock = std::chrono::steady_clock;
+        const bool measured = profiling_;
+        const Clock::time_point from = measured ? Clock::now() : Clock::time_point{};
+        const double outside = std::exchange(profiledWithin_, 0.0);
         // Held for the call, so that whatever it destroys outlives it.
         ++phaseDepth_;
         try
@@ -219,9 +256,19 @@ namespace CNA::Gameplay
             behaviour.faulted_ = true;
         }
         --phaseDepth_;
+        if (measured)
+        {
+            const double took = std::chrono::duration<double>(Clock::now() - from).count();
+            auto& [type, cost] = costs_[typeid(behaviour)];
+            type = behaviour.type();
+            cost.seconds += took - profiledWithin_;
+            ++cost.calls;
+            profiledWithin_ = took;
+        }
+        profiledWithin_ += outside;
         if (!behaviour.faulted_) { return; }
         behaviour.enabled_ = false;
-        const std::string type = behaviour.type() != nullptr ? behaviour.type()->id() : typeid(behaviour).name();
+        const std::string type = behaviour.type() != nullptr ? behaviour.type()->id() : nameOf(typeid(behaviour));
         log(LogLevel::Error, type + " on '" + behaviour.entity_->name_ + "' failed in " + callback + " and was switched off: " + reason);
     }
 
@@ -310,12 +357,14 @@ namespace CNA::Gameplay
         if (steps == kMaximumStepsPerFrame) { accumulator_ = std::min(accumulator_, 0.0); }
 
         runPhase("onUpdate", &Behaviour::onUpdate, elapsed);
+        const auto effects = std::chrono::steady_clock::now();
         each<SpriteAnimation>([elapsed](SpriteAnimation& animation) { animation.advance(elapsed); });
         std::vector<EntityHandle> done;
         each<ParticleEmitter>([&](ParticleEmitter& emitter) {
             emitter.advance(elapsed);
             if (emitter.removeWhenDone && emitter.isDone()) { done.push_back(emitter.entity().handle()); }
         });
+        if (profiling_) { effectsTime_ += std::chrono::duration<double>(std::chrono::steady_clock::now() - effects).count(); }
         for (const EntityHandle& handle : done) { if (Entity* entity = find(handle)) { destroy(*entity); } }
         runPhase("onLateUpdate", &Behaviour::onLateUpdate, elapsed);
 
@@ -325,6 +374,7 @@ namespace CNA::Gameplay
 
     void World::simulate()
     {
+        const auto from = std::chrono::steady_clock::now();
         bool bodies = physics_ != nullptr;
         if (!bodies) { each<RigidBody>([&](RigidBody&) { bodies = true; }); }
         Touches now;
@@ -334,6 +384,7 @@ namespace CNA::Gameplay
             now = physics().touches();
         }
         findOverlaps(*this, now);
+        if (profiling_) { physicsTime_ += std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count(); }
         if (now.empty() && touching_.empty()) { return; }
 
         const auto tell = [&](const Pair& pair, const Touch& touch, bool enter) {

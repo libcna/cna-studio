@@ -142,7 +142,7 @@ namespace CNA::Studio::Editor
     }
 
     EditorWindow::EditorWindow(EditorSession& session, SceneViewport& view, stage::Stage& stage)
-        : session_(session), view_(view), stage_(stage), inspector_(session), code_(session), codePane_(code_), debugPane_(session, code_), assetPane_(session), dock_((std::filesystem::path{getStudioConfigDirectory()} / "editor-layout.json").string())
+        : session_(session), view_(view), stage_(stage), inspector_(session), code_(session), codePane_(code_), debugPane_(session, code_), profilerPane_(session), assetPane_(session), dock_((std::filesystem::path{getStudioConfigDirectory()} / "editor-layout.json").string())
     {
         inspector_.onNewBehaviour = [this] { newBehaviour(); };
         inspector_.brush = [this] { return view_.tile; };
@@ -154,6 +154,7 @@ namespace CNA::Studio::Editor
         inspector_.onOpenSource = [this](const std::string& path) { openCode(path); };
         code_.breakpointFile = (std::filesystem::path{getStudioConfigDirectory()} / "breakpoints.json").string();
         debugPane_.onShow = [this](const std::string& path, const TextPosition& at) { openCode(path, at); };
+        profilerPane_.onOpen = [this](const std::string& type) { if (const std::string source = inspector_.sourceOf(type); !source.empty()) { openCode(source); } };
         debugPane_.onHalted = [this] {
             if (onRaise) { onRaise(); }
             showCode(true);
@@ -547,6 +548,7 @@ namespace CNA::Studio::Editor
         light_ = light;
         scene_->getStylesheets().setAll(std::vector<std::string>{styleSheet(light)});
         codePane_.view().setLight(light);
+        profilerPane_.setLight(light);
     }
 
     void EditorWindow::applyShortcuts()
@@ -903,6 +905,7 @@ namespace CNA::Studio::Editor
         dock_.addPanel("problems", "Problems", problems_);
         dock_.addPanel("history", "History", history_);
         dock_.addPanel("debugger", "Debugger", debugPane_.node());
+        dock_.addPanel("profiler", "Profiler", profilerPane_.node());
         for (const PluginPanel& panel : session_.studio().getPluginExtensions().getPanels())
         {
             const std::string id = "plugin/" + panel.title;
@@ -913,7 +916,7 @@ namespace CNA::Studio::Editor
             StudioDockTree tree;
             (void)tree.addPanel(tree.root(), main);
             const StudioDockNodeId below = tree.split(tree.root(), StudioDockSide::Bottom, 0.26f);
-            for (const char* panel : {"assets", "console", "build", "problems", "debugger", "history"}) { (void)tree.addPanel(below, panel); }
+            for (const char* panel : {"assets", "console", "build", "problems", "debugger", "profiler", "history"}) { (void)tree.addPanel(below, panel); }
             (void)tree.activatePanel("assets");
             if (sides)
             {
@@ -1031,6 +1034,7 @@ namespace CNA::Studio::Editor
         view_.fly(seconds, flying_, false);
         code_.poll();
         debugPane_.update();
+        if (dock_.isShown("profiler")) { profilerPane_.update(); }
         if (coding_) { codePane_.update(); }
         const NodePtr wanted = session_.studio().hasProject() || !session_.studio().getScenePath().empty() ? workspace_ : start_;
         if (root_->getCenter() != wanted) { root_->setCenter(wanted); }

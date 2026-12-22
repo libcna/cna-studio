@@ -31,6 +31,7 @@
 #include "AssetPane.hpp"
 #include "CodePane.hpp"
 #include "DebugPane.hpp"
+#include "ProfilerPane.hpp"
 #include "DockArea.hpp"
 #include "Inspector.hpp"
 #include "PluginPane.hpp"
@@ -81,6 +82,7 @@ namespace CNA::Studio::Editor
         void openCode(const std::string& path, const std::optional<TextPosition>& at = {});
         [[nodiscard]] CodeWorkspace& code() { return code_; }
         [[nodiscard]] CodePane& codePane() { return codePane_; }
+        [[nodiscard]] const ProfilerPane& profilerPane() const { return profilerPane_; }
         [[nodiscard]] AssetPane& assetPane() { return assetPane_; }
         [[nodiscard]] DockArea& dock() { return dock_; }
 
@@ -184,6 +186,7 @@ namespace CNA::Studio::Editor
         CodeWorkspace code_;
         CodePane codePane_;
         DebugPane debugPane_;
+        ProfilerPane profilerPane_;
         AssetPane assetPane_;
         DockArea dock_;
         bool coding_ = false;

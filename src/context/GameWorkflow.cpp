@@ -382,6 +382,7 @@ namespace CNA::Studio
     {
         failure_.clear();
         stats_ = JsonValue::makeObject();
+        profile_.clear();
         PlayerBuild player;
         // An old project may name a renderer this Studio has not got; its program would refuse to start.
         player.backend = isAvailable() ? context_.getProject().getDefaultGraphicsBackend() : std::string{"default"};
@@ -431,7 +432,10 @@ namespace CNA::Studio
                     failure_ = message.payload["message"].asString("an exception");
                     context_.log(LogSeverity::Error, "[game] " + failure_);
                     break;
-                case StudioMessageType::ReportFrameStats: stats_ = message.payload; break;
+                case StudioMessageType::ReportFrameStats:
+                    stats_ = message.payload;
+                    profile_.add(stats_);
+                    break;
                 case StudioMessageType::ScreenshotReady:
                     if (message.payload["written"].asBoolean(false)) { context_.log(LogSeverity::Info, "Saved the picture " + message.payload["path"].asString() + "."); }
                     else { context_.log(LogSeverity::Error, "The game saved no picture: " + message.payload["error"].asString("no reason given")); }

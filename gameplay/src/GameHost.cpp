@@ -237,17 +237,19 @@ namespace CNA::Gameplay
                 {
                     if (std::string why = readScript(options.inputScript, script_); !why.empty()) { return why; }
                 }
+                session.setProfiling(options.port != 0);
                 if (options.port != 0 && !channel_.connect(static_cast<std::uint16_t>(options.port))) { return channel_.getError(); }
                 return {};
             }
 
-            /** @brief Tells Studio once a second how the game runs. @p drawn is null without a window. */
+            /** @brief Tells Studio a few times a second how the game runs. @p drawn is null without a window. */
             void reportStats(const SceneRenderStats* drawn)
             {
                 const auto now = std::chrono::steady_clock::now();
                 ++framesSince;
+                measureFrame(now);
                 const double seconds = std::chrono::duration<double>(now - statsSince).count();
-                if (seconds < 1.0) { return; }
+                if (seconds < 0.25) { return; }
                 StudioMessage message;
                 message.type = StudioMessageType::ReportFrameStats;
                 message.payload = Studio::JsonValue::makeObject();
@@ -259,10 +261,50 @@ namespace CNA::Gameplay
                     message.payload.set("drawCalls", Studio::JsonValue{static_cast<std::int64_t>(drawn->drawCalls)});
                     message.payload.set("triangles", Studio::JsonValue{static_cast<std::int64_t>(drawn->triangles)});
                 }
+                message.payload.set("frames", std::exchange(costs, Studio::JsonValue::makeArray()));
+                Studio::JsonValue behaviours = Studio::JsonValue::makeArray();
+                for (const auto& [type, cost] : std::exchange(behaviourCosts, {}))
+                {
+                    Studio::JsonValue one = Studio::JsonValue::makeObject();
+                    one.set("type", Studio::JsonValue{type});
+                    one.set("milliseconds", Studio::JsonValue{rounded(cost.seconds)});
+                    one.set("calls", Studio::JsonValue{static_cast<std::int64_t>(cost.calls)});
+                    behaviours.append(std::move(one));
+                }
+                message.payload.set("behaviours", std::move(behaviours));
                 send(message);
                 framesSince = 0;
                 statsSince = now;
             }
+
+            static double rounded(double seconds) { return std::round(seconds * 1.0e6) / 1.0e3; }
+
+            /** @brief Notes the frame that ends @p now: milliseconds of behaviours, physics, effects, drawing, all else, and in all. */
+            void measureFrame(std::chrono::steady_clock::time_point now)
+            {
+                const double whole = std::chrono::duration<double>(now - std::exchange(frameEnded, now)).count();
+                const double drawn = std::exchange(drawing, 0.0);
+                if (options.port == 0 || session.world() == nullptr) { return; }
+                const World::Profile profile = session.world()->takeProfile();
+                double behaviours = 0.0;
+                for (const auto& [type, cost] : profile.behaviours)
+                {
+                    behaviours += cost.seconds;
+                    World::Cost& sum = behaviourCosts[type];
+                    sum.seconds += cost.seconds;
+                    sum.calls += cost.calls;
+                }
+                const double other = std::max(0.0, std::exchange(updating, 0.0) - behaviours - profile.physics - profile.effects);
+                Studio::JsonValue one = Studio::JsonValue::makeArray();
+                for (const double seconds : {behaviours, profile.physics, profile.effects, drawn, other, whole}) { one.append(Studio::JsonValue{rounded(seconds)}); }
+                costs.append(std::move(one));
+            }
+
+            double updating = 0.0;  ///< Seconds of this frame, behaviours and physics included.
+            double drawing = 0.0;
+            std::chrono::steady_clock::time_point frameEnded = std::chrono::steady_clock::now();
+            Studio::JsonValue costs = Studio::JsonValue::makeArray();
+            std::map<std::string, World::Cost> behaviourCosts;
 
             int framesSince = 0;
             std::chrono::steady_clock::time_point statsSince = std::chrono::steady_clock::now();
@@ -386,6 +428,7 @@ namespace CNA::Gameplay
 
             void Update(xna::GameTime& time) override
             {
+                const auto from = std::chrono::steady_clock::now();
                 if (exitCode != 0 || !run_.pump(renderer_name_)) { Exit(); return; }
                 for (const Uuid& asset : run_.session.takeReloadedAssets()) { renderer_->invalidate(asset); }
 
@@ -409,11 +452,13 @@ namespace CNA::Gameplay
                 for (const std::string& text : renderer_->takeProblems()) { run_.log(LogLevel::Warning, text); }
                 for (const std::string& text : audio_->takeProblems()) { run_.log(LogLevel::Warning, text); }
                 Game::Update(time);
+                run_.updating += std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count();
             }
 
             void Draw(const xna::GameTime& time) override
             {
                 if (exitCode != 0 || run_.session.world() == nullptr) { return; }
+                const auto from = std::chrono::steady_clock::now();
                 const World& world = *run_.session.world();
                 gfx::GraphicsDevice& device = getGraphicsDeviceProperty();
                 const ViewCamera camera = gameView(world, aspectOf(device.getViewportProperty()));
@@ -421,6 +466,7 @@ namespace CNA::Gameplay
                 device.Clear(toXna(camera.clearColor));
                 stats_ = renderer_->draw(world, camera);
                 drawPasses(world, camera);
+                run_.drawing += std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count();
 
                 ++run_.frames;
                 for (const PlaySession::ScreenshotRequest& request : run_.session.takeScreenshotRequests())
@@ -524,6 +570,7 @@ namespace CNA::Gameplay
                 const float measured = std::clamp(std::chrono::duration<float>(now - last).count(), 0.0f, 0.25f);
                 last = now;
                 run.session.frame(run.options.lockstep ? World::kDefaultFixedStep : measured, std::move(devices));
+                run.updating += std::chrono::duration<double>(std::chrono::steady_clock::now() - now).count();
                 ++run.frames;
                 run.reportStats(nullptr);
                 if (!run.options.lockstep) { std::this_thread::sleep_for(std::chrono::milliseconds{8}); }

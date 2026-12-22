@@ -88,6 +88,14 @@ up is; turn the entity to aim. Those of the selected entity fly in the scene vie
 light, a negative **Gravity Scale** for smoke, a large **Area** for rain. For an explosion set Rate 0, a Burst, a
 short Duration and **Remove When Done**, and make a prefab of it.
 
+## Where the time goes
+
+The **Profiler** panel shows a bar for each frame of the running game: its own code, physics, animations and particles,
+drawing, and all else. The table tells what each behaviour takes per frame, all its entities together; a double click
+opens its source. Point at a bar for its numbers, and press **Hold** to keep what you see. The numbers are times of the
+processor: a game that has little work and is slow all the same waits for the graphics card or the display. Numbers of a
+game built with **Debug** are larger than those of the finished one.
+
 ## Finding a mistake
 
 A click on a line's number, or F9, sets a breakpoint. **Debug** (Ctrl+F5) builds the game for a debugger, beside the
@@ -135,6 +143,6 @@ The keys of the menu's commands can be changed in Edit > Shortcuts.
 
 ## What it does not do
 
-No profiler, no visual scripting, no shader graph, no terrain, no skeletal animation.
+No visual scripting, no shader graph, no terrain, no skeletal animation.
 Physics has boxes, spheres and capsules: no collider of a model's own shape, no joints, and everything
 collides with everything. A sky is a picture of 8 bits a colour: no HDR files.

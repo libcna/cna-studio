@@ -35,6 +35,8 @@ namespace CNA::Studio::Editor
         std::function<void()> onNewBehaviour;
         /** @brief Shows the source file of a behaviour, given as the project names it. */
         std::function<void(const std::string& path)> onOpenSource;
+        /** @brief The file a behaviour is written in, as the project names it; empty for other components. */
+        [[nodiscard]] std::string sourceOf(const std::string& typeId) const;
         /** @brief The tile that is painted with, and what to do when another is chosen from the sheet. */
         std::function<std::int64_t()> brush;
         /** @brief Plays a sound so that it is heard here. */
@@ -57,8 +59,6 @@ namespace CNA::Studio::Editor
         void rebuild();
         void buildEntity(const StudioEntity& entity);
         void buildComponent(const StudioEntity& entity, const StudioComponent& component);
-        /** @brief The file a behaviour is written in, as the project names it; empty for other components. */
-        [[nodiscard]] std::string sourceOf(const std::string& typeId) const;
         void buildPrefab(const StudioEntity& entity);
         /** @brief The sheet of a tilemap, to choose a tile from. */
         void buildPalette(const Uuid& entity, cnaui::scene::layout::VBox& body);

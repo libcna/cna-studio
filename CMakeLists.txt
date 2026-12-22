@@ -311,6 +311,7 @@ target_link_libraries(cna-studio-code PUBLIC cna-studio-core)
 # stay acyclic and the layering stay checkable by the build system rather than by review.
 add_library(cna-studio-context STATIC
     src/context/StudioContext.cpp
+    src/context/GameProfile.cpp
     src/context/GameWorkflow.cpp
     src/context/RendererComparison.cpp
     src/context/StudioAssetReload.cpp
@@ -367,6 +368,7 @@ if(CNA_STUDIO_WITH_CNA AND CNA_STUDIO_BUILD_EDITOR)
         src/editor/InspectorAssets.cpp
         src/editor/Inspector.cpp
         src/editor/PluginPane.cpp
+        src/editor/ProfilerPane.cpp
         src/editor/Style.cpp
         src/editor/ViewPainter.cpp)
     target_include_directories(cna-studio-editor-window PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/editor")

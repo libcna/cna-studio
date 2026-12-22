@@ -18,6 +18,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <typeindex>
 #include <unordered_map>
 
 namespace CNA::Gameplay
@@ -125,6 +126,20 @@ namespace CNA::Gameplay
         using Pair = std::pair<Uuid, Uuid>;
         using Touches = std::map<Pair, Touch>;
 
+        // -- where the time goes ----------------------------------------------------------------
+        struct Cost { double seconds = 0.0; std::uint64_t calls = 0; };
+        /** @brief Seconds of this thread. A behaviour's do not hold those of others it caused to run. */
+        struct Profile
+        {
+            std::map<std::string, Cost> behaviours;  ///< By type.
+            double physics = 0.0;
+            double effects = 0.0;  ///< Sprite animations and particles.
+        };
+        /** @brief Measures from now on, or no longer. Studio's Profiler asks for it. */
+        void setProfiling(bool profiling) { profiling_ = profiling; }
+        /** @brief What was measured since the last call. */
+        [[nodiscard]] Profile takeProfile();
+
     private:
         friend class Entity;
         friend class Component;
@@ -179,5 +194,10 @@ namespace CNA::Gameplay
         std::string requestedScene_;
         LogSink logSink_;
         void* host_ = nullptr;
+        bool profiling_ = false;
+        double profiledWithin_ = 0.0;  ///< Of the calls inside the one that runs.
+        std::unordered_map<std::type_index, std::pair<const ComponentTypeInfo*, Cost>> costs_;
+        double physicsTime_ = 0.0;
+        double effectsTime_ = 0.0;
     };
 }

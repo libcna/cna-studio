@@ -97,6 +97,7 @@ namespace CNA::Gameplay
         world_ = std::make_unique<World>(types_, scene.getCoordinates());
         world_->setLogSink(log_);
         world_->setHost(host_);
+        world_->setProfiling(profiling_);
         world_->input().setMap(inputMap_);
         world_->setPrefabFactory(prefabFactoryFor(assets_));
         const SceneInstance made = instantiateScene(*world_, scene);

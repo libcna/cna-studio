@@ -11,6 +11,7 @@ add_executable(cna-studio-tests
     CodeEditingTests.cpp
     CodeCursorTests.cpp
     DebugAdapterTests.cpp
+    GameProfileTests.cpp
     EditorAssetTests.cpp
     CodeWorkspaceTests.cpp
     EditorSessionTests.cpp
