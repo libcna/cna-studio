@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <thread>
 
 #include "CNA/Studio/Assets/AssetDatabase.hpp"
 #include "CnaEngine/Graphics/ScreenCapture.hpp"
@@ -10,11 +11,15 @@
 #include "Microsoft/Xna/Framework/GameWindow.hpp"
 #include "Microsoft/Xna/Framework/Graphics/GraphicsProfile.hpp"
 #include "Microsoft/Xna/Framework/Graphics/PresentationParameters.hpp"
+#include "Microsoft/Xna/Framework/Input/Keyboard.hpp"
+#include "Microsoft/Xna/Framework/Input/Mouse.hpp"
 
 namespace CNA::Studio::Editor
 {
     namespace xna = Microsoft::Xna::Framework;
     namespace gfx = Microsoft::Xna::Framework::Graphics;
+
+    namespace { constexpr std::chrono::milliseconds kAwake{500}; }
 
     EditorGame::EditorGame(EditorSession& session, int width, int height) : session_(session), graphics_(this)
     {
@@ -44,6 +49,7 @@ namespace CNA::Studio::Editor
         window_ = std::make_unique<EditorWindow>(session_, *view_, ui_->getStage());
         window_->onQuit = [this] { Exit(); };
         ui_->setScene(window_->scene());
+        window_->scene()->addEventFilter(cnaui::event::Event::ANY, [this](cnaui::event::Event&) { awakeUntil_ = std::chrono::steady_clock::now() + kAwake; });
         ui_->getStage().titleProperty().subscribe([this] { getWindowProperty().setTitleProperty(ui_->getStage().getTitle()); });
         Game::Initialize();
     }
@@ -62,6 +68,24 @@ namespace CNA::Studio::Editor
         Game::UnloadContent();
     }
 
+    void EditorGame::rest()
+    {
+        using namespace std::chrono;
+        constexpr milliseconds kAwakeFrame{8}, kRestingFrame{10}, kRestingPicture{100};
+        const auto now = steady_clock::now();
+        // The scene sees what is typed and clicked in it; the states, what goes to dialogs and what is held.
+        const auto mouse = xna::Input::Mouse::GetState();
+        const auto keys = xna::Input::Keyboard::GetState();
+        if (!(mouse == mouse_) || !(keys == keys_) || view_->isDragging()) { awakeUntil_ = now + kAwake; }
+        mouse_ = mouse;
+        keys_ = keys;
+        const bool awake = alwaysDraw || now < awakeUntil_ || session_.game().state() == GameWorkflow::State::Building;
+        if (!awake && now - lastDrawn_ < kRestingPicture) { SuppressDraw(); }
+        else { lastDrawn_ = now; }
+        std::this_thread::sleep_until(lastFrame_ + (awake ? kAwakeFrame : kRestingFrame));
+        lastFrame_ = steady_clock::now();
+    }
+
     void EditorGame::followWindowSize()
     {
         const xna::Rectangle client = getWindowProperty().getClientBoundsProperty();
@@ -74,6 +98,8 @@ namespace CNA::Studio::Editor
         parameters.setBackBufferHeightProperty(client.Height);
         // Not ApplyChanges(): that would also centre the window, away from the hand that sizes it.
         device.Reset(parameters);
+        painter_->forget();
+        awakeUntil_ = std::chrono::steady_clock::now() + kAwake;
     }
 
     void EditorGame::Update(xna::GameTime& time)
@@ -84,10 +110,11 @@ namespace CNA::Studio::Editor
         session_.poll();
         const std::uint64_t scene = session_.sceneRevision();
         window_->update(static_cast<float>(time.getElapsedGameTimeProperty().getTotalSecondsProperty()));
-        if (scene != session_.sceneRevision()) { painter_->scene().invalidate({}); }
-        for (const Uuid& asset : session_.takeChangedAssets()) { painter_->scene().invalidate(asset); }
+        if (scene != session_.sceneRevision()) { painter_->scene().invalidate({}); painter_->forget(); }
+        for (const Uuid& asset : session_.takeChangedAssets()) { painter_->scene().invalidate(asset); painter_->forget(); }
         for (const std::string& problem : painter_->scene().takeProblems()) { session_.studio().log(LogSeverity::Warning, problem); }
         Game::Update(time);
+        rest();
     }
 
     void EditorGame::Draw(const xna::GameTime& time)
@@ -102,7 +129,7 @@ namespace CNA::Studio::Editor
             // The view counts in the interface's units, which the pointer has too; the picture in pixels.
             view_->setSize({std::floor(width), std::floor(height)});
             view_->refresh();
-            painter_->render(*view_, scale);
+            painter_->render(*view_, scale, session_.revision());
             const Gameplay::SceneRenderStats& drawn = painter_->stats();
             window_->setViewStatus(std::to_string(drawn.drawCalls) + " draws, " + std::to_string(drawn.triangles) + " triangles, " + std::to_string(drawn.lights) + " lights");
         }

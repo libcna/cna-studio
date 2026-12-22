@@ -63,28 +63,38 @@ namespace CNA::Studio::Editor
     }
     ViewPainter::~ViewPainter() = default;
 
-    void ViewPainter::render(const SceneViewport& view, float pixelsPerUnit)
+    void ViewPainter::render(const SceneViewport& view, float pixelsPerUnit, std::uint64_t revision)
     {
         const int width = std::max(static_cast<int>(view.size().x * pixelsPerUnit), 1);
         const int height = std::max(static_cast<int>(view.size().y * pixelsPerUnit), 1);
         if (target_ == nullptr || target_->getWidthProperty() != width || target_->getHeightProperty() != height)
         {
             target_ = std::make_unique<gfx::RenderTarget2D>(device_, width, height, false, gfx::SurfaceFormat::Color, gfx::DepthFormat::Depth24Stencil8, 4);
+            drawn_ = false;
         }
         const Gameplay::ViewCamera camera = view.camera();
+        std::vector<GuideLine> guides = view.guides();
+        if (drawn_ && revision_ == revision && view_ == camera.view && projection_ == camera.projection && background_ == camera.clearColor && guides_ == guides) { return; }
+        drawn_ = true;
+        ++pictures_;
+        revision_ = revision;
+        view_ = camera.view;
+        projection_ = camera.projection;
+        background_ = camera.clearColor;
+        guides_ = std::move(guides);
         scene_.prepare(view.world(), camera);
         device_.SetRenderTarget(target_.get());
         device_.Clear(toXna(camera.clearColor));
         stats_ = scene_.draw(view.world(), camera);
-        drawGuides(view, camera);
+        drawGuides(camera);
         device_.SetRenderTarget(static_cast<gfx::RenderTarget2D*>(nullptr));
     }
 
-    void ViewPainter::drawGuides(const SceneViewport& view, const Gameplay::ViewCamera& camera)
+    void ViewPainter::drawGuides(const Gameplay::ViewCamera& camera)
     {
         std::vector<gfx::VertexPositionColor> behind, inFront;
         const StudioMatrix toClip = multiply(camera.view, camera.projection);
-        for (GuideLine line : view.guides())
+        for (GuideLine line : guides_)
         {
             if (!cut(toClip, line.from, line.to)) { continue; }
             std::vector<gfx::VertexPositionColor>& into = line.inFront ? inFront : behind;

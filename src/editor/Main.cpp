@@ -93,6 +93,7 @@ int main(int argc, char** argv)
 
         Editor::EditorGame editor{session, width, height};
         int drawn = 0, code = 0;
+        editor.alwaysDraw = frames > 0;
         editor.onFrame = [&] {
             if (frames == 0 || ++drawn != frames) { return; }
             if (!screenshot.empty())

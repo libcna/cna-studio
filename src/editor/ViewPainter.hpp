@@ -25,17 +25,31 @@ namespace CNA::Studio::Editor
         [[nodiscard]] Gameplay::SceneRenderer& scene() { return scene_; }
         [[nodiscard]] const Gameplay::SceneRenderStats& stats() const { return stats_; }
 
-        /** @brief Draws the view's picture. Changes the render target, so before the window is cleared. */
-        void render(const SceneViewport& view, float pixelsPerUnit);
+        /**
+         * @brief Draws the view's picture, if it is another than the last one. Changes the render target,
+         *        so before the window is cleared.
+         * @param revision Another number whenever the scene is another one.
+         */
+        void render(const SceneViewport& view, float pixelsPerUnit, std::uint64_t revision);
+        /** @brief Draws the next picture whatever it is: an asset changed, or the device lost it. */
+        void forget() { drawn_ = false; }
+        [[nodiscard]] int pictures() const { return pictures_; }
         /** @brief Puts the picture into the window. */
         void show(int x, int y);
 
     private:
-        void drawGuides(const SceneViewport& view, const Gameplay::ViewCamera& camera);
+        void drawGuides(const Gameplay::ViewCamera& camera);
 
         Microsoft::Xna::Framework::Graphics::GraphicsDevice& device_;
         Gameplay::SceneRenderer scene_;
         Gameplay::SceneRenderStats stats_;
+        // What the picture was made from.
+        bool drawn_ = false;
+        std::uint64_t revision_ = 0;
+        StudioMatrix view_, projection_;
+        StudioColor background_;
+        std::vector<GuideLine> guides_;
+        int pictures_ = 0;
         std::unique_ptr<Microsoft::Xna::Framework::Graphics::RenderTarget2D> target_;
         std::unique_ptr<Microsoft::Xna::Framework::Graphics::BasicEffect> lines_;
         std::unique_ptr<Microsoft::Xna::Framework::Graphics::SpriteBatch> batch_;
