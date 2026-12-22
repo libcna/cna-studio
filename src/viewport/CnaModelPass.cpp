@@ -41,11 +41,6 @@
 #include "Microsoft/Xna/Framework/Graphics/VertexBuffer.hpp"
 #include "Microsoft/Xna/Framework/Graphics/VertexPositionNormalTexture.hpp"
 
-#include "CNA/Graphics/DirectionalLightEXT.hpp"
-#include "CNA/Graphics/EnvironmentProcessor.hpp"
-#include "CNA/Graphics/Skybox.hpp"
-#include "CNA/Graphics/ShadowMap.hpp"
-#include "CNA/Graphics/ShadowQuality.hpp"
 
 #include "CNA/Studio/Assets/AssetDatabase.hpp"
 
@@ -84,28 +79,6 @@ namespace CNA::Studio
          * when CNA's changes; nothing else has to move.
          */
         constexpr bool kPreferPbrEffect = false;
-
-        /**
-         * @brief The shadow map's resolution, as CNA spells it (`plan.md` STUDIO-20006).
-         *
-         * Medium, which is 1024 square with a 1-texel filter. Chosen rather than defaulted: the
-         * depth bias CNA ships is documented as tuned for this size, so anything else trades a
-         * sharper shadow for one that either stripes its own caster or floats away from it, and
-         * neither is a trade an editor should make on a user's behalf without offering the choice.
-         * When STUDIO-20006 grows a quality setting, this constant is what it replaces.
-         */
-        constexpr CNA::Graphics::ShadowQuality kShadowQuality = CNA::Graphics::ShadowQuality::Medium;
-
-        /**
-         * @brief Mips in the prefiltered specular cube, which must match what was generated.
-         *
-         * `EnvironmentProcessor::generatePrefilteredSpecular` defaults to five, and
-         * `ImageBasedLightEXT::PrefilteredMipCount` is what a shader divides roughness by. The two
-         * disagreeing is the failure `ImageBasedLightEXT`'s own header warns about: it does not
-         * look like a mismatch, it looks like reflections that sharpen as a surface gets rougher.
-         * Named here so the generator call and the number reported are one edit apart.
-         */
-        constexpr int kEnvironmentSpecularMips = 5;
 
         /**
          * @brief Converts one of the editor's matrices to XNA's.
@@ -147,65 +120,6 @@ namespace CNA::Studio
         std::unique_ptr<XnaGraphics::PbrEffect> pbr;
         std::unique_ptr<XnaGraphics::BasicEffect> basic;
         std::string effectName{"none"};
-
-        /**
-         * @brief The scene's shadow map, or null where this build cannot generate one.
-         *
-         * `plan.md` STUDIO-20006. Constructed on the first pass that needs it rather than in
-         * `initialize`: a 2D project never asks for one, and a render target of up to 2048 square
-         * is not worth holding for a viewport that will never draw into it.
-         */
-        std::unique_ptr<CNA::Graphics::ShadowMap> shadows;
-
-        /** @brief True while @ref shadows holds a map generated for the frame being drawn. */
-        bool shadowsLive = false;
-
-        /**
-         * @brief Set once this device has been found unable to shadow, so it is asked only once.
-         *
-         * `ShadowMap`'s constructor allocates a render target of up to 2048 square *before*
-         * `isSupported` can be asked, so a pass that reconstructed it every frame to re-ask would
-         * allocate and free that target sixty times a second on exactly the renderers that can do
-         * nothing with it.
-         */
-        bool shadowsRefused = false;
-
-        /** @brief Draws put into the map by the last @ref renderShadowMap, for the stats. */
-        std::size_t shadowCasters = 0;
-
-        /**
-         * @brief Everything one panorama becomes, kept against the environment map that named it.
-         *
-         * `plan.md` STUDIO-20005. Keyed by the environment map's asset id and *also* carrying the
-         * panorama's, so that repointing a sky at a different image rebuilds rather than serving
-         * the old cube under the new name -- the failure that looks like a sky which refuses to
-         * change.
-         */
-        struct GpuEnvironment
-        {
-            Uuid panorama;
-
-            /** @brief The sky itself. Present whenever the scene asked for one to be drawn. */
-            std::unique_ptr<XnaGraphics::TextureCube> cube;
-
-            /** @brief The three products of the split sum, or null where nothing can sample them. */
-            std::unique_ptr<XnaGraphics::TextureCube> irradiance;
-            std::unique_ptr<XnaGraphics::TextureCube> specular;
-            std::unique_ptr<XnaGraphics::Texture2D> brdf;
-            int specularMips = 1;
-
-            /** @brief True once the light half was attempted, so it is not retried every frame. */
-            bool lightingBuilt = false;
-        };
-
-        Uuid environmentId;
-        GpuEnvironment environment;
-
-        /** @brief The sky's own drawing object, which owns nothing this class also owns. */
-        std::unique_ptr<CNA::Graphics::Skybox> skybox;
-
-        /** @brief Set once this device has been found unable to draw a sky, so it is asked once. */
-        bool skyRefused = false;
 
         /** @brief What the current frame's sky asks for, read by @ref applyLighting. */
         SceneSkyPlan sky;
@@ -473,61 +387,6 @@ namespace CNA::Studio
             // effect is reused across draws -- a lamp left attached from the previous model would
             // light one that is nowhere near it.
             receiver->setPunctualLightEXT(punctual);
-
-            // And the environment, which **is** PBR-only and is the one place in this file where
-            // the interface trick does not apply: `setImageBasedLightEXT` is declared on
-            // `PbrEffect` and `SkinnedPbrEffect` and on nothing else -- not on
-            // `IShadowReceiverEXT`, where the punctual light and the shadow map live. A build
-            // drawing through `BasicEffect` therefore draws the sky and is not lit by it, which
-            // `studioEnvironmentCapabilityIssues` says out loud rather than leaving to be found.
-            if (pbr == nullptr) { return; }
-
-            XnaGraphics::ImageBasedLightEXT image;
-            if (sky.lights && environment.irradiance != nullptr)
-            {
-                image.Irradiance = environment.irradiance.get();
-                image.PrefilteredSpecular = environment.specular.get();
-                image.BrdfLut = environment.brdf.get();
-                image.PrefilteredMipCount = environment.specularMips;
-                image.Intensity = sky.intensity;
-            }
-
-            // Set both ways, for the reason the punctual light is: one effect is reused across
-            // every model in the batch and across frames, so an environment left attached after
-            // the scene's sky was removed would keep lighting it.
-            pbr->setImageBasedLightEXT(image);
-        }
-
-        /**
-         * @brief Points the effect at this frame's shadow map, or takes it away (STUDIO-20006).
-         *
-         * Per draw, because `receiveShadows` is per draw -- and *both* ways for the same reason
-         * the punctual light is set even when there is none: one effect is reused across every
-         * model in the batch, so a map left attached from the previous draw would shadow a model
-         * whose author switched shadows off.
-         */
-        void applyShadows(bool receives)
-        {
-            XnaGraphics::IShadowReceiverEXT* receiver = shadowReceiver();
-            if (receiver == nullptr) { return; }
-
-            const bool on = receives && shadowsLive && shadows != nullptr;
-            receiver->setShadowsEnabledEXT(on);
-            if (!on)
-            {
-                receiver->setShadowMapEXT(nullptr);
-                return;
-            }
-
-            receiver->setShadowMapEXT(shadows->getShadowTexture());
-            receiver->setLightViewProjectionEXT(shadows->getLightViewProjection());
-
-            // Both taken from the map rather than chosen here. The filter radius is the one the
-            // map's own resolution was tuned for, and the bias trades shadow acne against a
-            // shadow that detaches from its caster -- numbers with no defensible value that is
-            // not the generator's, which is why `ShadowMap` publishes them at all.
-            receiver->setShadowFilterRadiusEXT(shadows->getFilterRadius());
-            receiver->setShadowDepthBiasEXT(shadows->getDepthBias());
         }
 
         // `applyMaterial` lived here and resolved a part's material itself -- the per-part
@@ -717,17 +576,9 @@ namespace CNA::Studio
 
         // Before the device pointer goes: the map owns a render target created against it, and a
         // `shutdown` that left one behind would outlive the device it was made from.
-        impl_->shadows.reset();
-        impl_->shadowsLive = false;
-        impl_->shadowsRefused = false;
-        impl_->shadowCasters = 0;
 
         // Before the device pointer goes, for the same reason: every one of these was created
         // against it.
-        impl_->skybox.reset();
-        impl_->environment = Impl::GpuEnvironment{};
-        impl_->environmentId = Uuid{};
-        impl_->skyRefused = false;
         impl_->sky = SceneSkyPlan{};
 
         impl_->pbr.reset();
@@ -817,12 +668,6 @@ namespace CNA::Studio
             // would look like it was floating in front of the fog rather than standing in it.
             impl_->applyFog(batch.environment);
 
-            // And not shadowed, for the same reason `applySpriteMaterial` turns lighting off: a
-            // sprite is a flat quad facing the camera, and nothing in the document says whether it
-            // receives -- `receiveShadows` belongs to `CNA.ModelRenderer`. Said out loud rather
-            // than left to the last model's state, which is the effect's and carries over.
-            impl_->applyShadows(false);
-
             impl_->applySpriteMaterial(quad.tint, texture);
             impl_->applyEffect();
 
@@ -841,283 +686,18 @@ namespace CNA::Studio
         return stats;
     }
 
-    std::size_t CnaModelPass::renderSky(
-        const SceneModelBatch& batch, int width, int height,
-        const std::function<XnaGraphics::Texture2D*(const Uuid&)>& resolveTexture)
+    // CNA 0.3.0 retired the engine layer this pass took its sky, image based light and shadow maps
+    // from (5572f3ca1, "retire graphics engine layer"). This is Studio 1.0's viewport and draws
+    // scenes without them; CNA::Gameplay::SceneRenderer, which replaces it, has shadows from CNA
+    // Engine. Zero is what both report where nothing was drawn, so no caller is told otherwise.
+    std::size_t CnaModelPass::renderSky(const SceneModelBatch& batch, int, int,
+                                        const std::function<XnaGraphics::Texture2D*(const Uuid&)>&)
     {
-        const SceneSkyPlan& plan = batch.sky;
-
-        // Recorded first and whatever happens below, because `applyLighting` reads it to decide
-        // whether to attach an environment -- so a scene whose sky was just removed stops being
-        // lit by it on the same frame it stops being drawn.
-        impl_->sky = plan;
-
-        if (!isReady() || !plan.isUsable() || impl_->skyRefused) { return 0; }
-        if (width <= 0 || height <= 0) { return 0; }
-        if (!plan.draws && !(plan.lights && impl_->pbr != nullptr)) { return 0; }
-        if (!resolveTexture) { return 0; }
-
-        XnaGraphics::GraphicsDevice& device = *impl_->device;
-
-        // A different environment map, or the same one repointed at a different panorama. The
-        // second half matters: keyed on the environment map alone, repointing a sky would serve
-        // the old cube under the new name, which looks like a sky that refuses to change.
-        if (impl_->environmentId != plan.environmentMap
-            || impl_->environment.panorama != plan.panorama)
-        {
-            impl_->environment = Impl::GpuEnvironment{};
-            impl_->environmentId = plan.environmentMap;
-            impl_->environment.panorama = plan.panorama;
-            if (impl_->skybox != nullptr) { impl_->skybox->setEnvironment(nullptr); }
-        }
-
-        // The panorama is an ordinary project texture, resolved through the renderer's own cache.
-        XnaGraphics::Texture2D* panorama = resolveTexture(plan.panorama);
-        if (panorama == nullptr) { return 0; }
-
-        try
-        {
-            if (impl_->environment.cube == nullptr)
-            {
-                CNA::Graphics::EnvironmentProcessor processor{device};
-
-                // A quarter of the panorama's width, which is what the editor's own plan derives
-                // and what CNA's documentation calls the usual choice. Asked of the texture rather
-                // than passed in, because the texture is what will actually be sampled -- an
-                // importer that resized it must not leave this reading the original's dimensions.
-                const int face = std::clamp(panorama->getWidthProperty() / 4, 16, 2048);
-                impl_->environment.cube = processor.convertEquirectangular(panorama, face);
-            }
-
-            // The light half, and only where something can take it. Attempted once per
-            // environment: a build that cannot sample one must not convolve a hemisphere per texel
-            // every frame to find that out again.
-            if (plan.lights && impl_->pbr != nullptr && !impl_->environment.lightingBuilt
-                && impl_->environment.cube != nullptr)
-            {
-                impl_->environment.lightingBuilt = true;
-
-                CNA::Graphics::EnvironmentProcessor processor{device};
-                impl_->environment.irradiance =
-                    processor.generateIrradiance(impl_->environment.cube.get());
-                impl_->environment.specular =
-                    processor.generatePrefilteredSpecular(impl_->environment.cube.get());
-                impl_->environment.brdf = processor.generateBrdfLut();
-                impl_->environment.specularMips = kEnvironmentSpecularMips;
-            }
-        }
-        catch (const std::exception&)
-        {
-            // A processor that will not run is a device problem, and the honest response is a
-            // scene without a sky rather than a viewport that stops.
-            impl_->environment = Impl::GpuEnvironment{};
-            impl_->environmentId = Uuid{};
-            impl_->skyRefused = true;
-            return 0;
-        }
-
-        if (!plan.draws || impl_->environment.cube == nullptr) { return 0; }
-
-        if (impl_->skybox == nullptr)
-        {
-            try
-            {
-                impl_->skybox = std::make_unique<CNA::Graphics::Skybox>(device, nullptr);
-            }
-            catch (const std::exception&)
-            {
-                impl_->skyRefused = true;
-                return 0;
-            }
-
-            if (!impl_->skybox->isSupported())
-            {
-                impl_->skybox.reset();
-                impl_->skyRefused = true;
-                return 0;
-            }
-        }
-
-        if (impl_->skybox->getEnvironment() != impl_->environment.cube.get())
-        {
-            impl_->skybox->setEnvironment(impl_->environment.cube.get());
-        }
-
-        impl_->skybox->setIntensity(plan.intensity);
-        impl_->skybox->setYaw(plan.yaw);
-
-        try
-        {
-            // The batch's *own* split camera, not its product: `Skybox::draw` strips the view's
-            // translation itself, and handing it a combined view-projection would leave it
-            // stripping nothing.
-            impl_->skybox->draw(toXna(batch.view), toXna(batch.projection), width, height);
-        }
-        catch (const std::exception&)
-        {
-            return 0;
-        }
-
-        return 1;
+        impl_->sky = batch.sky;
+        return 0;
     }
 
-    std::size_t CnaModelPass::renderShadowMap(const SceneModelBatch& batch)
-    {
-        const SceneShadowPlan& plan = batch.shadows;
-
-        // First, and whatever happens below. Every early return from here is a frame with no map,
-        // and `applyShadows` reads this flag to decide whether to attach one -- so clearing it up
-        // front is what stops a scene whose sun was just deleted from keeping yesterday's shadows.
-        impl_->shadowsLive = false;
-        impl_->shadowCasters = 0;
-
-        if (!isReady() || !plan.enabled || plan.casterBounds.isEmpty()) { return 0; }
-        if (impl_->shadowsRefused) { return 0; }
-
-        XnaGraphics::GraphicsDevice& device = *impl_->device;
-
-        // Two capabilities, and they are genuinely different questions: `ShadowMap::isSupported`
-        // asks whether this renderer can *generate* a map, and this asks whether its lit shaders
-        // can *sample* one. CNA's own shadow example checks both and says why -- on Vulkan the
-        // first is true and the second is false, and applying a shadow-sampling effect there does
-        // not render an unshadowed picture, it crashes mid-draw. Generating a map nothing can read
-        // would also be a full render target's worth of work per frame for no pixels.
-        if (!device.SupportsShadowSamplingEXT())
-        {
-            impl_->shadowsRefused = true;
-            impl_->shadows.reset();
-            return 0;
-        }
-
-        if (impl_->shadows == nullptr)
-        {
-            try
-            {
-                impl_->shadows = std::make_unique<CNA::Graphics::ShadowMap>(device, kShadowQuality);
-            }
-            catch (const std::exception&)
-            {
-                // A target that will not allocate is a device problem, and the honest response is
-                // a scene without shadows rather than a viewport that stops.
-                impl_->shadowsRefused = true;
-                impl_->shadows.reset();
-                return 0;
-            }
-
-            if (!impl_->shadows->isSupported())
-            {
-                impl_->shadowsRefused = true;
-                impl_->shadows.reset();
-                return 0;
-            }
-        }
-
-        CNA::Graphics::ShadowMap& map = *impl_->shadows;
-
-        CNA::Graphics::DirectionalLightEXT sun;
-        sun.Direction = toXna(plan.direction);
-
-        // The plan's colour already carries the intensity, so the light's own multiplier stays at
-        // one rather than applying it twice. Neither reaches the map -- a shadow caster writes
-        // distance and nothing else -- but `begin` takes the light whole and a field left wrong
-        // because it is currently unread is a field that is wrong when something reads it.
-        sun.Color = toXna(plan.color);
-        sun.Intensity = 1.0f;
-        sun.CastsShadows = true;
-
-        const Xna::BoundingBox bounds{toXna(plan.casterBounds.min), toXna(plan.casterBounds.max)};
-
-        try
-        {
-            map.begin(sun, bounds);
-        }
-        catch (const std::exception&)
-        {
-            return 0;
-        }
-
-        std::size_t casters = 0;
-
-        try
-        {
-            // Both faces, which is what CNA's own example draws its casters with. The scene pass
-            // culls counter-clockwise because the *camera's* projection mirrors Y; the light's
-            // view-projection is CNA's own and mirrors nothing, so that reasoning does not carry
-            // over -- and a caster that is a single unclosed surface, which plenty of imported
-            // geometry is, casts nothing at all when either side is culled.
-            XnaGraphics::RasterizerState rasterizer;
-            rasterizer.setCullModeProperty(XnaGraphics::CullMode::None);
-            device.setRasterizerStateProperty(rasterizer);
-            device.setDepthStencilStateProperty(XnaGraphics::DepthStencilState::Default);
-            device.setBlendStateProperty(XnaGraphics::BlendState::Opaque);
-
-            XnaGraphics::ShaderEffect* caster = map.getCasterEffect();
-
-            for (const ModelDraw& draw : batch.draws)
-            {
-                if (!draw.castsShadow || draw.mesh == nullptr) { continue; }
-
-                // Counted into a statistics object that is thrown away: a buffer uploaded here is
-                // the same buffer the shading pass draws from, and reporting it twice would make
-                // `buffersCreated` say a model was uploaded two frames running.
-                ModelPassStats uploads;
-                Impl::GpuModel* model = impl_->resolveModel(draw.modelId, *draw.mesh, uploads);
-                if (model == nullptr || model->parts.empty()) { continue; }
-
-                // `applyCaster` re-binds the effect and re-uploads the light matrix, then resets
-                // the world matrix to identity -- so the world goes up after it, not before. The
-                // uniform is the documented way to place a caster: `getCasterEffect` returns a
-                // raw `ShaderEffect` precisely so that an app with its own transforms can use it.
-                if (caster != nullptr)
-                {
-                    map.applyCaster();
-                    const Xna::Matrix world = toXna(draw.world);
-                    caster->SetUniformMat4("uWorld", &world.M11);
-                }
-
-                for (const Impl::GpuPart& part : model->parts)
-                {
-                    // Every part, whatever its alpha mode. A blended pane's shadow is a question
-                    // this editor cannot answer honestly -- the map stores one distance per texel
-                    // and has nowhere to put "half blocked" -- and a window that casts a solid
-                    // shadow is a smaller lie than a wall that casts none because its glass was
-                    // modelled as one part of it.
-                    device.SetVertexBuffer(part.vertices.get());
-                    device.setIndicesProperty(part.indices.get());
-                    device.DrawIndexedPrimitives(XnaGraphics::PrimitiveType::TriangleList, 0, 0,
-                                                 part.vertexCount, 0, part.triangleCount);
-                }
-
-                ++casters;
-            }
-        }
-        catch (const std::exception&)
-        {
-            // Closed below whatever happened in here: `begin` throws on a pass that is already
-            // open, so a pass left open by an exception is a viewport that never shadows again.
-            casters = 0;
-        }
-
-        try
-        {
-            map.end();
-        }
-        catch (const std::exception&)
-        {
-            return 0;
-        }
-
-        // Left as `render` expects to find it -- it sets its own rasteriser and depth state, but
-        // the sprite pass and the wireframe overlay both run against whatever is current, and
-        // `None` is what every other pass in this file leaves behind.
-        device.setDepthStencilStateProperty(XnaGraphics::DepthStencilState::None);
-
-        if (casters == 0) { return 0; }
-
-        impl_->shadowsLive = true;
-        impl_->shadowCasters = casters;
-        return casters;
-    }
+    std::size_t CnaModelPass::renderShadowMap(const SceneModelBatch&) { return 0; }
 
     ModelPassStats CnaModelPass::render(const SceneModelBatch& batch)
     {
@@ -1172,7 +752,6 @@ namespace CNA::Studio
 
                 impl_->applyMatrices(draw.world, batch.view, batch.projection);
                 impl_->applyLighting(draw.lighting);
-                impl_->applyShadows(draw.receivesShadow);
                 impl_->applyFog(batch.environment);
 
                 for (const Impl::GpuPart& part : model->parts)
@@ -1205,17 +784,6 @@ namespace CNA::Studio
 
         drawPass(order.opaque, /*blendedPass=*/false);
         drawPass(order.blended, /*blendedPass=*/true);
-
-        // Recorded by `renderShadowMap`, reported here: the shadow pass runs before this one and
-        // returns its own count, but the Diagnostics panel is given one `ModelPassStats` for the
-        // frame and a second number arriving separately is a number that can go missing.
-        stats.shadowCasters = impl_->shadowCasters;
-
-        // Whether the sky reached the models as *light*, which is a different question from
-        // whether it reached the screen as a picture -- and on a `BasicEffect` build the two
-        // genuinely differ.
-        stats.environmentLit =
-            impl_->pbr != nullptr && impl_->sky.lights && impl_->environment.irradiance != nullptr;
 
         // Left as the caller found it. The wireframe drawn over this is a `SpriteBatch` pass, and
         // a SpriteBatch that inherits a depth test compares against depths no sprite ever wrote --

@@ -1,0 +1,584 @@
+// SPDX-License-Identifier: MS-PL
+#include "CNA/Gameplay/AudioPlayer.hpp"
+#include "CNA/Gameplay/CnaAccess.hpp"
+#include "CNA/Gameplay/ComponentMetadata.hpp"
+#include "CNA/Gameplay/Game.hpp"
+#include "CNA/Gameplay/PlaySession.hpp"
+#include "CNA/Gameplay/SceneRenderer.hpp"
+#include "CNA/Studio/Core/Json.hpp"
+#include "CNA/Studio/Core/StudioFileWrite.hpp"
+#include "CNA/Studio/RuntimeBridge/MessageChannel.hpp"
+
+#include "CNA/GraphicsRendererSelection.hpp"
+#include "CNA/GraphicsRendererType.hpp"
+#include "CnaEngine/Graphics/ScreenCapture.hpp"
+#include "CnaEngine/Input/InputNames.hpp"
+#include "Microsoft/Xna/Framework/Game.hpp"
+#include "Microsoft/Xna/Framework/GameTime.hpp"
+#include "Microsoft/Xna/Framework/GameWindow.hpp"
+#include "Microsoft/Xna/Framework/Graphics/GraphicsProfile.hpp"
+#include "Microsoft/Xna/Framework/GraphicsDeviceManager.hpp"
+#include "Microsoft/Xna/Framework/Input/GamePad.hpp"
+#include "Microsoft/Xna/Framework/Input/GamePadState.hpp"
+#include "Microsoft/Xna/Framework/Input/Keyboard.hpp"
+#include "Microsoft/Xna/Framework/Input/KeyboardState.hpp"
+#include "Microsoft/Xna/Framework/Input/Mouse.hpp"
+#include "Microsoft/Xna/Framework/Input/MouseState.hpp"
+
+#include <algorithm>
+#include <charconv>
+#include <chrono>
+#include <exception>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <sstream>
+#include <thread>
+
+namespace CNA::Gameplay
+{
+    namespace xna = Microsoft::Xna::Framework;
+    namespace gfx = Microsoft::Xna::Framework::Graphics;
+    using Studio::StudioMessage;
+    using Studio::StudioMessageType;
+
+    namespace
+    {
+        constexpr int kExitUsage = 2;
+        constexpr int kExitProject = 3;
+        constexpr int kExitGraphics = 4;
+        constexpr int kExitException = 5;
+        constexpr int kExitScreenshot = 6;
+
+        constexpr const char* kUsage =
+            "options:\n"
+            "  --project=PATH              the .cnaproject to run; by default the one beside the executable\n"
+            "  --scene=PATH                a scene of the project instead of its startup scene\n"
+            "  --graphics=NAME             the renderer to use, for example OPENGLES3 or SOFTWARE\n"
+            "  --size=WxH                  the window's size\n"
+            "  --studio-port=N             be controlled by CNA Studio on 127.0.0.1:N\n"
+            "  --frames=N                  end after N frames\n"
+            "  --lockstep                  every frame lasts one fixed step, whatever the clock says\n"
+            "  --headless                  simulate without a window; needs --frames or --studio-port\n"
+            "  --screenshot=FILE           write the last frame as PNG; needs --frames\n"
+            "  --input-script=FILE         lines of 'FRAME +KEY' and 'FRAME -KEY'\n"
+            "  --dump-world=FILE           write the world's state at the end as JSON\n"
+            "  --describe-components=FILE  write the game's component types as JSON and exit\n"
+            "  --help\n";
+
+        struct Options
+        {
+            std::string project, scene, graphics, screenshot, inputScript, dumpWorld, describe;
+            int width = 1280, height = 720;
+            int port = 0;
+            int frames = 0;
+            bool lockstep = false, headless = false, help = false;
+            std::string error;
+        };
+
+        bool number(std::string_view text, int& out, int low, int high)
+        {
+            const auto [end, code] = std::from_chars(text.data(), text.data() + text.size(), out);
+            return code == std::errc{} && end == text.data() + text.size() && out >= low && out <= high;
+        }
+
+        Options parse(int argc, char** argv)
+        {
+            Options options;
+            for (int i = 1; i < argc && options.error.empty(); ++i)
+            {
+                const std::string_view argument{argv[i]};
+                const std::size_t equals = argument.find('=');
+                const std::string_view name = argument.substr(0, equals);
+                const std::string value{equals == std::string_view::npos ? std::string_view{} : argument.substr(equals + 1)};
+                const auto wrong = [&] { options.error = "'" + std::string{argument} + "' is not understood"; };
+                if (argument == "--help" || argument == "-h") { options.help = true; }
+                else if (argument == "--lockstep") { options.lockstep = true; }
+                else if (argument == "--headless") { options.headless = true; }
+                else if (value.empty()) { wrong(); }
+                else if (name == "--project") { options.project = value; }
+                else if (name == "--scene") { options.scene = value; }
+                else if (name == "--graphics") { options.graphics = value; }
+                else if (name == "--screenshot") { options.screenshot = value; }
+                else if (name == "--input-script") { options.inputScript = value; }
+                else if (name == "--dump-world") { options.dumpWorld = value; }
+                else if (name == "--describe-components") { options.describe = value; }
+                else if (name == "--studio-port") { if (!number(value, options.port, 1, 65535)) { wrong(); } }
+                else if (name == "--frames") { if (!number(value, options.frames, 1, 100'000'000)) { wrong(); } }
+                else if (name == "--size")
+                {
+                    const std::size_t x = value.find('x');
+                    if (x == std::string::npos || !number(std::string_view{value}.substr(0, x), options.width, 16, 16384)
+                        || !number(std::string_view{value}.substr(x + 1), options.height, 16, 16384)) { wrong(); }
+                }
+                else { wrong(); }
+            }
+            if (options.error.empty() && !options.screenshot.empty() && (options.frames == 0 || options.headless))
+            {
+                options.error = "--screenshot needs --frames and a window";
+            }
+            if (options.error.empty() && options.headless && options.frames == 0 && options.port == 0)
+            {
+                options.error = "--headless needs --frames or --studio-port";
+            }
+            return options;
+        }
+
+        /** @brief The project a shipped game finds: beside the executable, or in `Data` there. */
+        std::string projectBeside(const char* self)
+        {
+            std::error_code ignored;
+            std::filesystem::path executable = std::filesystem::read_symlink("/proc/self/exe", ignored);
+            if (ignored || executable.empty()) { executable = std::filesystem::absolute(self, ignored); }
+            for (const std::filesystem::path& directory : {executable.parent_path(), executable.parent_path() / "Data"})
+            {
+                std::vector<std::string> found;
+                for (const auto& entry : std::filesystem::directory_iterator{directory, ignored})
+                {
+                    if (entry.path().extension() == ".cnaproject") { found.push_back(entry.path().string()); }
+                }
+                if (found.size() == 1) { return found.front(); }
+            }
+            return {};
+        }
+
+        struct ScriptedKey { std::uint64_t frame; bool down; std::string key; };
+
+        std::string readScript(const std::string& path, std::vector<ScriptedKey>& out)
+        {
+            std::ifstream file{path};
+            if (!file) { return "cannot read '" + path + "'"; }
+            std::string line;
+            for (int row = 1; std::getline(file, line); ++row)
+            {
+                if (line.empty() || line.front() == '#') { continue; }
+                std::istringstream words{line};
+                std::uint64_t frame = 0;
+                std::string key;
+                if (!(words >> frame >> key) || key.size() < 2 || (key[0] != '+' && key[0] != '-'))
+                {
+                    return path + ":" + std::to_string(row) + ": expected 'FRAME +KEY' or 'FRAME -KEY'";
+                }
+                out.push_back({frame, key[0] == '+', key.substr(1)});
+            }
+            return {};
+        }
+
+        InputSnapshot readDevices(int& wheelBefore, bool& wheelKnown)
+        {
+            namespace in = xna::Input;
+            InputSnapshot snapshot;
+            for (const in::Keys key : in::Keyboard::GetState().GetPressedKeys())
+            {
+                if (const std::string_view name = CnaEngine::Input::KeyName(key); !name.empty()) { snapshot.down.emplace(name); }
+            }
+            const in::MouseState mouse = in::Mouse::GetState();
+            snapshot.pointer = {static_cast<float>(mouse.getXProperty()), static_cast<float>(mouse.getYProperty())};
+            if (mouse.getLeftButtonProperty() == in::ButtonState::Pressed) { snapshot.down.emplace("MouseLeft"); }
+            if (mouse.getMiddleButtonProperty() == in::ButtonState::Pressed) { snapshot.down.emplace("MouseMiddle"); }
+            if (mouse.getRightButtonProperty() == in::ButtonState::Pressed) { snapshot.down.emplace("MouseRight"); }
+            const int wheel = mouse.getScrollWheelValueProperty();
+            snapshot.wheel = wheelKnown ? static_cast<float>(wheel - wheelBefore) / 120.0f : 0.0f;
+            wheelBefore = wheel;
+            wheelKnown = true;
+
+            const in::GamePadState pad = in::GamePad::GetState(xna::PlayerIndex::One);
+            if (pad.getIsConnectedProperty())
+            {
+                using B = in::Buttons;
+                static constexpr std::pair<B, const char*> kButtons[] = {
+                    {B::A, "PadA"}, {B::B, "PadB"}, {B::X, "PadX"}, {B::Y, "PadY"}, {B::Start, "PadStart"}, {B::Back, "PadBack"},
+                    {B::LeftShoulder, "PadLeftShoulder"}, {B::RightShoulder, "PadRightShoulder"}, {B::LeftStick, "PadLeftStick"}, {B::RightStick, "PadRightStick"},
+                    {B::DPadUp, "PadDPadUp"}, {B::DPadDown, "PadDPadDown"}, {B::DPadLeft, "PadDPadLeft"}, {B::DPadRight, "PadDPadRight"}};
+                for (const auto& [button, name] : kButtons) { if (pad.IsButtonDown(button)) { snapshot.down.emplace(name); } }
+                snapshot.axes["PadLeftX"] = pad.getThumbSticksProperty().getLeftProperty().X;
+                snapshot.axes["PadLeftY"] = pad.getThumbSticksProperty().getLeftProperty().Y;
+                snapshot.axes["PadRightX"] = pad.getThumbSticksProperty().getRightProperty().X;
+                snapshot.axes["PadRightY"] = pad.getThumbSticksProperty().getRightProperty().Y;
+                snapshot.axes["PadLeftTrigger"] = pad.getTriggersProperty().getLeftProperty();
+                snapshot.axes["PadRightTrigger"] = pad.getTriggersProperty().getRightProperty();
+            }
+            return snapshot;
+        }
+
+        /** @brief What the windowed and the headless loop share: Studio, scripted keys, the frame count. */
+        class GameRun
+        {
+        public:
+            GameRun(std::shared_ptr<const ComponentTypes> types, Options wanted) : options(std::move(wanted)), session(std::move(types))
+            {
+                session.setLogSink([this](LogLevel level, const std::string& text) { log(level, text); });
+            }
+
+            Options options;
+            PlaySession session;
+            std::uint64_t frames = 0;
+
+            void log(LogLevel level, const std::string& text)
+            {
+                const char* severity = level == LogLevel::Error ? "error" : level == LogLevel::Warning ? "warn" : "info";
+                (level == LogLevel::Info ? std::cout : std::cerr) << "[" << severity << "] " << text << std::endl;
+                if (channel_.isConnected()) { channel_.send(StudioMessage::makeReportLog(severity, text)); }
+                else if (options.port != 0) { early_.push_back(StudioMessage::makeReportLog(severity, text)); }
+            }
+
+            [[nodiscard]] std::string connect()
+            {
+                if (!options.inputScript.empty())
+                {
+                    if (std::string why = readScript(options.inputScript, script_); !why.empty()) { return why; }
+                }
+                if (options.port != 0 && !channel_.connect(static_cast<std::uint16_t>(options.port))) { return channel_.getError(); }
+                return {};
+            }
+
+            /** @return False when the game should end: Studio asked, or is gone. */
+            bool pump(const std::string& renderer)
+            {
+                if (options.port == 0) { return !session.shouldQuit(); }
+                const std::vector<StudioMessage> incoming = channel_.poll();
+                if (channel_.isConnected() && !announced_)
+                {
+                    announced_ = true;
+                    channel_.send(session.readyMessage(renderer));
+                    for (const StudioMessage& message : std::exchange(early_, {})) { channel_.send(message); }
+                }
+                PlaySession::Outbox outbox;
+                for (const StudioMessage& message : incoming) { session.handle(message, outbox); }
+                for (const StudioMessage& message : outbox) { channel_.send(message); }
+                if (channel_.getState() == Studio::ChannelState::Failed)
+                {
+                    std::cout << "[info] CNA Studio is gone; ending" << std::endl;
+                    return false;
+                }
+                return !session.shouldQuit();
+            }
+
+            void addScript(InputSnapshot& snapshot)
+            {
+                for (const ScriptedKey& key : script_)
+                {
+                    if (key.frame != frames) { continue; }
+                    if (key.down) { held_.insert(key.key); } else { held_.erase(key.key); }
+                }
+                snapshot.down.insert(held_.begin(), held_.end());
+            }
+
+            void send(const StudioMessage& message) { if (channel_.isConnected()) { channel_.send(message); } }
+
+            void answerScreenshot(const PlaySession::ScreenshotRequest& request, const std::string& error)
+            {
+                StudioMessage reply;
+                reply.type = StudioMessageType::ScreenshotReady;
+                reply.requestId = request.id;
+                reply.payload = Studio::JsonValue::makeObject();
+                reply.payload.set("path", Studio::JsonValue{request.path});
+                reply.payload.set("written", Studio::JsonValue{error.empty()});
+                if (!error.empty()) { reply.payload.set("error", Studio::JsonValue{error}); }
+                send(reply);
+            }
+
+            [[nodiscard]] bool isLastFrame() const { return options.frames > 0 && frames >= static_cast<std::uint64_t>(options.frames); }
+
+            /** @return The exit code for what is left to write. */
+            int finish()
+            {
+                if (options.dumpWorld.empty() || session.world() == nullptr) { return 0; }
+                const std::string text = Studio::Json::write(describeWorld(*session.world()));
+                std::ofstream file{options.dumpWorld, std::ios::binary};
+                file << text << '\n';
+                if (file.flush()) { return 0; }
+                std::cerr << "[error] cannot write '" << options.dumpWorld << "'" << std::endl;
+                return kExitProject;
+            }
+
+        private:
+            Studio::MessageChannel channel_;
+            std::vector<StudioMessage> early_;  ///< Said before Studio was listening.
+            bool announced_ = false;
+            std::vector<ScriptedKey> script_;
+            std::set<std::string, std::less<>> held_;
+        };
+
+        class SceneGame final : public xna::Game, public GameHost
+        {
+        public:
+            explicit SceneGame(GameRun& run) : run_(run), graphics_(this)
+            {
+                graphics_.setGraphicsProfileProperty(gfx::GraphicsProfile::HiDef);
+                graphics_.setPreferredBackBufferWidthProperty(run.options.width);
+                graphics_.setPreferredBackBufferHeightProperty(run.options.height);
+                graphics_.setSynchronizeWithVerticalRetraceProperty(!run.options.lockstep);
+                // The world has a fixed step of its own; the loop hands it the time that passed.
+                setIsFixedTimeStepProperty(false);
+                setIsMouseVisibleProperty(true);
+                getWindowProperty().setTitleProperty(run.session.projectName());
+                getWindowProperty().setAllowUserResizingProperty(true);
+                run.session.setHost(static_cast<GameHost*>(this));
+            }
+            ~SceneGame() override { run_.session.setHost(nullptr); }
+
+            int exitCode = 0;
+
+            [[nodiscard]] xna::Game& game() override { return *this; }
+            [[nodiscard]] gfx::GraphicsDevice& graphicsDevice() override { return getGraphicsDeviceProperty(); }
+            [[nodiscard]] gfx::Texture2D* texture(const AssetRef& asset) override { return renderer_ ? renderer_->texture(asset.id) : nullptr; }
+            void onDraw(Behaviour& owner, DrawPass pass) override { passes_.push_back({owner.entity().handle(), &owner, std::move(pass)}); }
+
+        protected:
+            void LoadContent() override
+            {
+                const std::string active{CNA::getGraphicsRendererName(CNA::GraphicsRendererSelection::GetActive())};
+                if (!run_.options.graphics.empty() && active != run_.options.graphics)
+                {
+                    run_.log(LogLevel::Error, "asked for the renderer " + run_.options.graphics + " and got " + active);
+                    fail(kExitGraphics);
+                    return;
+                }
+                renderer_name_ = active;
+                renderer_ = std::make_unique<SceneRenderer>(getGraphicsDeviceProperty(), run_.session.assets());
+                audio_ = std::make_unique<AudioPlayer>(run_.session.assets());
+                // Here rather than before the window: a behaviour's onInitialize may create resources.
+                if (const std::string why = run_.session.openScene(run_.options.scene); !why.empty())
+                {
+                    run_.log(LogLevel::Error, why);
+                    fail(kExitProject);
+                    return;
+                }
+                revision_ = run_.session.worldRevision();
+                Game::LoadContent();
+            }
+
+            void Update(xna::GameTime& time) override
+            {
+                if (exitCode != 0 || !run_.pump(renderer_name_)) { Exit(); return; }
+                for (const Uuid& asset : run_.session.takeReloadedAssets()) { renderer_->invalidate(asset); }
+
+                InputSnapshot devices;
+                // A script replaces the devices: what the machine's mouse does must not change a test.
+                if (run_.options.inputScript.empty() && getIsActiveProperty()) { devices = readDevices(wheel_, wheelKnown_); }
+                run_.addScript(devices);
+                const double elapsed = time.getElapsedGameTimeProperty().getTotalSecondsProperty();
+                const float seconds = run_.options.lockstep ? World::kDefaultFixedStep : static_cast<float>(std::clamp(elapsed, 0.0, 0.25));
+                run_.session.frame(seconds, std::move(devices));
+                if (run_.session.worldRevision() != revision_)
+                {
+                    revision_ = run_.session.worldRevision();
+                    passes_.clear();
+                    audio_->stopAll();
+                }
+                const auto& size = getGraphicsDeviceProperty().getViewportProperty();
+                const ViewCamera camera = gameView(*run_.session.world(), aspectOf(size));
+                audio_->setPaused(run_.session.isPaused());
+                audio_->update(*run_.session.world(), camera, seconds);
+                for (const std::string& text : renderer_->takeProblems()) { run_.log(LogLevel::Warning, text); }
+                for (const std::string& text : audio_->takeProblems()) { run_.log(LogLevel::Warning, text); }
+                Game::Update(time);
+            }
+
+            void Draw(const xna::GameTime& time) override
+            {
+                if (exitCode != 0 || run_.session.world() == nullptr) { return; }
+                const World& world = *run_.session.world();
+                gfx::GraphicsDevice& device = getGraphicsDeviceProperty();
+                const ViewCamera camera = gameView(world, aspectOf(device.getViewportProperty()));
+                renderer_->prepare(world, camera);
+                device.Clear(toXna(camera.clearColor));
+                stats_ = renderer_->draw(world, camera);
+                drawPasses(world, camera);
+
+                ++run_.frames;
+                for (const PlaySession::ScreenshotRequest& request : run_.session.takeScreenshotRequests())
+                {
+                    run_.answerScreenshot(request, capture(request.path));
+                }
+                reportStats(time);
+                if (run_.isLastFrame())
+                {
+                    if (!run_.options.screenshot.empty())
+                    {
+                        if (const std::string why = capture(run_.options.screenshot); !why.empty())
+                        {
+                            run_.log(LogLevel::Error, "no screenshot: " + why);
+                            fail(kExitScreenshot);
+                        }
+                    }
+                    Exit();
+                }
+                Game::Draw(time);
+            }
+
+        private:
+            struct Pass { EntityHandle entity; const Behaviour* owner; DrawPass draw; };
+
+            static float aspectOf(const gfx::Viewport& view)
+            {
+                return view.getHeightProperty() > 0 ? static_cast<float>(view.getWidthProperty()) / static_cast<float>(view.getHeightProperty()) : 1.0f;
+            }
+
+            void fail(int code) { exitCode = code; Exit(); }
+
+            void drawPasses(const World& world, const ViewCamera& camera)
+            {
+                std::erase_if(passes_, [&](const Pass& pass) {
+                    const Entity* entity = world.find(pass.entity);
+                    return entity == nullptr || std::ranges::none_of(entity->components(), [&](const auto& component) { return component.get() == pass.owner; });
+                });
+                gfx::GraphicsDevice& device = getGraphicsDeviceProperty();
+                for (const Pass& pass : passes_)
+                {
+                    if (!pass.owner->isActive()) { continue; }
+                    const gfx::BlendState blend = device.getBlendStateProperty();
+                    const gfx::DepthStencilState depth = device.getDepthStencilStateProperty();
+                    const gfx::RasterizerState rasterizer = device.getRasterizerStateProperty();
+                    const gfx::Viewport viewport = device.getViewportProperty();
+                    std::vector<gfx::SamplerState> samplers;
+                    for (int i = 0; i < 5; ++i) { samplers.push_back(device.getSamplerStatesProperty()[i]); }
+                    try { pass.draw(device, camera); }
+                    catch (const std::exception& error)
+                    {
+                        run_.log(LogLevel::Error, "a draw pass of '" + pass.owner->entity().name() + "' failed: " + error.what());
+                    }
+                    device.SetRenderTarget(static_cast<gfx::RenderTarget2D*>(nullptr));
+                    device.setViewportProperty(viewport);
+                    device.setBlendStateProperty(blend);
+                    device.setDepthStencilStateProperty(depth);
+                    device.setRasterizerStateProperty(rasterizer);
+                    for (int i = 0; i < 5; ++i) { device.getSamplerStatesProperty()[i] = samplers[static_cast<std::size_t>(i)]; }
+                }
+            }
+
+            std::string capture(const std::string& path)
+            {
+                CnaEngine::Graphics::CaptureOptions options;
+                options.path = path;
+                options.opaque = true;
+                const auto result = CnaEngine::Graphics::CaptureBackBuffer(getGraphicsDeviceProperty(), options);
+                return result.success ? std::string{} : result.error.empty() ? "the frame could not be read" : result.error;
+            }
+
+            void reportStats(const xna::GameTime&)
+            {
+                const auto now = std::chrono::steady_clock::now();
+                ++framesSince_;
+                const double seconds = std::chrono::duration<double>(now - statsSince_).count();
+                if (seconds < 1.0) { return; }
+                StudioMessage message;
+                message.type = StudioMessageType::ReportFrameStats;
+                message.payload = Studio::JsonValue::makeObject();
+                message.payload.set("framesPerSecond", Studio::JsonValue{static_cast<double>(framesSince_) / seconds});
+                message.payload.set("frame", Studio::JsonValue{static_cast<std::int64_t>(run_.frames)});
+                message.payload.set("drawCalls", Studio::JsonValue{static_cast<std::int64_t>(stats_.drawCalls)});
+                message.payload.set("triangles", Studio::JsonValue{static_cast<std::int64_t>(stats_.triangles)});
+                message.payload.set("entities", Studio::JsonValue{static_cast<std::int64_t>(run_.session.world()->entityCount())});
+                run_.send(message);
+                framesSince_ = 0;
+                statsSince_ = now;
+            }
+
+            GameRun& run_;
+            xna::GraphicsDeviceManager graphics_;
+            std::string renderer_name_;
+            std::unique_ptr<SceneRenderer> renderer_;
+            std::unique_ptr<AudioPlayer> audio_;
+            std::vector<Pass> passes_;
+            std::uint64_t revision_ = 0;
+            SceneRenderStats stats_;
+            int wheel_ = 0;
+            bool wheelKnown_ = false;
+            int framesSince_ = 0;
+            std::chrono::steady_clock::time_point statsSince_ = std::chrono::steady_clock::now();
+        };
+
+        int runHeadless(GameRun& run)
+        {
+            if (const std::string why = run.session.openScene(run.options.scene); !why.empty())
+            {
+                run.log(LogLevel::Error, why);
+                return kExitProject;
+            }
+            auto last = std::chrono::steady_clock::now();
+            while (run.pump("none") && !run.isLastFrame())
+            {
+                for (const PlaySession::ScreenshotRequest& request : run.session.takeScreenshotRequests())
+                {
+                    run.answerScreenshot(request, "the game runs without a window");
+                }
+                InputSnapshot devices;
+                run.addScript(devices);
+                const auto now = std::chrono::steady_clock::now();
+                const float measured = std::clamp(std::chrono::duration<float>(now - last).count(), 0.0f, 0.25f);
+                last = now;
+                run.session.frame(run.options.lockstep ? World::kDefaultFixedStep : measured, std::move(devices));
+                ++run.frames;
+                if (!run.options.lockstep) { std::this_thread::sleep_for(std::chrono::milliseconds{8}); }
+            }
+            return run.finish();
+        }
+    }
+
+    int runGame(std::shared_ptr<const ComponentTypes> types, int argc, char** argv)
+    {
+        Options options = parse(argc, argv);
+        if (options.help) { std::cout << kUsage; return 0; }
+        if (!options.error.empty()) { std::cerr << options.error << "\n" << kUsage; return kExitUsage; }
+
+        if (!options.describe.empty())
+        {
+            for (const std::string& problem : types->problems()) { std::cerr << "[error] " << problem << "\n"; }
+            if (!types->problems().empty()) { return kExitProject; }
+            std::ofstream file{options.describe, std::ios::binary};
+            file << Studio::Json::write(componentMetadataToJson(*types)) << '\n';
+            if (file.flush()) { return 0; }
+            std::cerr << "[error] cannot write '" << options.describe << "'\n";
+            return kExitProject;
+        }
+
+        if (options.project.empty()) { options.project = projectBeside(argv[0]); }
+        if (options.project.empty())
+        {
+            std::cerr << "no project: there is not exactly one .cnaproject beside the executable, and no --project\n";
+            return kExitProject;
+        }
+
+        GameRun run{std::move(types), std::move(options)};
+        try
+        {
+            if (const std::string why = run.connect(); !why.empty()) { std::cerr << "[error] " << why << "\n"; return kExitUsage; }
+            if (const std::string why = run.session.openProject(run.options.project); !why.empty())
+            {
+                run.log(LogLevel::Error, why);
+                (void)run.pump("none");
+                return kExitProject;
+            }
+            if (run.options.headless) { return runHeadless(run); }
+
+            if (!run.options.graphics.empty())
+            {
+                CNA::GraphicsRendererType wanted{};
+                if (!CNA::tryParseGraphicsRendererName(run.options.graphics, wanted) || !CNA::GraphicsRendererSelection::IsAvailable(wanted))
+                {
+                    std::string available;
+                    for (const CNA::GraphicsRendererType type : CNA::GraphicsRendererSelection::GetAvailable()) { available += " " + std::string{CNA::getGraphicsRendererName(type)}; }
+                    run.log(LogLevel::Error, "this game has no renderer '" + run.options.graphics + "'; it has:" + available);
+                    return kExitGraphics;
+                }
+                CNA::GraphicsRendererSelection::SetPreferred(wanted);
+            }
+            SceneGame game{run};
+            game.Run();
+            const int written = run.finish();
+            return game.exitCode != 0 ? game.exitCode : written;
+        }
+        catch (const std::exception& error)
+        {
+            StudioMessage message;
+            message.type = StudioMessageType::ReportException;
+            message.payload = Studio::JsonValue::makeObject();
+            message.payload.set("message", Studio::JsonValue{std::string{error.what()}});
+            run.send(message);
+            std::cerr << "[error] " << error.what() << std::endl;
+            return kExitException;
+        }
+    }
+}

@@ -1,0 +1,42 @@
+# Dependencies and their revisions
+
+`tools/fetch-dependencies.sh` prepares `.deps/` (not versioned). The pins are in
+`cmake/StudioDependencyPins.cmake`.
+
+| Dependency | Licence | Used by | Revision |
+|---|---|---|---|
+| CNA | MS-PL | runtime, editor | `81df8645124c`, the v0.3.0 release |
+| CNA Engine | MIT | runtime: forward renderer, PBR materials, shadows, audio voices, key names | sibling checkout, last tested `d151220` |
+| Sharp Runtime, easy-gl, meta-gl | see each repository | CNA | sibling checkouts, last tested `6f59d393`, `6fde799`, `9027351` |
+| SDL3, SDL3_mixer | zlib | CNA | CNA's submodules |
+| cgltf, stb_image | MIT, public domain | model and image import | in `third_party/` |
+| CNAUI | MIT | the new editor only, never a game | `008e9b05ec4d` |
+
+Sibling repositories are read-only here. Nothing is patched in them.
+
+## Why CNA is pinned
+
+The commit after v0.3.0 (`ef352b6a0`) makes the static members `Vector2::Zero`, `One`, `UnitX` and
+`UnitY` private. `CnaEngine::Graphics` (`MeshBuilder.hpp`, `MeshData.cpp`, `VertexLayouts.cpp`) and
+cna-extended use them and stop compiling. v0.3.0 is also CNA Engine's own baseline. The pin can move
+when CNA Engine compiles against a newer CNA.
+
+## What Studio 1.0 used that CNA 0.3.0 no longer has
+
+Reproduced by compiling, then resolved in Studio:
+
+| Finding | Resolution |
+|---|---|
+| `CNA/Graphics/DirectionalLightEXT.hpp`, `ShadowMap.hpp`, `ShadowQuality.hpp`, `Skybox.hpp`, `EnvironmentProcessor.hpp`: retired with CNA's engine layer (`5572f3ca1`) | The 1.0 viewport draws no shadows, sky or environment light. The new `SceneRenderer` takes shadows from CNA Engine. Sky and environment light are **not** replaced yet. |
+| `CNA/Graphics/EngineLayerVersion.hpp`: retired | The capability report names CNA's version |
+| `GraphicsRendererType::OpenGLES2`, `WebGL1`: removed | Dropped from the list of renderers with a bottom-left origin |
+| `getCurrentGraphicsRendererType()` is a compile-time answer, and one executable can now hold several renderers | `GraphicsRendererSelection` is asked at run time |
+| A shared CNA links executables with `-z nocopyreloc` | All of Studio is built position independent when it is built with CNA |
+
+## What a game needs
+
+A game needs the SDK that `cmake --install build --prefix <sdk>` writes: Sharp Runtime, CNA, CNA
+Engine and CnaGameplay, built together. It needs neither this repository nor Studio. Building
+one takes CMake 3.30 (CNA's shared SDK asks for it), a C++23 compiler, and on Linux the development
+package of zstd. The installed game needs the files beside it and the system's C++ runtime, libzstd
+and graphics driver.

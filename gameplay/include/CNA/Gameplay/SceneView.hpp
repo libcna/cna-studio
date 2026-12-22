@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: MS-PL
+#pragma once
+
+#include "CNA/Gameplay/Components.hpp"
+#include "CNA/Gameplay/World.hpp"
+#include "CNA/Studio/Core/MeshData.hpp"
+#include "CNA/Studio/Core/StudioMatrix.hpp"
+
+#include <array>
+#include <optional>
+
+/**
+ * @file
+ * @brief How a world is looked at: one interpretation for the editor, Play and the shipped game.
+ *
+ * Everything here is in *render space*: right-handed, +Y up, the camera looking along -Z, front faces
+ * clockwise. Worlds with +Y down are mirrored into it (M = diag(1, -1, 1), W' = M W M), so that no
+ * renderer, picker or light has to know which kind of scene it is drawing. docs/COORDINATES.md has
+ * the derivation. No graphics device is involved, so the rules are tested without one.
+ */
+namespace CNA::Gameplay
+{
+    /** @name Between world and render space. Each is its own inverse. */
+    ///@{
+    [[nodiscard]] inline Vector3 toRender(const World& world, const Vector3& v)
+    {
+        return world.isYUp() ? v : Vector3{v.x, -v.y, v.z};
+    }
+    [[nodiscard]] inline Quaternion toRender(const World& world, const Quaternion& q)
+    {
+        return world.isYUp() ? q : Quaternion{-q.x, q.y, -q.z, q.w};
+    }
+    ///@}
+
+    /** @brief The matrix that places @p entity's model in render space. */
+    [[nodiscard]] Matrix renderMatrix(const Entity& entity);
+
+    struct ViewCamera
+    {
+        Vector3 position;
+        Matrix view;
+        Matrix projection;
+        bool orthographic = false;
+        Color clearColor{100, 149, 237, 255};
+        const Entity* entity = nullptr;  ///< The camera's entity; null for a default or editor camera.
+    };
+
+    /** @brief What @p camera sees on a surface of the given width / height. */
+    [[nodiscard]] ViewCamera viewFrom(const Camera& camera, float aspectRatio);
+
+    /**
+     * @brief The view a game draws: the first primary camera, else the first camera, else a default.
+     *
+     * The default shows a +Y down scene as a 2D game would, 600 units high around the origin, and
+     * looks at a +Y up scene from in front and above.
+     */
+    [[nodiscard]] ViewCamera gameView(const World& world, float aspectRatio);
+
+    /** @brief A look-at view that stays defined when the direction is parallel to @p up. */
+    [[nodiscard]] Matrix lookAlong(const Vector3& eye, const Vector3& direction, const Vector3& up);
+
+    struct Ray
+    {
+        Vector3 origin;
+        Vector3 direction;  ///< Unit length.
+    };
+
+    /** @brief The ray under @p pointer, in pixels from the top left of a surface of @p size. */
+    [[nodiscard]] Ray pointerRay(const ViewCamera& camera, Vector2 pointer, Vector2 size);
+
+    /** @brief Where @p point appears, in pixels; nothing if it is behind the camera. */
+    [[nodiscard]] std::optional<Vector2> project(const ViewCamera& camera, const Vector3& point, Vector2 size);
+
+    /** @brief Pixel size of a texture, or zero if it cannot be read. */
+    using TextureSizeProvider = std::function<Vector2(const Uuid&)>;
+
+    /** @brief One textured quad: a sprite, an animation frame or a tile. */
+    struct SpriteQuad
+    {
+        Entity* entity = nullptr;
+        Uuid texture;                    ///< Invalid, or unreadable, draws as the missing-texture quad.
+        bool missing = false;
+        std::array<Vector3, 4> corners;  ///< Render space: top left, top right, bottom right, bottom left.
+        std::array<Vector2, 4> uv;
+        Color tint;
+        float layerDepth = 0.0f;
+    };
+
+    /**
+     * @brief Every quad of @p world, in the order they are drawn.
+     *
+     * Larger layerDepth first (further back), then ascending sort order, then the scene's order. One
+     * texel is one unit before the entity's scale. The quad lies in the entity's XY plane.
+     */
+    [[nodiscard]] std::vector<SpriteQuad> spriteQuads(const World& world, const TextureSizeProvider& sizes);
+
+    struct PickHit
+    {
+        Entity* entity = nullptr;
+        float distance = 0.0f;
+        Vector3 point;  ///< In render space.
+    };
+
+    /**
+     * @brief What @p ray hits, first the one that is seen: sprites are drawn over meshes in an
+     *        orthographic view, and by distance otherwise.
+     */
+    [[nodiscard]] std::vector<PickHit> pick(const World& world, const ViewCamera& camera, const Ray& ray,
+                                            const Studio::MeshProvider& meshes, const TextureSizeProvider& sizes);
+
+    /** @brief A light in render space, with its colour already multiplied by the intensity. */
+    struct ViewLight
+    {
+        LightKind kind = LightKind::Directional;
+        Vector3 position;
+        Vector3 direction;  ///< The way the light travels.
+        Vector3 color;
+        float range = 0.0f;
+        float innerAngle = 0.0f;  ///< Half-angles in radians.
+        float outerAngle = 0.0f;
+    };
+    [[nodiscard]] std::vector<ViewLight> collectLights(const World& world);
+}

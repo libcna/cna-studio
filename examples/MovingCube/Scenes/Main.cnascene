@@ -1,0 +1,149 @@
+{
+  "formatVersion": 2,
+  "coordinates": "yUp",
+  "name": "Main",
+  "sceneId": "6d0f0c1e-52d0-4c0a-9a58-8f3b7a1c2e40",
+  "entities": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "name": "Main Camera",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0,
+            5,
+            9
+          ],
+          "rotation": [
+            -0.241922,
+            -0.0,
+            -0.0,
+            0.970296
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.Camera": {
+          "projection": "Perspective",
+          "fieldOfView": 45,
+          "nearPlane": 0.1,
+          "farPlane": 200,
+          "clearColor": [
+            92,
+            120,
+            150,
+            255
+          ],
+          "isPrimary": true
+        }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "name": "Sun",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            4,
+            8,
+            4
+          ],
+          "rotation": [
+            -0.403058,
+            0.272532,
+            0.127084,
+            0.864361
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.Light": {
+          "kind": "Directional",
+          "color": [
+            255,
+            244,
+            229,
+            255
+          ],
+          "intensity": 2.5
+        }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "name": "Floor",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            12,
+            1,
+            12
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "shape": "Plane",
+          "color": [
+            128,
+            138,
+            120,
+            255
+          ],
+          "castShadows": false
+        }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000004",
+      "name": "Cube",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0,
+            0.5,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "shape": "Box",
+          "color": [
+            232,
+            122,
+            52,
+            255
+          ]
+        },
+        "MovingCube.Mover": {
+          "speed": 3
+        }
+      }
+    }
+  ]
+}

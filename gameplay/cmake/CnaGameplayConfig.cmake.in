@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MS-PL
+@PACKAGE_INIT@
+
+# CNA, CNA Engine and Sharp Runtime are installed into the same prefix by the same build.
+list(PREPEND CMAKE_PREFIX_PATH "${PACKAGE_PREFIX_DIR}")
+include(CMakeFindDependencyMacro)
+find_dependency(CNA CONFIG COMPONENTS @CNA_GAMEPLAY_CNA_COMPONENTS@)
+find_dependency(CnaEngine CONFIG)
+include("${CMAKE_CURRENT_LIST_DIR}/CnaGameplayTargets.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/CnaGameplayGame.cmake")
+check_required_components(CnaGameplay)

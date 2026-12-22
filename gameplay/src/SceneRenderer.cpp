@@ -1,0 +1,563 @@
+// SPDX-License-Identifier: MS-PL
+#include "CNA/Gameplay/SceneRenderer.hpp"
+
+#include "CNA/Gameplay/CnaAccess.hpp"
+#include "CNA/Gameplay/PrimitiveMesh.hpp"
+#include "CNA/Studio/Assets/AssetDatabase.hpp"
+#include "CNA/Studio/Assets/ImageDecode.hpp"
+#include "CNA/Studio/Assets/MaterialDocument.hpp"
+#include "CNA/Studio/Assets/ModelImport.hpp"
+
+#include "CnaEngine/Enhanced/PbrMaterialBinder.hpp"
+#include "CnaEngine/Enhanced/ShadowReception.hpp"
+#include "CnaEngine/Graphics/ForwardRenderer.hpp"
+#include "CnaEngine/Graphics/LocalLights.hpp"
+#include "CnaEngine/Graphics/ShadowMap.hpp"
+#include "Microsoft/Xna/Framework/Graphics/PunctualLightEXT.hpp"
+#include "Microsoft/Xna/Framework/Graphics/VertexPositionColorTexture.hpp"
+
+#include <algorithm>
+#include <exception>
+#include <map>
+#include <unordered_map>
+#include <unordered_set>
+
+namespace CNA::Gameplay
+{
+    namespace xna = Microsoft::Xna::Framework;
+    namespace gfx = Microsoft::Xna::Framework::Graphics;
+    namespace eng = CnaEngine::Graphics;
+
+    xna::Matrix toXna(const Matrix& m)
+    {
+        return {m.m11, m.m12, m.m13, m.m14, m.m21, m.m22, m.m23, m.m24, m.m31, m.m32, m.m33, m.m34, m.m41, m.m42, m.m43, m.m44};
+    }
+
+    namespace
+    {
+        float toLinear(std::uint8_t channel)
+        {
+            const float c = static_cast<float>(channel) / 255.0f;
+            return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+        }
+        xna::Vector3 toLinear(const Color& color) { return {toLinear(color.r), toLinear(color.g), toLinear(color.b)}; }
+
+        float determinant3(const Matrix& m)
+        {
+            return m.m11 * (m.m22 * m.m33 - m.m23 * m.m32) - m.m12 * (m.m21 * m.m33 - m.m23 * m.m31) + m.m13 * (m.m21 * m.m32 - m.m22 * m.m31);
+        }
+
+        /** @brief Gives each item its strongest local light and says whether it receives shadows. */
+        class SceneBinder final : public eng::IMaterialBinder
+        {
+        public:
+            struct ItemOptions { bool receiveShadows = true; };
+
+            SceneBinder(gfx::GraphicsDevice& device, std::shared_ptr<eng::StockMaterialBinder> stock)
+                : stock_(stock), inner_(device, std::move(stock)) {}
+
+            std::vector<eng::LocalLight> lights;
+            eng::ShadowMap* shadows = nullptr;
+
+            void BeginFrame(gfx::GraphicsDevice& device, const eng::Camera& camera, const eng::ForwardLighting& lighting) override
+            {
+                inner_.BeginFrame(device, camera, lighting);
+                if (shadows != nullptr)
+                {
+                    inner_.Effect().setShadowMapEXT(&shadows->Map());
+                    inner_.Effect().setLightViewProjectionEXT(shadows->LightViewProjection());
+                    // The suggestion fits a floor; walls lie steeper to the light and would stripe.
+                    inner_.Effect().setShadowDepthBiasEXT(shadows->SuggestedBias() * 4.0f);
+                    inner_.Effect().setShadowFilterRadiusEXT(1);
+                }
+                else
+                {
+                    inner_.Effect().setShadowsEnabledEXT(false);
+                    inner_.Effect().setShadowMapEXT(nullptr);
+                }
+            }
+
+            bool Apply(gfx::GraphicsDevice& device, const eng::RenderItem& item, eng::RenderBucket bucket,
+                       const eng::Camera& camera, const eng::FallbackSink& fallback) override
+            {
+                gfx::PunctualLightEXT punctual;
+                if (const auto chosen = eng::StrongestLight(lights, item.bounds))
+                {
+                    const eng::LocalLight& light = lights[*chosen];
+                    punctual.Kind = light.kind == eng::LocalLight::Kind::Spot ? gfx::PunctualLightKindEXT::Spot : gfx::PunctualLightKindEXT::Point;
+                    punctual.Position = light.position;
+                    punctual.Direction = light.direction;
+                    punctual.DiffuseColor = light.color;
+                    punctual.Range = light.range;
+                    punctual.InnerAngle = light.innerAngle;
+                    punctual.OuterAngle = light.outerAngle;
+                }
+                inner_.Effect().setPunctualLightEXT(punctual);
+                if (shadows != nullptr)
+                {
+                    const auto* options = static_cast<const ItemOptions*>(item.userData);
+                    inner_.Effect().setShadowsEnabledEXT(options == nullptr || options->receiveShadows);
+                }
+                return inner_.Apply(device, item, bucket, camera, fallback);
+            }
+
+            [[nodiscard]] const gfx::BlendState& BlendStateFor(const eng::RenderItem& item) const override { return inner_.BlendStateFor(item); }
+
+        private:
+            std::shared_ptr<eng::StockMaterialBinder> stock_;
+            CnaEngine::Enhanced::PbrMaterialBinder inner_;
+        };
+
+        const SceneBinder::ItemOptions kReceives{true};
+        const SceneBinder::ItemOptions kReceivesNot{false};
+    }
+
+    struct SceneRenderer::Impl
+    {
+        struct GpuPart { eng::GpuMesh mesh; std::string name; int material = -1; };
+        struct Model { Studio::MeshData source; std::vector<GpuPart> parts; };
+
+        gfx::GraphicsDevice& device;
+        const Studio::AssetDatabase& assets;
+        eng::ForwardRenderer forward;
+        std::shared_ptr<SceneBinder> binder;
+        std::unique_ptr<eng::ShadowMap> shadowMap;
+        bool shadowsUnavailable = false;
+
+        std::unordered_map<Uuid, std::unique_ptr<gfx::Texture2D>> textures;  ///< Null: tried and failed.
+        std::unordered_map<Uuid, std::unique_ptr<Model>> models;             ///< Null: tried and failed.
+        std::unordered_map<Uuid, std::unique_ptr<Studio::MaterialDocument>> materials;
+        std::map<PrimitiveShape, eng::GpuMesh> primitives;
+
+        std::unique_ptr<gfx::BasicEffect> spriteEffect;
+        std::unique_ptr<gfx::Texture2D> white;
+        std::vector<gfx::VertexPositionColorTexture> spriteVertices;
+
+        eng::RenderQueue queue;
+        std::vector<eng::RenderItem> items;
+        std::vector<char> casts;
+        std::vector<std::unique_ptr<eng::Material>> frameMaterials;
+        std::size_t usedMaterials = 0;
+
+        std::vector<std::string> problems;
+        std::unordered_set<std::string> reported;
+
+        Impl(gfx::GraphicsDevice& graphics, const Studio::AssetDatabase& database)
+            : device(graphics), assets(database), forward(graphics),
+              binder(std::make_shared<SceneBinder>(graphics, forward.StockBinder()))
+        {
+            forward.SetMaterialBinder(binder);
+            spriteEffect = std::make_unique<gfx::BasicEffect>(device);
+            white = std::make_unique<gfx::Texture2D>(device, 1, 1);
+            const xna::Color pixel(255, 255, 255, 255);
+            white->SetData(&pixel, 1);
+        }
+
+        void problem(std::string text)
+        {
+            if (reported.insert(text).second) { problems.push_back(std::move(text)); }
+        }
+
+        const Studio::AssetRecord* record(const Uuid& id, const char* what)
+        {
+            const Studio::AssetRecord* found = assets.find(id);
+            if (found == nullptr) { problem(std::string{what} + " " + id.toString() + " is not in the project"); }
+            else if (!found->sourcePresent) { problem("'" + found->sourcePath + "' is missing"); return nullptr; }
+            return found;
+        }
+
+        gfx::Texture2D* texture(const Uuid& id)
+        {
+            if (!id.isValid()) { return nullptr; }
+            if (const auto found = textures.find(id); found != textures.end()) { return found->second.get(); }
+            std::unique_ptr<gfx::Texture2D>& slot = textures[id];
+            const Studio::AssetRecord* asset = record(id, "texture");
+            if (asset == nullptr) { return nullptr; }
+            const Studio::StudioImageDecodeResult decoded = Studio::studioDecodeImageFile(assets.resolvePath(asset->sourcePath));
+            if (!decoded.succeeded()) { problem("'" + asset->sourcePath + "': " + decoded.error); return nullptr; }
+            const Studio::StudioDecodedImage& image = decoded.image;
+            std::vector<xna::Color> pixels;
+            pixels.reserve(image.pixels.size() / 4);
+            for (std::size_t i = 0; i + 3 < image.pixels.size(); i += 4)
+            {
+                pixels.emplace_back(static_cast<int>(image.pixels[i]), static_cast<int>(image.pixels[i + 1]), static_cast<int>(image.pixels[i + 2]), static_cast<int>(image.pixels[i + 3]));
+            }
+            try
+            {
+                auto made = std::make_unique<gfx::Texture2D>(device, static_cast<int>(image.width), static_cast<int>(image.height));
+                made->SetData(pixels.data(), static_cast<int>(pixels.size()));
+                slot = std::move(made);
+            }
+            catch (const std::exception& error) { problem("'" + asset->sourcePath + "': " + error.what()); }
+            return slot.get();
+        }
+
+        eng::GpuMesh upload(const Studio::MeshPart& part, bool importedYDown)
+        {
+            // Mirroring Y leaves an import, which winds its faces along the normals in a +Y down
+            // space, clockwise in this one; the indices stay as they are.
+            const float y = importedYDown ? -1.0f : 1.0f;
+            eng::MeshData data;
+            data.positions.reserve(part.vertices.size());
+            for (const Studio::MeshVertex& vertex : part.vertices)
+            {
+                data.positions.emplace_back(vertex.position.x, vertex.position.y * y, vertex.position.z);
+                data.normals.emplace_back(vertex.normal.x, vertex.normal.y * y, vertex.normal.z);
+                data.texCoords0.emplace_back(vertex.texCoord.x, vertex.texCoord.y);
+            }
+            data.indices = part.indices;
+            data.ComputeTangents();
+            return eng::GpuMesh::Upload(device, data, eng::VertexLayout::PositionNormalTangentTexture());
+        }
+
+        const eng::GpuMesh& primitive(PrimitiveShape shape)
+        {
+            const auto found = primitives.find(shape);
+            if (found != primitives.end()) { return found->second; }
+            return primitives.emplace(shape, upload(primitiveMesh(shape).parts.front(), false)).first->second;
+        }
+
+        Model* model(const Uuid& id)
+        {
+            if (!id.isValid()) { return nullptr; }
+            if (const auto found = models.find(id); found != models.end()) { return found->second.get(); }
+            std::unique_ptr<Model>& slot = models[id];
+            const Studio::AssetRecord* asset = record(id, "model");
+            if (asset == nullptr) { return nullptr; }
+            Studio::ModelImportResult imported = Studio::loadModel(assets.resolvePath(asset->sourcePath), Studio::ModelImportSettings::fromJson(asset->importerSettings));
+            for (const Studio::ModelImportWarning& warning : imported.warnings) { problem("'" + asset->sourcePath + "' " + warning.subject + ": " + warning.reason); }
+            if (!imported.succeeded) { problem("'" + asset->sourcePath + "' cannot be read as a model"); return nullptr; }
+            auto made = std::make_unique<Model>();
+            for (const Studio::MeshPart& part : imported.mesh.parts)
+            {
+                if (part.vertices.empty() || part.indices.size() < 3) { continue; }
+                try { made->parts.push_back({upload(part, true), part.name, part.materialIndex}); }
+                catch (const std::exception& error) { problem("'" + asset->sourcePath + "' part '" + part.name + "': " + error.what()); }
+            }
+            made->source = std::move(imported.mesh);
+            slot = std::move(made);
+            return slot.get();
+        }
+
+        const Studio::MaterialDocument* material(const Uuid& id)
+        {
+            if (!id.isValid()) { return nullptr; }
+            if (const auto found = materials.find(id); found != materials.end()) { return found->second.get(); }
+            std::unique_ptr<Studio::MaterialDocument>& slot = materials[id];
+            auto made = std::make_unique<Studio::MaterialDocument>();
+            const Studio::AssetRecord* asset = record(id, "material");
+            if (asset == nullptr) { return nullptr; }
+            if (Studio::resolveMaterialDocument(assets, id, *made) != Studio::MaterialResolveProblem::None)
+            {
+                problem("'" + asset->sourcePath + "' cannot be read as a material");
+                return nullptr;
+            }
+            slot = std::move(made);
+            return slot.get();
+        }
+
+        eng::Material& newMaterial()
+        {
+            if (usedMaterials == frameMaterials.size()) { frameMaterials.push_back(std::make_unique<eng::Material>()); }
+            eng::Material& fresh = *frameMaterials[usedMaterials++];
+            fresh = {};
+            fresh.shading = eng::ShadingModel::PhysicallyBased;
+            fresh.roughness = 0.7f;
+            return fresh;
+        }
+
+        static void setAlpha(eng::Material& target, Studio::MeshAlphaMode mode, float alpha, float cutoff)
+        {
+            target.alpha = alpha;
+            target.alphaCutoff = cutoff;
+            target.straightAlpha = true;
+            target.blend = mode == Studio::MeshAlphaMode::Mask    ? eng::BlendMode::AlphaTest
+                           : mode == Studio::MeshAlphaMode::Blend ? eng::BlendMode::AlphaBlend
+                                                                  : eng::BlendMode::Opaque;
+        }
+
+        void apply(eng::Material& target, const Studio::MaterialDocument& source)
+        {
+            target.name = source.name;
+            target.diffuseColor = toXna(source.diffuseColor);
+            target.emissiveColor = toXna(source.emissiveColor);
+            target.metallic = source.metallic;
+            target.roughness = source.roughness;
+            setAlpha(target, source.alphaMode, source.alpha, source.alphaCutoff);
+            target.baseTexture = texture(source.diffuseTexture);
+            target.normalTexture = texture(source.normalTexture);
+            target.emissiveTexture = texture(source.emissiveTexture);
+            target.occlusionRoughnessMetallicTexture = texture(source.metallicRoughnessTexture);
+            // The effect reads occlusion from the same image. A separate one is not drawn.
+            const bool shared = source.occlusionTexture == source.metallicRoughnessTexture;
+            target.occlusionStrength = shared ? 1.0f : 0.0f;
+            if (source.occlusionTexture.isValid() && !shared) { problem("material '" + source.name + "': an occlusion map of its own is not drawn; use the red channel of the metallic-roughness map"); }
+        }
+
+        void apply(eng::Material& target, const Studio::MeshMaterial& source)
+        {
+            const auto byPath = [&](const std::string& path) -> gfx::Texture2D* {
+                if (path.empty()) { return nullptr; }
+                const Studio::AssetRecord* found = assets.findByPath(path);
+                if (found == nullptr) { problem("material '" + source.name + "': '" + path + "' is not in the project"); return nullptr; }
+                return texture(found->id);
+            };
+            target.name = source.name;
+            target.diffuseColor = toXna(source.diffuseColor);
+            target.emissiveColor = toXna(source.emissiveColor);
+            target.metallic = source.metallic;
+            target.roughness = source.roughness;
+            setAlpha(target, source.alphaMode, source.alpha, source.alphaCutoff);
+            target.baseTexture = byPath(source.diffuseTexturePath);
+            target.normalTexture = byPath(source.normalTexturePath);
+            target.emissiveTexture = byPath(source.emissiveTexturePath);
+            target.occlusionRoughnessMetallicTexture = byPath(source.metallicRoughnessTexturePath);
+            target.occlusionStrength = !source.occlusionTexturePath.empty() && source.occlusionTexturePath == source.metallicRoughnessTexturePath ? 1.0f : 0.0f;
+        }
+
+        void add(const eng::GpuMesh& mesh, eng::Material& surface, const Matrix& matrix, bool castsShadow, bool receivesShadow)
+        {
+            if (determinant3(matrix) < 0.0f) { surface.frontFace = eng::FrontFace::CounterClockwise; }
+            eng::RenderItem item;
+            item.mesh = &mesh;
+            item.material = &surface;
+            item.world = toXna(matrix);
+            item.bounds = eng::WorldBounds(mesh, item.world);
+            item.userData = receivesShadow ? &kReceives : &kReceivesNot;
+            items.push_back(item);
+            casts.push_back(castsShadow ? 1 : 0);
+        }
+
+        void collect(const World& world)
+        {
+            items.clear();
+            casts.clear();
+            usedMaterials = 0;
+            world.each<MeshRenderer>([&](MeshRenderer& renderer) {
+                eng::Material& surface = newMaterial();
+                if (const Studio::MaterialDocument* chosen = material(renderer.material.id)) { apply(surface, *chosen); }
+                const xna::Vector3 tint = toLinear(renderer.color);
+                surface.diffuseColor = {surface.diffuseColor.X * tint.X, surface.diffuseColor.Y * tint.Y, surface.diffuseColor.Z * tint.Z};
+                if (renderer.color.a < 255)
+                {
+                    surface.alpha *= static_cast<float>(renderer.color.a) / 255.0f;
+                    surface.straightAlpha = true;
+                    if (surface.blend == eng::BlendMode::Opaque) { surface.blend = eng::BlendMode::AlphaBlend; }
+                }
+                add(primitive(renderer.shape), surface, renderMatrix(renderer.entity()), renderer.castShadows, true);
+            });
+            world.each<ModelRenderer>([&](ModelRenderer& renderer) {
+                Model* shown = model(renderer.model.id);
+                if (shown == nullptr) { return; }
+                const Matrix matrix = renderMatrix(renderer.entity());
+                for (const GpuPart& part : shown->parts)
+                {
+                    eng::Material& surface = newMaterial();
+                    Uuid wanted = renderer.material.id;
+                    for (const auto& [name, asset] : renderer.partMaterials)
+                    {
+                        if (name == part.name && asset.isSet()) { wanted = asset.id; }
+                    }
+                    if (const Studio::MaterialDocument* chosen = material(wanted)) { apply(surface, *chosen); }
+                    else if (part.material >= 0 && static_cast<std::size_t>(part.material) < shown->source.materials.size())
+                    {
+                        apply(surface, shown->source.materials[static_cast<std::size_t>(part.material)]);
+                    }
+                    add(part.mesh, surface, matrix, renderer.castShadows, renderer.receiveShadows);
+                }
+            });
+        }
+
+        /** @return The brightest directional light, which is the one that casts shadows. */
+        const ViewLight* setLighting(const World& world, const std::vector<ViewLight>& lights)
+        {
+            eng::ForwardLighting& lighting = forward.Lighting();
+            lighting = {};
+            const Studio::SceneEnvironment& environment = world.environment();
+            lighting.ambientColor = toLinear(environment.ambientColor);
+            lighting.fogEnabled = environment.fogEnabled;
+            lighting.fogColor = toLinear(environment.fogColor);
+            lighting.fogStart = environment.fogStart;
+            lighting.fogEnd = environment.fogEnd;
+            binder->lights.clear();
+
+            std::vector<const ViewLight*> suns;
+            for (const ViewLight& light : lights)
+            {
+                if (light.kind == LightKind::Directional) { suns.push_back(&light); continue; }
+                eng::LocalLight local;
+                local.kind = light.kind == LightKind::Spot ? eng::LocalLight::Kind::Spot : eng::LocalLight::Kind::Point;
+                local.position = toXna(light.position);
+                local.direction = toXna(light.direction);
+                local.color = toXna(light.color);
+                local.range = light.range;
+                local.innerAngle = light.innerAngle;
+                local.outerAngle = light.outerAngle;
+                binder->lights.push_back(local);
+            }
+            // A scene without any light is lit, so that a first cube can be seen.
+            if (lights.empty()) { lighting.ambientColor = {0.25f, 0.27f, 0.3f}; return nullptr; }
+
+            const auto brightness = [](const ViewLight* light) { return light->color.x * 0.299f + light->color.y * 0.587f + light->color.z * 0.114f; };
+            std::ranges::stable_sort(suns, std::ranges::greater{}, brightness);
+            lighting.defaultLighting = false;
+            lighting.lightColor = suns.empty() ? xna::Vector3{0.0f, 0.0f, 0.0f} : toXna(suns.front()->color);
+            lighting.lightDirection = suns.empty() ? xna::Vector3{0.0f, -1.0f, 0.0f} : toXna(suns.front()->direction);
+            for (std::size_t i = 1; i < suns.size() && i < 3; ++i)
+            {
+                lighting.fillLights.push_back({toXna(suns[i]->direction), toXna(suns[i]->color), toXna(suns[i]->color)});
+            }
+            if (suns.size() > 3) { problem("more than three directional lights: only the brightest three are drawn"); }
+            return suns.empty() ? nullptr : suns.front();
+        }
+
+        int drawShadows(const ViewLight* sun)
+        {
+            binder->shadows = nullptr;
+            std::vector<eng::RenderItem> casters;
+            for (std::size_t i = 0; i < items.size(); ++i) { if (casts[i] != 0) { casters.push_back(items[i]); } }
+            if (sun == nullptr || casters.empty() || shadowsUnavailable) { return 0; }
+            try
+            {
+                if (!shadowMap)
+                {
+                    if (!device.SupportsShadowSamplingEXT()) { shadowsUnavailable = true; problem("this renderer draws no shadows"); return 0; }
+                    shadowMap = std::make_unique<eng::ShadowMap>(device, 2048);
+                    (void)CnaEngine::Enhanced::CalibrateShadowMap(device, *shadowMap);
+                }
+                // One map around everything that casts, which suits the size of scene the editor makes.
+                xna::Vector3 low = casters.front().bounds.Center, high = low;
+                for (const eng::RenderItem& item : casters)
+                {
+                    const xna::Vector3 r{item.bounds.Radius, item.bounds.Radius, item.bounds.Radius};
+                    low = xna::Vector3::Min(low, item.bounds.Center - r);
+                    high = xna::Vector3::Max(high, item.bounds.Center + r);
+                }
+                const float radius = std::clamp((high - low).Length() * 0.5f, 1.0f, 200.0f);
+                shadowMap->Fit(toXna(-sun->direction), (low + high) * 0.5f, radius);
+                shadowMap->Render(device, casters);
+                binder->shadows = shadowMap.get();
+                return shadowMap->CastersDrawn();
+            }
+            catch (const std::exception& error)
+            {
+                shadowsUnavailable = true;
+                problem(std::string{"no shadows: "} + error.what());
+                return 0;
+            }
+        }
+
+        int drawSprites(const std::vector<SpriteQuad>& quads, const ViewCamera& camera)
+        {
+            if (quads.empty()) { return 0; }
+            device.setBlendStateProperty(gfx::BlendState::NonPremultiplied);
+            device.setDepthStencilStateProperty(camera.orthographic ? gfx::DepthStencilState::None : gfx::DepthStencilState::DepthRead);
+            device.setRasterizerStateProperty(gfx::RasterizerState::CullNone);
+            device.getSamplerStatesProperty()[0] = gfx::SamplerState::LinearClamp;
+            spriteEffect->setWorldProperty(xna::Matrix::getIdentityProperty());
+            spriteEffect->setViewProperty(toXna(camera.view));
+            spriteEffect->setProjectionProperty(toXna(camera.projection));
+            spriteEffect->setLightingEnabledProperty(false);
+            spriteEffect->setVertexColorEnabledProperty(true);
+            spriteEffect->setTextureEnabledProperty(true);
+
+            int calls = 0;
+            for (std::size_t begin = 0; begin < quads.size();)
+            {
+                std::size_t end = begin;
+                spriteVertices.clear();
+                for (; end < quads.size() && quads[end].texture == quads[begin].texture && quads[end].missing == quads[begin].missing; ++end)
+                {
+                    const SpriteQuad& quad = quads[end];
+                    const xna::Color tint = quad.missing ? xna::Color(200, 60, 140, 255) : toXna(quad.tint);
+                    for (const std::size_t corner : {0u, 1u, 2u, 0u, 2u, 3u})
+                    {
+                        spriteVertices.emplace_back(toXna(quad.corners[corner]), tint, toXna(quad.uv[corner]));
+                    }
+                }
+                spriteEffect->setTextureProperty(quads[begin].missing ? white.get() : texture(quads[begin].texture));
+                auto& passes = spriteEffect->getCurrentTechniqueProperty()->getPassesProperty();
+                for (int pass = 0; pass < passes.getCountProperty(); ++pass)
+                {
+                    passes[pass]->Apply();
+                    device.DrawUserPrimitives(gfx::PrimitiveType::TriangleList, spriteVertices, 0, static_cast<int>(spriteVertices.size() / 3));
+                }
+                ++calls;
+                begin = end;
+            }
+            return calls;
+        }
+    };
+
+    SceneRenderer::SceneRenderer(gfx::GraphicsDevice& device, const Studio::AssetDatabase& assets) : impl_(std::make_unique<Impl>(device, assets)) {}
+    SceneRenderer::~SceneRenderer() = default;
+
+    void SceneRenderer::prepare(const World& world, const ViewCamera&)
+    {
+        impl_->collect(world);
+        const std::vector<ViewLight> lights = collectLights(world);
+        impl_->drawShadows(impl_->setLighting(world, lights));
+    }
+
+    SceneRenderStats SceneRenderer::draw(const World& world, const ViewCamera& camera)
+    {
+        Impl& self = *impl_;
+        SceneRenderStats stats;
+        eng::Camera view;
+        view.SetPosition(toXna(camera.position));
+        view.SetMatrices(toXna(camera.view), toXna(camera.projection));
+
+        self.queue.Clear();
+        for (const eng::RenderItem& item : self.items) { self.queue.Submit(item); }
+        self.queue.Sort(toXna(camera.position));
+
+        const std::vector<SpriteQuad> quads = spriteQuads(world, textureSizes());
+        int spriteCalls = 0;
+        self.forward.AddPass(eng::PassPoint::AfterTransparent, "sprites", [&](gfx::GraphicsDevice&, const eng::Camera&, eng::RenderStatistics&) {
+            spriteCalls = self.drawSprites(quads, camera);
+        });
+        eng::RenderStatistics counted;
+        self.forward.Render(self.queue, view, &counted);
+        self.forward.RemovePass("sprites");
+        for (const std::string& fallback : self.forward.LastFallbacks()) { self.problem(fallback); }
+
+        stats.meshes = static_cast<int>(self.items.size());
+        stats.sprites = static_cast<int>(quads.size());
+        for (const eng::RenderItem& item : self.items) { stats.triangles += item.mesh->PrimitiveCount(); }
+        stats.drawCalls = stats.meshes + spriteCalls;
+        stats.lights = static_cast<int>(collectLights(world).size());
+        stats.shadowCasters = self.binder->shadows != nullptr ? self.shadowMap->CastersDrawn() : 0;
+        return stats;
+    }
+
+    void SceneRenderer::invalidate(const Uuid& asset)
+    {
+        impl_->items.clear();
+        impl_->reported.clear();
+        // Materials and models hold others by reference, so they go whatever changed.
+        impl_->materials.clear();
+        if (!asset.isValid()) { impl_->textures.clear(); impl_->models.clear(); return; }
+        impl_->textures.erase(asset);
+        impl_->models.erase(asset);
+    }
+
+    gfx::Texture2D* SceneRenderer::texture(const Uuid& asset) { return impl_->texture(asset); }
+
+    TextureSizeProvider SceneRenderer::textureSizes()
+    {
+        return [this](const Uuid& id) {
+            const gfx::Texture2D* found = impl_->texture(id);
+            return found == nullptr ? Vector2{} : Vector2{static_cast<float>(found->getWidthProperty()), static_cast<float>(found->getHeightProperty())};
+        };
+    }
+
+    Studio::MeshProvider SceneRenderer::meshes()
+    {
+        return [this](const Uuid& id) -> const Studio::MeshData* {
+            const Impl::Model* found = impl_->model(id);
+            return found == nullptr ? nullptr : &found->source;
+        };
+    }
+
+    std::vector<std::string> SceneRenderer::takeProblems() { return std::exchange(impl_->problems, {}); }
+}

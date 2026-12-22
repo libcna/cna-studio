@@ -47,6 +47,8 @@ option(CNA_STUDIO_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 
 set(CNA_STUDIO_CNA_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../cna"
     CACHE PATH "Path to the CNA sibling checkout, used when CNA_STUDIO_WITH_CNA is ON")
+set(CNA_STUDIO_ENGINE_ROOT "${CNA_STUDIO_CNA_ROOT}/../cna-engine"
+    CACHE PATH "Path to the CNA Engine checkout, used when CNA_STUDIO_WITH_CNA is ON")
 
 # ---------------------------------------------------------------------------------------------
 # Shared compile settings
@@ -77,6 +79,30 @@ endif()
 # convention: cna-studio-core cannot accidentally acquire a UI dependency, because nothing it
 # links has one.
 # ---------------------------------------------------------------------------------------------
+
+if(CNA_STUDIO_WITH_CNA)
+    foreach(_root CNA_STUDIO_CNA_ROOT CNA_STUDIO_ENGINE_ROOT)
+        if(NOT EXISTS "${${_root}}/CMakeLists.txt")
+            message(FATAL_ERROR
+                "CNA_STUDIO_WITH_CNA is ON and ${_root} (${${_root}}) is not a checkout. "
+                "tools/fetch-dependencies.sh puts the pinned revisions into .deps/; or configure with "
+                "-DCNA_STUDIO_WITH_CNA=OFF for the CNA-free core and its tests.")
+        endif()
+    endforeach()
+    message(STATUS "cna-studio: CNA from ${CNA_STUDIO_CNA_ROOT}, CNA Engine from ${CNA_STUDIO_ENGINE_ROOT}")
+    # An executable that uses a shared CNA is linked with -z nocopyreloc, so all of its code must be
+    # position independent, whether or not it calls CNA.
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+    add_subdirectory("${CNA_STUDIO_CNA_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/cna")
+
+    set(CNA_ENGINE_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(CNA_ENGINE_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(CNA_ENGINE_WITH_EXTENDED OFF CACHE BOOL "" FORCE)
+    set(CNA_ENGINE_WITH_ENHANCED_GRAPHICS ON CACHE BOOL "" FORCE)
+    set(CNA_ENGINE_WARNINGS_AS_ERRORS OFF CACHE BOOL "" FORCE)
+    set(CNA_ENGINE_INSTALL ON CACHE BOOL "" FORCE)
+    add_subdirectory("${CNA_STUDIO_ENGINE_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/cna-engine")
+endif()
 
 # cna-scene-format -- the document formats, without the editor -- and the gameplay runtime that reads
 # them. A shipped game links both, so neither may link anything below; see gameplay/CMakeLists.txt.
@@ -361,22 +387,6 @@ target_link_libraries(cna-studio-context PUBLIC
 # ---------------------------------------------------------------------------------------------
 
 if(CNA_STUDIO_WITH_CNA)
-    if(NOT EXISTS "${CNA_STUDIO_CNA_ROOT}/CMakeLists.txt")
-        message(FATAL_ERROR
-            "CNA_STUDIO_WITH_CNA is ON but no CNA checkout was found at "
-            "${CNA_STUDIO_CNA_ROOT}. CNA is a sibling checkout, not a submodule -- and it in turn "
-            "needs its own ../sharp-runtime sibling. Fix:\n"
-            "  cd ${CMAKE_CURRENT_SOURCE_DIR}/.. && \\\n"
-            "  git clone https://github.com/openeggbert/cna.git && \\\n"
-            "  git clone https://github.com/openeggbert/sharp-runtime.git\n"
-            "Or configure with -DCNA_STUDIO_WITH_CNA=OFF to build the CNA-free editor core.")
-    endif()
-
-    message(STATUS "cna-studio: building the CNA-backed viewport from ${CNA_STUDIO_CNA_ROOT}")
-    message(STATUS "cna-studio: CNA selects its graphics backend at compile time; this editor "
-                   "binary will be fixed to whatever CNA_GRAPHICS_RENDERER is set to")
-    add_subdirectory("${CNA_STUDIO_CNA_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/cna")
-
     # cna-studio-ui-renderer -- layer 2 of docs/UI-RENDER-PATH.md: the UI GPU renderer.
     #
     # Its own module rather than three files inside cna-studio-viewport, because the two answer

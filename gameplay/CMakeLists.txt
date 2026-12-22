@@ -60,7 +60,8 @@ add_library(cna-gameplay-core STATIC
     src/PrimitiveMesh.cpp
     src/Collision.cpp
     src/ComponentMetadata.cpp
-    src/PlaySession.cpp)
+    src/PlaySession.cpp
+    src/SceneView.cpp)
 target_include_directories(cna-gameplay-core PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>)
@@ -68,6 +69,77 @@ target_link_libraries(cna-gameplay-core
     PUBLIC cna-scene-format
     PRIVATE $<BUILD_INTERFACE:cna-studio-settings>)
 set_target_properties(cna-gameplay-core PROPERTIES POSITION_INDEPENDENT_CODE ON EXPORT_NAME GameplayCore)
+
+if(CNA_STUDIO_WITH_CNA)
+    add_library(cna-gameplay STATIC
+        src/SceneRenderer.cpp
+        src/AudioPlayer.cpp
+        src/GameHost.cpp)
+    target_link_libraries(cna-gameplay
+        PUBLIC cna-gameplay-core
+               CnaEngine::App CnaEngine::Audio CnaEngine::EnhancedGraphics CNA
+        PRIVATE $<BUILD_INTERFACE:cna-studio-settings>)
+    set_target_properties(cna-gameplay PROPERTIES EXPORT_NAME Gameplay)
+endif()
+
+# --- The SDK that games build against ------------------------------------------------------------
+#
+#   cmake --build build --target cna-game-sdk
+#
+# puts Sharp Runtime, CNA, CNA Engine and CnaGameplay, built together once, into one prefix,
+# build/sdk.
+# find_package(CnaGameplay) then needs neither this repository nor Studio.
+if(CNA_STUDIO_WITH_CNA)
+    include(GNUInstallDirs)
+    include(CMakePackageConfigHelpers)
+    set(CNA_GAMEPLAY_CNA_COMPONENTS CNA)
+    set(_cna_gameplay_package_dir "${CMAKE_INSTALL_LIBDIR}/cmake/CnaGameplay")
+
+    # The closure of what the public headers include; the editor's headers are not part of it.
+    set(_cna_gameplay_studio_headers
+        CNA/Studio/Assets/AssetDatabase.hpp
+        CNA/Studio/Core/ComponentDescriptor.hpp
+        CNA/Studio/Core/FormatMigration.hpp
+        CNA/Studio/Core/Json.hpp
+        CNA/Studio/Core/MeshData.hpp
+        CNA/Studio/Core/PropertyValue.hpp
+        CNA/Studio/Core/StudioMath.hpp
+        CNA/Studio/Core/StudioMatrix.hpp
+        CNA/Studio/Core/Uuid.hpp
+        CNA/Studio/RuntimeBridge/StudioProtocol.hpp
+        CNA/Studio/Scene/SceneDocument.hpp
+        CNA/Studio/Scene/SceneEnvironment.hpp
+        CNA/Studio/Scene/SceneTransform.hpp
+        CNA/Studio/Scene/StudioEntity.hpp
+    )
+    foreach(_header IN LISTS _cna_gameplay_studio_headers)
+        get_filename_component(_directory "${_header}" DIRECTORY)
+        install(FILES "${CNA_STUDIO_SOURCE_ROOT}/include/${_header}"
+            DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/${_directory}")
+    endforeach()
+    install(DIRECTORY include/CNA/Gameplay DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/CNA")
+    install(TARGETS cna-scene-format cna-gameplay-core cna-gameplay EXPORT CnaGameplayTargets
+        ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+    install(EXPORT CnaGameplayTargets NAMESPACE CnaGameplay:: DESTINATION "${_cna_gameplay_package_dir}")
+    configure_package_config_file(cmake/CnaGameplayConfig.cmake.in
+        "${CMAKE_CURRENT_BINARY_DIR}/CnaGameplayConfig.cmake"
+        INSTALL_DESTINATION "${_cna_gameplay_package_dir}")
+    write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/CnaGameplayConfigVersion.cmake"
+        VERSION 0.1.0 COMPATIBILITY SameMinorVersion)
+    install(FILES
+        "${CMAKE_CURRENT_BINARY_DIR}/CnaGameplayConfig.cmake"
+        "${CMAKE_CURRENT_BINARY_DIR}/CnaGameplayConfigVersion.cmake"
+        cmake/CnaGameplayGame.cmake
+        DESTINATION "${_cna_gameplay_package_dir}")
+    install(FILES "${CNA_STUDIO_SOURCE_ROOT}/LICENSE" DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/CnaGameplay")
+
+    set(CNA_STUDIO_SDK_DIR "${CMAKE_BINARY_DIR}/sdk" CACHE PATH "Where cna-game-sdk installs the SDK")
+    add_custom_target(cna-game-sdk
+        COMMAND "${CMAKE_COMMAND}" --install "${CMAKE_BINARY_DIR}" --prefix "${CNA_STUDIO_SDK_DIR}" > "${CMAKE_BINARY_DIR}/sdk-install.log"
+        DEPENDS cna_cpp_sdk cna-gameplay cna_engine_core cna_engine_graphics cna_engine_app cna_engine_audio cna_engine_ui cna_engine_enhanced
+        COMMENT "Installing the game SDK into ${CNA_STUDIO_SDK_DIR}"
+        VERBATIM)
+endif()
 
 if(CNA_STUDIO_BUILD_TESTS)
     add_subdirectory(tests)

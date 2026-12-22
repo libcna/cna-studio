@@ -11,9 +11,7 @@
 #include <CNA/RendererCapabilityProfile.hpp>
 #include <Microsoft/Xna/Framework/Graphics/GraphicsDevice.hpp>
 
-#ifdef CNA_CNAEXT
-#include <CNA/Graphics/EngineLayerVersion.hpp>
-#endif
+#include <CNA/Version.hpp>
 
 #include <exception>
 #include <string>
@@ -44,22 +42,10 @@ namespace CNA::Studio
     {
         StudioModernApiState state;
 #ifdef CNA_CNAEXT
-        // Present, and this is CNA's own statement about itself: the definition arrives through
-        // CNA's cna_build_config interface target rather than being set anywhere in Studio.
+        // CNA 0.3.0 retired the separately versioned engine layer; CNA_CNAEXT now stands for the
+        // extensions of CNA itself, so CNA's own version is the one to report.
         state.available = true;
-        state.engineLayerVersion = ::CNA::Graphics::getEngineLayerVersion();
-        state.detail = ::CNA::Graphics::getEngineLayerVersionString();
-
-        // The macro is what this translation unit's header said; the function is what the library
-        // it linked to says. CNA publishes both precisely so that a disagreement is visible, and a
-        // disagreement means one of the two was rebuilt and the other was not -- which surfaces
-        // later as a call that resolves to the wrong shape.
-        if (state.engineLayerVersion != CNA_CNAEXT_ENGINE_VERSION)
-        {
-            state.versionMismatch = true;
-            state.detail += " (header says " + std::to_string(CNA_CNAEXT_ENGINE_VERSION)
-                          + "; rebuild both)";
-        }
+        state.detail = "CNA " CNA_VERSION_STRING;
 #else
         // Said as a build fact with the flag that produces it, because the fix is one CMake option
         // and a reader who is told only "unavailable" goes looking for a driver.

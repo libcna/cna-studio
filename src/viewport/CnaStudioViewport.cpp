@@ -15,12 +15,13 @@
 
 #include "CNA/Studio/Scene/SceneDocument.hpp"
 #include "CNA/Studio/Viewport/CnaSceneRenderer.hpp"
+#include "CNA/Studio/UiRenderer/StudioHostRenderer.hpp"
 #include "CNA/Studio/UiRenderer/StudioUiRenderBackend.hpp"
 #include <iterator>
 #include <utility>
 #include <vector>
 
-#include "CNA/GraphicsRendererType.hpp"
+#include "CNA/GraphicsRendererSelection.hpp"
 #include "CNA/GraphicsCapability.hpp"
 #include "Microsoft/Xna/Framework/Color.hpp"
 #include "Microsoft/Xna/Framework/Graphics/GraphicsDevice.hpp"
@@ -53,7 +54,7 @@ namespace CNA::Studio
             // Compile-time: CNA resolves its backend at compile time, so there is exactly one in
             // this binary (ANALYSIS.md finding F-01).
             static const std::string name =
-                std::string{"cna-"} + std::string{CNA::getCurrentGraphicsRendererName()};
+                "cna-" + studioHostCnaRendererName();
             return name.c_str();
         }
 
@@ -368,12 +369,10 @@ namespace CNA::Studio
             // profiles, so the GL profiles are listed individually -- which is also why the list
             // must never be assumed complete: STUDIO-02010 re-measures it across CNA's current
             // renderer set rather than inheriting the prototype's two-renderer observation.
-            switch (CNA::getCurrentGraphicsRendererType())
+            switch (CNA::GraphicsRendererSelection::GetActive())
             {
-                case CNA::GraphicsRendererType::OpenGLES2:
                 case CNA::GraphicsRendererType::OpenGLES3:
                 case CNA::GraphicsRendererType::OpenGL33:
-                case CNA::GraphicsRendererType::WebGL1:
                 case CNA::GraphicsRendererType::WebGL2:
                 case CNA::GraphicsRendererType::WebGPU:
                 case CNA::GraphicsRendererType::SdlGpu:

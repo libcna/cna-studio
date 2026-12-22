@@ -4,7 +4,8 @@ add_executable(cna-gameplay-tests
     WorldTests.cpp
     ComponentTests.cpp
     SceneInstanceTests.cpp
-    PlaySessionTests.cpp)
+    PlaySessionTests.cpp
+    SceneViewTests.cpp)
 target_include_directories(cna-gameplay-tests PRIVATE ../../tests)
 target_link_libraries(cna-gameplay-tests PRIVATE cna-gameplay-core cna-studio-settings)
 add_test(NAME CnaGameplayTests COMMAND cna-gameplay-tests)
