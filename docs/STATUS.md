@@ -13,8 +13,8 @@ menu entry.
 | 0 Restore the baseline | Core and CNA-enabled builds work on Linux, and their tests run. The 1.0 desktop starts on CNA 0.3.0 without shadows and sky |
 | 1 New CNAUI shell | **Works.** `cna-studio-editor` opens a project, shows its scene in 3D and 2D, selects from the picture or the tree, edits in the Inspector and with the gizmo, undoes, saves, reopens, and stays right after resizing. `CnaStudioEditor_editing` does all of it with a real pointer and keyboard on a virtual screen |
 | 2 Gameplay, the moving cube | **Works**, in the window too: project, cube, behaviour, a compile error with its place, Play, the cube walks by keyboard, the speed is edited meanwhile, Pause, Step, Stop, a crash (`CnaStudioEditor_behaviour`). The game alone gives the same result (`CnaStudioGameWorkflow`, `CnaGameRunsWithoutStudio`) |
-| 3 Editor workflows | Not started in the new shell. 1.0's workflows still work in the old one |
-| 4 C++ editing | **Works.** The Code mode has the project's files, tabs, colours, find and replace, search in the project, completion, errors as you type, go to definition and back (`CnaStudioEditor_code`, `CnaStudioEditor_behaviour`). Missing: opening a file in another editor from the new window; an input method is written and not exercised |
+| 3 Editor workflows | **Works**, with the gaps listed below: assets, materials, prefabs, moving panels, recovery, recent projects, preferences (`CnaStudioEditor_assets`, `_layout`, `_recovery`), and a 2D game made from nothing in the window, played by keyboard, then run alone (`CnaStudioEditor_sprites`) |
+| 4 C++ editing | **Works.** The Code mode has the project's files, tabs, colours, find and replace, search in the project, completion, errors as you type, go to definition and back (`CnaStudioEditor_code`, `CnaStudioEditor_behaviour`). Ctrl+Shift+E opens the project or the file in the user's own editor (`CnaStudioEditor_layout`). An input method is written and not exercised |
 | 5 Hardening | Partly: the SDK, a stripped 18 MB game, verification in a sandbox |
 
 ## Feature parity and new features
@@ -34,6 +34,13 @@ menu entry.
 | Create a project, a behaviour, build, find the error, play, crash, stop | Tested | `CnaStudioGameWorkflow` |
 | Build and Play in the 1.0 shell for a game with behaviours | The choice of the executable is tested; pressing the button in a window is not | `GameplayProjectTests` |
 | Fields in the Inspector from the build's metadata, undo, save, reopen, live edit | Tested, except that the live edit's effect is checked only inside the runtime | `CnaStudioGameWorkflow`, `PlaySessionTests` |
+| Asset browser: folders, search, pictures, import, rename, move, copy, delete with undo, drop into the scene or onto a field | Tested. Dropping files from another program and the file chooser: written, **not exercised** | `EditorAssetTests`, `CnaStudioEditor_assets` |
+| Files changed by other programs are noticed | Tested | `EditorAssetTests` |
+| Materials and import settings in the Inspector | Tested | `EditorAssetTests`, `CnaStudioEditor_assets` |
+| Prefabs in the editor: create, place, what differs, apply, revert | Tested | same |
+| Panels moved by their tabs, closed, shown again, kept between runs | Tested. A panel cannot float in a window of its own | `CnaStudioEditor_layout` |
+| Unsaved work offered after a crash; recent projects | Tested | `CnaStudioEditor_recovery` |
+| Preferences: interface size, external editor, build jobs, rescue copies, reopening the last project | Size, editor and keeping them are tested; build jobs and reopening are written, **not exercised**. The rows of a layout keep their share of the window, so a large interface may leave the picture narrow until View > Reset Layout | `CnaStudioEditor_layout` |
 | Text of a source file: byte-exact files, undo, UTF-8 and UTF-16 positions, tabs, search | Tested | `CodeEditingTests` |
 | clangd: completion, diagnostics, go to definition, hover | Tested against clangd 19 | `CodeEditingTests` |
 | The game without Studio, SDK and checkout | Tested on Linux x86-64 | `CnaGameRunsWithoutStudio` |
@@ -67,8 +74,8 @@ cd build && ctest -j 6 -LE slow            # `slow` compiles CNA again, several 
 tools/verify-standalone-game.sh build/sdk  # the shipped game, in a sandbox
 ```
 
-Last results, 2026-12-22, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, CNA enabled: **107 of
-107** CTest cases (1881 cases of `cna-studio-tests`, 41 of `cna-gameplay-tests`) in 60 s with `-LE slow`.
+Last results, 2026-12-22, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, CNA enabled: **111 of
+111** CTest cases in 82 s with `-LE slow`, while another build was running.
 
 Tests that open windows do so on an Xvfb which CTest starts and stops. `CNA_STUDIO_TEST_DISPLAY` names
 another display; a build directory configured before 2026-12-22 may still name `:0`, your desktop.
@@ -97,5 +104,5 @@ Completion and checking need clangd and the first build, which writes the compil
 
 ## Next
 
-1. Milestone 3 in the new editor: the asset browser, prefabs, materials, docking and saved layouts, recovery, recent projects, preferences with the external editor. CNAUI is compiled as a dependency inside this project's build directory, as the owner allowed; its own checkout is never built in.
+1. The renderer catalogue (`RendererCatalog.cpp`) lists 50 renderers; the pinned CNA 0.3.0 has 10. Studio must not offer the others.
 2. Check by picture: normal, emissive and roughness maps, fog, tilemaps.

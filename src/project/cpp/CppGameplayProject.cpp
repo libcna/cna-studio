@@ -68,7 +68,7 @@ class @CLASS@ final : public CNA::Gameplay::Behaviour
 public:
     static void describe(CNA::Gameplay::ComponentType<@CLASS@>& type);
 
-    float speed = 3.0f;
+    float speed = @SPEED@;
 
 protected:
     void onUpdate(float elapsed) override;
@@ -88,12 +88,12 @@ CNA_GAMEPLAY_COMPONENT(@CLASS@, "@ID@")
 void @CLASS@::describe(ComponentType<@CLASS@>& type)
 {
     // What is listed here appears in the Inspector.
-    type.field("speed", &@CLASS@::speed).range(0.0f, 20.0f).tooltip("Units per second");
+    type.field("speed", &@CLASS@::speed).range(0.0f, @FASTEST@).tooltip("@UNITS@ per second");
 }
 
 void @CLASS@::onUpdate(float elapsed)
 {
-    const Vector3 direction{input().axis("MoveX"), 0.0f, -input().axis("MoveY")};
+    const Vector3 direction{@DIRECTION@};
     transform().translate(direction * (speed * elapsed));
 }
 )";
@@ -230,7 +230,12 @@ void @CLASS@::onUpdate(float elapsed)
         {
             const std::string relative = "Source/" + request.name + extension;
             const StudioFileWriteResult wrote = studioWriteFileAtomically(
-                fs::path{project.getRootPath()} / relative, filled(text, {{"@CLASS@", request.name}, {"@ID@", id}}));
+                fs::path{project.getRootPath()} / relative, filled(text, {{"@CLASS@", request.name},
+                                                                               {"@ID@", id},
+                                                                               {"@SPEED@", request.flat ? "200.0f" : "3.0f"},
+                                                                               {"@FASTEST@", request.flat ? "2000.0f" : "20.0f"},
+                                                                               {"@UNITS@", request.flat ? "Pixels" : "Units"},
+                                                                               {"@DIRECTION@", request.flat ? R"(input().axis("MoveX"), -input().axis("MoveY"), 0.0f)" : R"(input().axis("MoveX"), 0.0f, -input().axis("MoveY"))"}}));
             if (!wrote.succeeded)
             {
                 result.problem = wrote.error;

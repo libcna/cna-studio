@@ -595,6 +595,90 @@ namespace
 
     }
 
+    /** @brief Milestone 3: a 2D game from nothing. A picture becomes a sprite, the sprite walks by keyboard, the game runs alone. */
+    void sprites(Hand& hand, const fs::path& work)
+    {
+        EditorGame& editor = hand.editor();
+        hand.click("start-new");
+        hand.click("project-template");
+        hand.clickText("2D Game");
+        hand.click("project-place");
+        hand.press("ctrl+a");
+        hand.type(work.string());
+        hand.click("project-name");
+        hand.press("ctrl+a");
+        hand.type("Glider");
+        hand.clickText("Create");
+        hand.until("the dialog creates a 2D project", [&] {
+            return editor.session().studio().hasProject() && editor.session().scene().getCoordinates() == SceneCoordinates::YDown && editor.view().mode() == ViewMode::TwoD && editor.view().size().x > 300.0f;
+        });
+
+        fs::copy_file(fs::path{CNA_STUDIO_SOURCE_ROOT} / "examples/HelloSprites/Assets/Textures/player.png", work / "Glider/Assets/ship.png");
+        const Hand::Test row = [](const cnaui::scene::Node& node) {
+            const auto* cell = dynamic_cast<const cnaui::scene::control::ListCell<AssetRow>*>(&node);
+            return cell != nullptr && !cell->isEmpty() && cell->getItem().name == "ship.png";
+        };
+        hand.drag(hand.find("ship.png", row), hand.ask([&] { return onScreen(editor, {300.0f, 200.0f, 0.0f}); }));
+        hand.until("the picture is a sprite where it was dropped", [&] {
+            const StudioVector3 at = vectorOf(editor, "ship", "position");
+            return selected(editor) == "ship" && near(at.x, 300.0f, 2.0f) && near(at.y, 200.0f, 2.0f) && editor.drawn().sprites == 1;
+        });
+        const StudioVector3 start = hand.ask([&] { return vectorOf(editor, "ship", "position"); });
+
+        hand.click("add-component");
+        hand.clickText("New C++ Behaviour\u2026");
+        hand.click("behaviour-name");
+        hand.press("ctrl+a");
+        hand.type("Glide");
+        hand.press("Return");
+        hand.until("a behaviour is written and attached", [&] { return named(editor, "ship")->findComponent("Glider.Glide") != nullptr && editor.window().isCodeShown(); });
+        hand.click("mode-2d");
+        hand.press("ctrl+s");
+        hand.until("all is saved", [&] { return !editor.session().isModified(); });
+
+        const auto state = [&] { return editor.session().game().state(); };
+        const fs::path world = work / "world.json";
+        (void)hand.ask([&] { editor.session().game().setGameArguments({"--dump-world=" + world.string()}); return 0; });
+        hand.click("play");
+        hand.until("the game runs", [&] { return state() == GameWorkflow::State::Playing; }, 300);
+        hand.until("and reports its frames", [&] { return editor.session().game().frameStats()["framesPerSecond"].asNumber() > 0.0; }, 30);
+        hand.focus(hand.otherWindow());
+        hand.hold(XK_d, true);
+        hand.hold(XK_s, true);
+        std::this_thread::sleep_for(std::chrono::milliseconds{600});
+        hand.hold(XK_d, false);
+        hand.hold(XK_s, false);
+        hand.frames(3);
+        hand.focusWindow();
+        hand.click("stop");
+        hand.until("Stop ends it", [&] { return state() == GameWorkflow::State::Idle && !editor.session().game().player().isRunning(); });
+        const auto went = [&](const fs::path& dump) {
+            const JsonParseResult parsed = Json::parse(read(dump));
+            for (const JsonValue& entity : parsed.value["entities"].getElements())
+            {
+                if (entity["name"].asString() != "ship") { continue; }
+                const auto& at = entity["position"].getElements();
+                return StudioVector3{static_cast<float>(at.at(0).asNumber()) - start.x, static_cast<float>(at.at(1).asNumber()) - start.y, 0.0f};
+            }
+            return StudioVector3{};
+        };
+        const StudioVector3 played = went(world);
+        std::cout << "played: " << played.x << ", " << played.y << std::endl;
+        hand.until("D and S move the sprite right and down", [&] { return played.x > 50.0f && played.y > 50.0f; });
+        hand.until("and the scene is as it was", [&] { return near(vectorOf(editor, "ship", "position").x, start.x) && !editor.session().isModified(); });
+        hand.shoot("sprite");
+
+        // The same game without the editor: a second to the right, at 60 steps.
+        const std::string game = hand.ask([&] { return editor.session().studio().getLanguage()->builtGame(editor.session().studio().getProject()).executable; });
+        std::ofstream{work / "keys.txt"} << "10 +D\n70 -D\n";
+        const fs::path alone = work / "alone.json", picture = work / "alone.png";
+        const std::string command = "\"" + game + "\" --lockstep --frames=90 --graphics=OPENGLES3 \"--screenshot=" + picture.string() + "\" \"--input-script=" + (work / "keys.txt").string() + "\" \"--dump-world=" + alone.string() + "\"";
+        const int code = std::system(command.c_str());
+        const StudioVector3 moved = went(alone);
+        std::cout << "alone: " << moved.x << ", " << moved.y << std::endl;
+        hand.until("the game alone does the same", [&] { return code == 0 && near(moved.x, 200.0f, 0.1f) && near(moved.y, 0.0f, 0.1f) && fs::exists(picture); });
+    }
+
     /** @brief Studio ended with unsaved work: the start page leads back to it. */
     void recovery(Hand& hand, const fs::path&)
     {
@@ -848,7 +932,7 @@ int main(int argc, char** argv)
         else if (argument.starts_with("--graphics=")) { graphics = argument.substr(11); }
         else { scenario = argument; }
     }
-    const std::map<std::string, void (*)(Hand&, const fs::path&)> scenarios{{"editing", editing}, {"assets", assets}, {"recovery", recovery}, {"layout", layout}, {"code", writing}, {"behaviour", behaviour}};
+    const std::map<std::string, void (*)(Hand&, const fs::path&)> scenarios{{"editing", editing}, {"assets", assets}, {"recovery", recovery}, {"layout", layout}, {"code", writing}, {"behaviour", behaviour}, {"sprites", sprites}};
     if (work.empty() || (!scenarios.contains(scenario))) { std::cerr << "usage: SCENARIO --work-dir=DIRECTORY\n"; return 2; }
     fs::remove_all(work);
     fs::create_directories(work);
@@ -858,7 +942,7 @@ int main(int argc, char** argv)
     ::setenv("XDG_STATE_HOME", (work / "state").c_str(), 1);
 
     EditorSession session;
-    if (scenario != "behaviour")
+    if (scenario != "behaviour" && scenario != "sprites")
     {
         for (const char* example : {"MovingCube", "HelloSprites"}) { fs::copy(examples / example, work / example, fs::copy_options::recursive); }
         const std::string project = (work / "MovingCube" / "MovingCube.cnaproject").string();

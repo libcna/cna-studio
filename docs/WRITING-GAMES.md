@@ -43,6 +43,9 @@ void Mover::onUpdate(float elapsed)
 }
 ```
 
+In a 2D scene, which counts in pixels with +Y down, Studio writes the same class with `MoveY` on the Y axis
+and a speed of 200 pixels per second.
+
 `describe` is the only declaration of a field. The Inspector, the scene loader and property edits in a
 running game all come from it. The default is the member's initial value.
 

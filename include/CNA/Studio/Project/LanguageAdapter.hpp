@@ -180,6 +180,8 @@ namespace CNA::Studio
     {
         /** @brief Its class name. */
         std::string name;
+        /** @brief For a scene in pixels with +Y down, so that what it does at first is seen there. */
+        bool flat = false;
     };
 
     /** @brief What was written, or why nothing was. */

@@ -26,6 +26,7 @@
 #include <cstring>
 #include <map>
 #include <fstream>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -64,6 +65,47 @@ namespace
             }
         }
         return violations;
+    }
+
+    struct Include { std::string path; std::size_t line; };
+
+    /** @brief The files @p text includes, in quotes or in angle brackets. */
+    std::vector<Include> includesIn(const std::string& text)
+    {
+        std::vector<Include> found;
+        std::istringstream lines{text};
+        std::string line;
+        for (std::size_t number = 1; std::getline(lines, line); ++number)
+        {
+            const std::size_t hash = line.find_first_not_of(" \t");
+            if (hash == std::string::npos || line[hash] != '#') { continue; }
+            const std::size_t word = line.find_first_not_of(" \t", hash + 1);
+            if (word == std::string::npos || line.compare(word, 7, "include") != 0) { continue; }
+            const std::size_t open = line.find_first_of("<\"", word);
+            const std::size_t close = open == std::string::npos ? open : line.find_first_of(">\"", open + 1);
+            if (close != std::string::npos) { found.push_back({line.substr(open + 1, close - open - 1), number}); }
+        }
+        return found;
+    }
+
+    /** @brief Fails for every include that starts with one of @p forbidden, except in files that start with one of @p exempt and except those that start with one of @p allowed. */
+    void expectNoInclude(const std::vector<std::string>& directories, const std::vector<std::string>& forbidden,
+                         const std::vector<std::string>& exempt, const std::string& rule, const std::vector<std::string>& allowed = {})
+    {
+        const auto anyOf = [](const std::vector<std::string>& starts, const std::string& text) {
+            return std::any_of(starts.begin(), starts.end(), [&](const std::string& start) { return text.starts_with(start); });
+        };
+        const std::vector<SourceFile> files = collectSources(directories);
+        CNA_STUDIO_EXPECT(!files.empty());
+        for (const SourceFile& file : files)
+        {
+            if (anyOf(exempt, file.relativePath)) { continue; }
+            for (const Include& include : includesIn(file.text))
+            {
+                if (!anyOf(forbidden, include.path) || anyOf(allowed, include.path)) { continue; }
+                CnaStudioTest::reportFailure(__FILE__, __LINE__, file.relativePath + ":" + std::to_string(include.line) + " includes " + include.path + ". " + rule);
+            }
+        }
     }
 } // namespace
 
@@ -138,42 +180,73 @@ CNA_STUDIO_TEST(NoStudioCodeIncludesABackendHeader)
     CNA_STUDIO_EXPECT_EQ(violations, std::size_t{0});
 }
 
-CNA_STUDIO_TEST(OnlyTheTwoCnaLinkedModulesIncludeCnaHeaders)
+CNA_STUDIO_TEST(TheIncludeScanSeesBothKindsOfInclude)
 {
-    // Enforced by the build graph already -- a stray include elsewhere fails to link. Stated here
-    // as a test so the property is asserted rather than inferred from a linker error, and so the
-    // failure names the rule instead of naming a missing symbol.
-    //
-    // Two modules, since STUDIO-04001 split the UI GPU renderer out of the viewport: they answer
-    // different questions (docs/UI-RENDER-PATH.md layers 2 and 3) and were only together by
-    // history. Two is still a closed list -- adding a third means editing this line, which is
-    // exactly the review this guard is for.
-    std::size_t violations = 0;
-    for (const SourceFile& file : collectSources({"src", "include"}))
-    {
-        const bool isCnaLinked = file.relativePath.find("viewport") != std::string::npos
-                              || file.relativePath.find("Viewport") != std::string::npos
-                              || file.relativePath.find("ui-renderer") != std::string::npos
-                              || file.relativePath.find("UiRenderer") != std::string::npos;
-        if (isCnaLinked) { continue; }
+    const std::string text = "#include <CNA/Graphics/A.hpp>\n  #  include \"Microsoft/Xna/B.hpp\"\n// #include \"CNA/Platform/C.hpp\"\n";
+    CNA_STUDIO_EXPECT_EQ(includesIn(text).size(), std::size_t{2});
+    CNA_STUDIO_EXPECT(includesIn(text).back().path == "Microsoft/Xna/B.hpp" && includesIn(text).back().line == 2);
+}
 
-        const std::string code = stripCommentsAndStrings(file.text);
-        for (const char* cnaInclude : {"<Microsoft/Xna/", "\"Microsoft/Xna/",
-                                       "<CNA/Graphics/", "<CNA/Platform/"})
+CNA_STUDIO_TEST(OnlyTheCnaLinkedModulesIncludeCnaHeaders)
+{
+    // A closed list. Everything else stays free of CNA, so that it can be tested with no GPU: adding
+    // to the list means editing this line, which is the review this guard is for.
+    //
+    // Until 2026-12-22 this searched text whose string literals had been removed, and so never saw
+    // an include in quotes, which is how nearly all of them are written.
+    expectNoInclude({"src", "include"}, {"Microsoft/Xna/", "CNA/Graphics", "CNA/Platform/"},
+                    {"src/viewport/", "src/ui-renderer/",
+                     // The new editor's window. What it shows is decided in cna-studio-editor-core.
+                     "src/editor/EditorGame.", "src/editor/Main.cpp", "src/editor/ViewPainter.cpp",
+                     // Compiled into the user's game, not into Studio.
+                     "include/CNA/Studio/Runtime/SceneLoader.hpp"},
+                    "Only the modules in this test's list may use CNA.");
+}
+
+CNA_STUDIO_TEST(TheEditorsSessionNeedsNoWindow)
+{
+    // cna-studio-editor-core: the open project, undo, assets, code, cameras and picking. All of it is
+    // tested without a display, and none of it knows which toolkit shows it.
+    const std::vector<std::string> window{"CNAUI/", "Microsoft/Xna/", "EditorWindow.hpp", "EditorGame.hpp"};
+    expectNoInclude({"include/CNA/Studio/Editor", "include/CNA/Studio/Code", "src/code"}, window, {}, "The session must not depend on the window.");
+    for (const char* file : {"src/editor/EditorSession.cpp", "src/editor/SessionAssets.cpp", "src/editor/SceneViewport.cpp", "src/editor/CodeWorkspace.cpp"})
+    {
+        std::ifstream stream{sourceRoot() / file, std::ios::binary};
+        const std::string text{std::istreambuf_iterator<char>{stream}, {}};
+        CNA_STUDIO_EXPECT(!text.empty());
+        for (const Include& include : includesIn(text))
         {
-            const std::size_t position = code.find(cnaInclude);
-            if (position != std::string::npos)
-            {
-                ++violations;
-                CnaStudioTest::reportFailure(__FILE__, __LINE__,
-                    file.relativePath + ":" + std::to_string(lineOf(code, position))
-                    + " includes a CNA header. Only cna-studio-viewport and cna-studio-ui-renderer "
-                      "may link CNA; everything else stays CNA-free so it can be tested with no "
-                      "GPU.");
-            }
+            for (const std::string& part : window) { CNA_STUDIO_EXPECT(!include.path.starts_with(part)); }
+        }
+    }
+}
+
+CNA_STUDIO_TEST(TheNewEditorUsesNothingOfTheOldInterface)
+{
+    // So that the old one can be deleted. The two share how the user has set Studio up, which is
+    // cna-studio-workspace and draws nothing.
+    std::size_t violations = 0;
+    for (const SourceFile& file : collectSources({"src/editor", "include/CNA/Studio/Editor"}))
+    {
+        for (const Include& include : includesIn(file.text))
+        {
+            const bool old = include.path.starts_with("CNA/Studio/UiCore/") || include.path.starts_with("CNA/Studio/ShellPanels/")
+                          || include.path.starts_with("CNA/Studio/UiRenderer/") || include.path.starts_with("CNA/Studio/Viewport/");
+            const bool shared = include.path == "CNA/Studio/UiCore/StudioDockTree.hpp" || include.path == "CNA/Studio/UiCore/StudioWorkspaceStore.hpp"
+                             || include.path == "CNA/Studio/UiCore/StudioPreferences.hpp" || include.path == "CNA/Studio/UiCore/StudioActionRegistry.hpp";
+            if (!old || shared) { continue; }
+            ++violations;
+            CnaStudioTest::reportFailure(__FILE__, __LINE__, file.relativePath + ":" + std::to_string(include.line) + " includes " + include.path + " of the 1.0 interface.");
         }
     }
     CNA_STUDIO_EXPECT_EQ(violations, std::size_t{0});
+}
+
+CNA_STUDIO_TEST(AGameNeedsNoEditor)
+{
+    // The gameplay runtime shares the documents, the assets and the protocol with Studio, nothing else.
+    expectNoInclude({"gameplay"}, {"CNAUI/", "CNA/Studio/"}, {}, "A shipped game would then contain a part of the editor.",
+                    {"CNA/Studio/Core/", "CNA/Studio/Scene/", "CNA/Studio/Assets/", "CNA/Studio/RuntimeBridge/"});
 }
 
 CNA_STUDIO_TEST(TheNativeStudioUiHasNoDearImGuiDependency)
@@ -268,23 +341,8 @@ CNA_STUDIO_TEST(TheNativeStudioUiIsCnaFree)
 {
     // The property that keeps the UI workstream testable: layout, identity, focus and hit-testing
     // are all decided by code that runs in CI with no GPU. Only the pixels need a device.
-    std::size_t violations = 0;
-    for (const SourceFile& file : collectSources({"src/ui-core", "include/CNA/Studio/UiCore"}))
-    {
-        const std::string code = stripCommentsAndStrings(file.text);
-        for (const char* cna : {"Microsoft/Xna/", "CNA/Graphics/", "CNA/Platform/"})
-        {
-            const std::size_t position = code.find(cna);
-            if (position != std::string::npos)
-            {
-                ++violations;
-                CnaStudioTest::reportFailure(__FILE__, __LINE__,
-                    file.relativePath + ":" + std::to_string(lineOf(code, position))
-                    + " links CNA. cna-studio-ui-core must stay CNA-free and headless-testable.");
-            }
-        }
-    }
-    CNA_STUDIO_EXPECT_EQ(violations, std::size_t{0});
+    expectNoInclude({"src/ui-core", "include/CNA/Studio/UiCore"}, {"Microsoft/Xna/", "CNA/Graphics", "CNA/Platform/"}, {},
+                    "cna-studio-ui-core must stay CNA-free and headless-testable.");
 }
 
 /**

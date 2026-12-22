@@ -117,6 +117,20 @@ CNA_STUDIO_TEST(ANewBehaviourNeverTouchesExistingCode)
     CNA_STUDIO_EXPECT(!fs::exists(project.work / "Out.cpp"));
 }
 
+CNA_STUDIO_TEST(ANewBehaviourMovesTheWayTheSceneCounts)
+{
+    GameProject project;
+    GameWorkflow game{project.studio};
+    project.studio.getScene().setCoordinates(SceneCoordinates::YUp);
+    CNA_STUDIO_EXPECT(game.createBehaviour("Walk").succeeded());
+    project.studio.getScene().setCoordinates(SceneCoordinates::YDown);
+    CNA_STUDIO_EXPECT(game.createBehaviour("Glide").succeeded());
+    CNA_STUDIO_EXPECT(project.read(project.root / "Source/Walk.cpp").find("{input().axis(\"MoveX\"), 0.0f, -input().axis(\"MoveY\")}") != std::string::npos);
+    CNA_STUDIO_EXPECT(project.read(project.root / "Source/Glide.cpp").find("{input().axis(\"MoveX\"), -input().axis(\"MoveY\"), 0.0f}") != std::string::npos);
+    CNA_STUDIO_EXPECT(project.read(project.root / "Source/Glide.hpp").find("speed = 200.0f") != std::string::npos);
+    for (const char* file : {"Source/Walk.cpp", "Source/Walk.hpp", "Source/Glide.cpp", "Source/Glide.hpp"}) { CNA_STUDIO_EXPECT(project.read(project.root / file).find('@') == std::string::npos); }
+}
+
 CNA_STUDIO_TEST(ABehaviourIsOnItsEntityBeforeItIsBuiltAndUndoTakesItOff)
 {
     GameProject project;

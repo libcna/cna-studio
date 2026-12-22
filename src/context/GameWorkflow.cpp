@@ -30,7 +30,7 @@ namespace CNA::Studio
             result.problem = "The open project does not use the gameplay runtime, so it cannot have behaviours.";
             return result;
         }
-        result = context_.getLanguage()->createBehaviour(context_.getProject(), StudioNewBehaviour{name});
+        result = context_.getLanguage()->createBehaviour(context_.getProject(), StudioNewBehaviour{name, context_.getScene().getCoordinates() == SceneCoordinates::YDown});
         if (!result.succeeded())
         {
             context_.log(LogSeverity::Error, "New behaviour: " + result.problem);

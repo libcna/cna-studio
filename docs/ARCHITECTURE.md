@@ -288,6 +288,21 @@ for what it drew. It is not the modern CNAEXT path this phase is named after. Th
 the call chain, lists every graphics call the UI makes, says how the mis-statement survived six
 phases, and holds the migration's stages.
 
+### 5.2 The new editor
+
+Added in 2026-12 beside the modules above, which draw the 1.0 interface ([ADR-003](ADR-003-GAME-ENVIRONMENT.md)).
+
+| Module | Responsibility | Depends on |
+|--------|----------------|------------|
+| `cna-studio-code` | Text, caret, colouring, the language server's client | core |
+| `cna-studio-workspace` | Dock tree, shortcuts, preferences, saved layouts. Both editors use it; it draws nothing | core |
+| `cna-studio-editor-core` | What the editor does: the open project, undo, assets, prefabs, recovery, code files, the scene view's cameras, picking and gizmos | context, code, workspace. No CNA, no CNAUI |
+| `cna-studio-editor-window` | The window: CNAUI's controls round a picture that the gameplay runtime draws | editor-core, `cna-gameplay`, CNAUI |
+| `cna-gameplay` | The runtime in the game, in Play and in the editor's picture | core, scene, assets and the protocol; nothing of an editor |
+
+`tests/ArchitectureGuardTests.cpp` holds these edges: `TheEditorsSessionNeedsNoWindow`,
+`TheNewEditorUsesNothingOfTheOldInterface`, `AGameNeedsNoEditor`, `OnlyTheCnaLinkedModulesIncludeCnaHeaders`.
+
 ### Planned UI modules
 
 | Module | Responsibility |

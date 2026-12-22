@@ -1181,6 +1181,7 @@ find_package(X11 QUIET)
 if(TARGET cna-studio-editor-window AND CNA_STUDIO_XVFB_RUN AND X11_XTest_FOUND)
     add_executable(cna-studio-editor-e2e EditorWindowE2E.cpp)
     target_link_libraries(cna-studio-editor-e2e PRIVATE cna-studio-editor-window X11::X11 X11::Xtst)
+    target_compile_definitions(cna-studio-editor-e2e PRIVATE CNA_STUDIO_SOURCE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/..")
     # OPENGLES3 only: CNA's SOFTWARE renderer opens no window.
     foreach(_scenario editing assets layout recovery code)
         add_test(NAME CnaStudioEditor_${_scenario}
@@ -1190,13 +1191,16 @@ if(TARGET cna-studio-editor-window AND CNA_STUDIO_XVFB_RUN AND X11_XTest_FOUND)
         set_tests_properties(CnaStudioEditor_${_scenario} PROPERTIES TIMEOUT 240 ENVIRONMENT "SDL_VIDEODRIVER=x11;SDL_AUDIODRIVER=dummy")
     endforeach()
     if(TARGET cna-studio-game-e2e)
-        add_test(NAME CnaStudioEditor_behaviour
-            COMMAND "${CNA_STUDIO_XVFB_RUN}" -a -s "-screen 0 1440x900x24"
-                "$<TARGET_FILE:cna-studio-editor-e2e>" behaviour --graphics=OPENGLES3
-                "--work-dir=${CMAKE_SOURCE_DIR}/build-consumer/studio-editor-behaviour")
-        set_tests_properties(CnaStudioEditor_behaviour PROPERTIES
-            FIXTURES_REQUIRED cna-game-sdk RESOURCE_LOCK cna-studio-heavy-build TIMEOUT 900
-            ENVIRONMENT "SDL_VIDEODRIVER=x11;SDL_AUDIODRIVER=dummy;CNA_GAMEPLAY_SDK=${CNA_STUDIO_SDK_DIR}")
+        # These two build a game, so they share the SDK and take turns with the other heavy builds.
+        foreach(_scenario behaviour sprites)
+            add_test(NAME CnaStudioEditor_${_scenario}
+                COMMAND "${CNA_STUDIO_XVFB_RUN}" -a -s "-screen 0 1440x900x24"
+                    "$<TARGET_FILE:cna-studio-editor-e2e>" ${_scenario} --graphics=OPENGLES3
+                    "--work-dir=${CMAKE_SOURCE_DIR}/build-consumer/studio-editor-${_scenario}")
+            set_tests_properties(CnaStudioEditor_${_scenario} PROPERTIES
+                FIXTURES_REQUIRED cna-game-sdk RESOURCE_LOCK cna-studio-heavy-build TIMEOUT 900
+                ENVIRONMENT "SDL_VIDEODRIVER=x11;SDL_AUDIODRIVER=dummy;CNA_GAMEPLAY_SDK=${CNA_STUDIO_SDK_DIR}")
+        endforeach()
     endif()
 endif()
 

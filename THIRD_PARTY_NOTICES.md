@@ -131,6 +131,25 @@ one application, and Plex was drawn for interfaces — a large x-height, and a m
 distinct `0`/`O` and `1`/`l`/`I`, which an editor's log and identifier columns are read carefully
 enough to need.
 
+## CNAUI, and what it brings
+
+Not vendored: `tools/fetch-dependencies.sh` puts CNAUI at the pinned revision into `.deps/cna-ui`, and
+its libraries are compiled into `cna-studio-editor`. A game made with Studio contains none of this.
+
+| Component | What it does in the editor | How it is in the binary | Licence |
+|---|---|---|---|
+| CNAUI | the new editor's controls, layout, CSS | static | MIT, © 2026 Robert Vokac, `.deps/cna-ui/LICENSE` |
+| DejaVu Sans, DejaVu Sans Bold | its text | compiled into CNAUI | Bitstream Vera / Arev, `.deps/cna-ui/third_party/dejavu/LICENSE` |
+| stb_image | its pictures | compiled into CNAUI | MIT or public domain, `.deps/cna-ui/third_party/stb/LICENSE` |
+| HarfBuzz 10.2.0 | shapes text | static, when no development package is installed | "Old MIT", `COPYING` in its sources |
+| FreeType | outlines and metrics of glyphs | the system's shared library | FreeType License (FTL), chosen over GPLv2 |
+
+Whoever hands out the editor's binary hands out these notices with it. FreeType asks for this credit:
+
+> Portions of this software are copyright © The FreeType Project (www.freetype.org). All rights reserved.
+
+CNAUI is modelled on the way JavaFX is used. No source, style sheet or test of OpenJFX is in this project.
+
 ## Icons — none
 
 Studio vendors no icon set, and this section exists so that the absence is a recorded decision
