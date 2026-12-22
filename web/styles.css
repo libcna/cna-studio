@@ -72,7 +72,7 @@ body{
   line-height:1.7;
   padding-inline:20px;
 }
-img{max-width:100%;display:block}
+img{max-width:100%;height:auto;display:block}
 
 h1,h2,h3,h4{
   font-family:"IBM Plex Sans Condensed","IBM Plex Sans",system-ui,sans-serif;

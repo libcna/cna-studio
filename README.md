@@ -24,7 +24,7 @@ Play, and ship a game that runs without Studio.
 | [Status](docs/STATUS.md) | What works, how it was tested, what comes next |
 | [Architecture](docs/ARCHITECTURE.md), [Formats](docs/FORMATS.md), [Coordinates](docs/COORDINATES.md) | How it is built |
 | [Dependencies](docs/DEPENDENCIES.md), [Third-party notices](THIRD_PARTY_NOTICES.md) | What it is built from |
-| `plan.md`, `HANDOFF.md`, `NEXT.md`, `ANALYSIS.md`, `plans/`, `web/` | History and presentation of 1.0 |
+| `plan.md`, `HANDOFF.md`, `NEXT.md`, `ANALYSIS.md`, `plans/`, `web/1.0/` | History and presentation of 1.0 |
 
 ## The rule that shapes it
 
