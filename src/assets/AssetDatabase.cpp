@@ -716,7 +716,8 @@ namespace CNA::Studio
         return true;
     }
 
-    AssetScanResult AssetDatabase::scan(const std::string& relativeAssetDirectory)
+    AssetScanResult AssetDatabase::scan(const std::string& relativeAssetDirectory,
+                                        bool writeNewSidecars)
     {
         AssetScanResult result;
 
@@ -905,7 +906,8 @@ namespace CNA::Studio
             seen.insert(record.id);
             add(record);
 
-            if (isNew && !writeSidecar(record.id))
+            // A running game reads its assets and must not write beside them.
+            if (isNew && writeNewSidecars && !writeSidecar(record.id))
             {
                 result.warnings.push_back("cannot write sidecar for '" + relativePath
                                           + "'; its id will not survive a restart");

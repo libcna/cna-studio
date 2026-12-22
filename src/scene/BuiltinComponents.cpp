@@ -206,6 +206,45 @@ namespace CNA::Studio
             return descriptor;
         }
 
+        ComponentDescriptor makeMeshRenderer()
+        {
+            ComponentDescriptor descriptor;
+            descriptor.typeId = BuiltinComponentIds::kMeshRenderer;
+            descriptor.displayName = "Mesh Renderer";
+            descriptor.category = "Rendering (3D)";
+            PropertyDescriptor shape = makeProperty("shape", "Shape", PropertyType::Enum,
+                                                    PropertyValue{PropertyValue::EnumValue{"Box"}},
+                                                    "A solid of size 1. The Transform's scale makes it larger.");
+            shape.enumOptions = {"Box", "Sphere", "Cylinder", "Plane"};
+            PropertyDescriptor material =
+                makeProperty("material", "Material", PropertyType::AssetReference,
+                             PropertyValue{PropertyValue::AssetReference{}}, "Optional. Plain white without one.");
+            material.assetType = "Material";
+            descriptor.properties = {
+                std::move(shape),
+                makeProperty("color", "Color", PropertyType::Color, PropertyValue{StudioColor{}},
+                             "Multiplies the material's colour."),
+                std::move(material),
+                makeProperty("castShadows", "Cast Shadows", PropertyType::Boolean, PropertyValue{true}),
+            };
+            return descriptor;
+        }
+
+        ComponentDescriptor makeBoxCollider()
+        {
+            ComponentDescriptor descriptor;
+            descriptor.typeId = BuiltinComponentIds::kBoxCollider;
+            descriptor.displayName = "Box Collider";
+            descriptor.category = "Physics";
+            descriptor.properties = {
+                makeProperty("size", "Size", PropertyType::Vector3,
+                             PropertyValue{StudioVector3{1.0f, 1.0f, 1.0f}}, "Before the Transform's scale."),
+                makeProperty("center", "Center", PropertyType::Vector3, PropertyValue{StudioVector3{}},
+                             "Offset from the entity's position."),
+            };
+            return descriptor;
+        }
+
         ComponentDescriptor makeLight()
         {
             ComponentDescriptor descriptor;
@@ -449,6 +488,8 @@ namespace CNA::Studio
         registry.registerComponent(makeAudioSource());
         registry.registerComponent(makeAudioListener());
         registry.registerComponent(makeModelRenderer());
+        registry.registerComponent(makeMeshRenderer());
+        registry.registerComponent(makeBoxCollider());
         registry.registerComponent(makeLight());
         registry.registerComponent(makeTags());
         registry.registerComponent(makeTilemap());

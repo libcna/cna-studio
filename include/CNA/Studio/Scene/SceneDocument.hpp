@@ -46,11 +46,26 @@ namespace CNA::Studio
     /**
      * @brief Returns the migration chain that upgrades a `.cnascene` to the current version.
      *
-     * Empty today, because the format has only ever been at version 1. It is called on every load
-     * regardless, so the first real migration is a small addition to a path that already runs
-     * rather than a new path nobody has exercised.
+     * Version 2 only added the `coordinates` field, so the one step it holds changes no data.
      */
     [[nodiscard]] const FormatMigrator& getSceneFormatMigrator();
+
+    /**
+     * @brief Which way is up in a scene's world space.
+     *
+     * Studio 1.0 authored every scene with +Y pointing down, 3D ones included. Scenes made for the
+     * gameplay runtime use XNA's own convention instead: right-handed, +Y up, -Z forward. The
+     * choice is stored in the file, because reading an old scene the new way would turn it upside
+     * down without anything looking wrong in the data. `docs/COORDINATES.md` has the whole story.
+     */
+    enum class SceneCoordinates
+    {
+        YDown,  ///< Studio 1.0, and still the convention of 2D scenes: units are pixels, +Y down.
+        YUp,    ///< XNA 3D: right-handed, +Y up, cameras and lights look along -Z.
+    };
+
+    /** @brief The name written to a scene file: `yDown` or `yUp`. */
+    [[nodiscard]] const char* toString(SceneCoordinates coordinates);
 
     /**
      * @brief The in-memory form of one scene file.
@@ -62,8 +77,16 @@ namespace CNA::Studio
     class SceneDocument
     {
     public:
-        /** @brief The `formatVersion` this build writes, and the highest it can read. */
-        static constexpr int kFormatVersion = 1;
+        /** @brief The highest `formatVersion` this build reads and writes. */
+        static constexpr int kFormatVersion = 2;
+
+        /**
+         * @brief The version a `YDown` scene is still written as.
+         *
+         * Such a scene uses nothing version 2 added, so saving one keeps it readable by Studio 1.0
+         * and leaves its file unchanged. A `YUp` scene must not open there: 1.0 would mirror it.
+         */
+        static constexpr int kYDownFormatVersion = 1;
 
         SceneDocument();
 
@@ -76,6 +99,10 @@ namespace CNA::Studio
         /** @brief The scene's ambient light and fog (plan.md ED-407). */
         [[nodiscard]] const SceneEnvironment& getEnvironment() const { return environment_; }
         void setEnvironment(const SceneEnvironment& environment) { environment_ = environment; }
+
+        /** @brief Which way is up. `ConvertSceneCoordinatesCommand` changes it with the content. */
+        [[nodiscard]] SceneCoordinates getCoordinates() const { return coordinates_; }
+        void setCoordinates(SceneCoordinates coordinates) { coordinates_ = coordinates; }
 
         /** @brief Returns every entity, in serialisation order. */
         [[nodiscard]] const std::vector<StudioEntity>& getEntities() const { return entities_; }
@@ -270,6 +297,9 @@ namespace CNA::Studio
          * change gets blamed on the wrong commit.
          */
         SceneEnvironment environment_;
+        SceneCoordinates coordinates_ = SceneCoordinates::YDown;
+        /** @brief Top-level fields this build does not know, written back as they were read. */
+        JsonValue unknownFields_ = JsonValue::makeObject();
         std::vector<StudioEntity> entities_;
         std::unordered_map<Uuid, std::size_t> indexById_;
 

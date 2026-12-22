@@ -32,6 +32,9 @@ namespace CNA::Studio
         inline constexpr const char* kLayer = "CNA.Layer";
         inline constexpr const char* kTilemap = "CNA.Tilemap";
         inline constexpr const char* kSpriteAnimation = "CNA.SpriteAnimation";
+        /** @brief A box, sphere, cylinder or plane that needs no model asset. */
+        inline constexpr const char* kMeshRenderer = "CNA.MeshRenderer";
+        inline constexpr const char* kBoxCollider = "CNA.BoxCollider";
     }
 
     /**

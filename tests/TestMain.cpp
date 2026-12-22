@@ -6,8 +6,10 @@
 
 #include "TestHarness.hpp"
 
-int main()
+int main(int argc, char** argv)
 {
-    std::cout << "cna-studio tests\n\n";
-    return CnaStudioTest::runAll();
+    CnaStudioTest::Selection selection;
+    if (!CnaStudioTest::parseSelection(argc, argv, selection)) { return 2; }
+    if (!selection.list) { std::cout << "cna-studio tests\n\n"; }
+    return CnaStudioTest::runAll(selection);
 }

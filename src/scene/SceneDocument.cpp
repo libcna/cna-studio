@@ -2,6 +2,8 @@
 #include "CNA/Studio/Scene/SceneDocument.hpp"
 
 #include <algorithm>
+#include <array>
+#include <string_view>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -18,8 +20,18 @@ namespace CNA::Studio
     {
         // Constructed once. Empty today: the scene format has only ever been at version 1, and a
         // step is added here the first time that changes.
-        static const FormatMigrator migrator{"scene", SceneDocument::kFormatVersion};
+        static const FormatMigrator migrator = [] {
+            FormatMigrator chain{"scene", SceneDocument::kFormatVersion};
+            chain.addMigration(1, "scene has no 'coordinates' and is +Y down",
+                               [](JsonValue&, std::string&) { return true; });
+            return chain;
+        }();
         return migrator;
+    }
+
+    const char* toString(SceneCoordinates coordinates)
+    {
+        return coordinates == SceneCoordinates::YUp ? "yUp" : "yDown";
     }
 
     SceneDocument::SceneDocument() : sceneId_(Uuid::generate()) {}
@@ -253,9 +265,11 @@ namespace CNA::Studio
     JsonValue SceneDocument::toJson() const
     {
         JsonValue root = JsonValue::makeObject();
-        root.set("formatVersion", JsonValue{kFormatVersion});
+        const bool yUp = coordinates_ == SceneCoordinates::YUp;
+        root.set("formatVersion", JsonValue{yUp ? kFormatVersion : kYDownFormatVersion});
         root.set("sceneId", JsonValue{sceneId_.toString()});
         root.set("name", JsonValue{name_});
+        if (yUp) { root.set("coordinates", JsonValue{toString(coordinates_)}); }
 
         JsonValue entitiesJson = JsonValue::makeArray();
         for (const StudioEntity& entity : entities_)
@@ -296,6 +310,8 @@ namespace CNA::Studio
             root.set("environment", std::move(environmentJson));
         }
 
+        for (const auto& [name, value] : unknownFields_.getMembers()) { root.set(name, value); }
+
         return root;
     }
 
@@ -320,7 +336,12 @@ namespace CNA::Studio
         JsonValue upgraded;
         const JsonValue* source = &json;
 
-        if (json["formatVersion"].asInt(0) != chain.getCurrentVersion())
+        const int version = json["formatVersion"].asInt(0);
+
+        // Version 1 is not an older form of a +Y down scene but the form it is still written in, so
+        // reading one upgrades nothing and has nothing to announce.
+        const bool plainYDown = migrator == nullptr && version == kYDownFormatVersion;
+        if (!plainYDown && version != chain.getCurrentVersion())
         {
             upgraded = json;
 
@@ -346,6 +367,22 @@ namespace CNA::Studio
         sceneId_ = sceneId.isValid() ? sceneId : Uuid::generate();
         if (!sceneId.isValid()) { result.warnings.push_back("scene had no valid 'sceneId'; a new one was generated"); }
         name_ = document["name"].asString("Untitled");
+
+        const std::string coordinates = document["coordinates"].asString("yDown");
+        if (coordinates != "yDown" && coordinates != "yUp")
+        {
+            // Not a warning: guessing wrong shows the scene mirrored, and saving would keep it so.
+            result.errorMessage = "scene uses unknown coordinates '" + coordinates + "'";
+            return result;
+        }
+        coordinates_ = coordinates == "yUp" ? SceneCoordinates::YUp : SceneCoordinates::YDown;
+
+        for (const auto& [field, value] : document.getMembers())
+        {
+            static constexpr std::array<std::string_view, 6> kKnown{
+                "formatVersion", "sceneId", "name", "coordinates", "entities", "environment"};
+            if (std::ranges::find(kKnown, field) == kKnown.end()) { unknownFields_.set(field, value); }
+        }
 
         // Absent is the ordinary case, not an error: every scene written before ED-407 has no
         // `environment`, and reads as the defaults (ED-407 in SceneEnvironment.hpp says why that
@@ -473,6 +510,8 @@ namespace CNA::Studio
     {
         entities_.clear();
         indexById_.clear();
+        coordinates_ = SceneCoordinates::YDown;
+        unknownFields_ = JsonValue::makeObject();
         sceneId_ = Uuid::generate();
         invalidateHierarchy();
     }

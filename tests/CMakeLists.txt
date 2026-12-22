@@ -185,7 +185,19 @@ if(CNA_STUDIO_WITH_CNA AND EXISTS "${CNA_STUDIO_CNA_ROOT}/cmake/RendererSelectio
         CNA_STUDIO_TEST_CNA_ROOT="${CNA_STUDIO_CNA_ROOT}")
 endif()
 
-add_test(NAME CnaStudioTests COMMAND cna-studio-tests)
+# One process per shard, so `ctest -j` runs them side by side. Every case is in exactly one shard.
+# Each shard has a temporary directory of its own: cases that use a fixed name below
+# temp_directory_path() would otherwise meet a neighbour's files.
+set(CNA_STUDIO_TEST_SHARDS 8)
+set(_cna_studio_test_shard_names "")
+foreach(_shard RANGE 1 ${CNA_STUDIO_TEST_SHARDS})
+    set(_shardTmp "${CMAKE_CURRENT_BINARY_DIR}/tmp/shard-${_shard}")
+    file(MAKE_DIRECTORY "${_shardTmp}")
+    add_test(NAME CnaStudioTests-${_shard}
+        COMMAND cna-studio-tests --shard=${_shard}/${CNA_STUDIO_TEST_SHARDS})
+    set_tests_properties(CnaStudioTests-${_shard} PROPERTIES ENVIRONMENT "TMPDIR=${_shardTmp}")
+    list(APPEND _cna_studio_test_shard_names CnaStudioTests-${_shard})
+endforeach()
 # 120s stopped being enough the moment the suite's own growth met ASan's overhead -- 1424 cases
 # ran clean at 130s under it, over the old ceiling for no reason a hang would produce. Loosened
 # rather than left to flake on the next few tasks that add their own tests.
@@ -196,7 +208,7 @@ add_test(NAME CnaStudioTests COMMAND cna-studio-tests)
 # rather than on the one with the defect. The point of this number is to catch a *hang*, which is
 # unbounded and which 900s separates from slowness just as well as 300s did when the suite was a
 # quarter of the size.
-set_tests_properties(CnaStudioTests PROPERTIES TIMEOUT 900)
+set_tests_properties(${_cna_studio_test_shard_names} PROPERTIES TIMEOUT 900)
 
 # A smoke test over the real binary: parses arguments, opens nothing, draws one headless frame.
 # This is what catches a linker or start-up regression that the unit tests cannot see.

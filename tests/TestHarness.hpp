@@ -16,6 +16,7 @@
 
 #include <cstdlib>
 #include <functional>
+#include <cstdio>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -60,12 +61,55 @@ namespace CnaStudioTest
         std::cerr << "    FAIL " << file << ":" << line << "  " << message << "\n";
     }
 
-    /** @brief Runs every registered case; returns 0 when all pass. */
-    inline int runAll()
+    /** @brief Which of the registered cases one process runs. Every case is in exactly one shard. */
+    struct Selection
+    {
+        std::size_t shard = 0;      ///< Zero-based.
+        std::size_t shardCount = 1;
+        std::string filter;         ///< Substring of the case name; empty selects all.
+        bool list = false;          ///< Print the selected names instead of running them.
+    };
+
+    /**
+     * @brief Reads `--shard=I/N` (one-based), `--filter=TEXT` and `--list`.
+     * @return False when an argument is not understood: a typo that silently ran everything, or
+     *         nothing, would be a pass that means less than it says.
+     */
+    inline bool parseSelection(int argc, char** argv, Selection& selection)
+    {
+        for (int index = 1; index < argc; ++index)
+        {
+            const std::string argument = argv[index];
+            if (argument == "--list") { selection.list = true; continue; }
+            if (argument.rfind("--filter=", 0) == 0) { selection.filter = argument.substr(9); continue; }
+            unsigned shard = 0;
+            unsigned count = 0;
+            if (std::sscanf(argument.c_str(), "--shard=%u/%u", &shard, &count) == 2 && shard >= 1
+                && shard <= count)
+            {
+                selection.shard = shard - 1;
+                selection.shardCount = count;
+                continue;
+            }
+            std::cerr << "unknown argument '" << argument
+                      << "'; expected --shard=I/N, --filter=TEXT or --list\n";
+            return false;
+        }
+        return true;
+    }
+
+    /** @brief Runs the selected cases; returns 0 when all pass and there was at least one. */
+    inline int runAll(const Selection& selection = {})
     {
         int failedCases = 0;
-        for (const TestCase& testCase : registry())
+        std::size_t ran = 0;
+        for (std::size_t position = 0; position < registry().size(); ++position)
         {
+            const TestCase& testCase = registry()[position];
+            if (position % selection.shardCount != selection.shard) { continue; }
+            if (testCase.name.find(selection.filter) == std::string::npos) { continue; }
+            ++ran;
+            if (selection.list) { std::cout << testCase.name << "\n"; continue; }
             currentFailures() = 0;
             std::cout << "  " << testCase.name << "\n";
             try
@@ -84,8 +128,10 @@ namespace CnaStudioTest
         }
 
         std::cout << "\n"
-                  << registry().size() - static_cast<std::size_t>(failedCases) << " passed, "
-                  << failedCases << " failed, " << registry().size() << " total\n";
+                  << ran - static_cast<std::size_t>(failedCases) << " passed, "
+                  << failedCases << " failed, " << ran << " run, " << registry().size()
+                  << " registered\n";
+        if (ran == 0) { std::cerr << "no test case was selected\n"; return 1; }
         return failedCases == 0 ? 0 : 1;
     }
 }

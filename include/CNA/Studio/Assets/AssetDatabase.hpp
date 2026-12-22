@@ -227,7 +227,8 @@ namespace CNA::Studio
          * are kept and reported as missing rather than deleted -- a file that is gone today may be
          * a git checkout away from returning, and deleting the record would break every reference.
          */
-        AssetScanResult scan(const std::string& relativeAssetDirectory = "Assets");
+        AssetScanResult scan(const std::string& relativeAssetDirectory = "Assets",
+                             bool writeNewSidecars = true);
 
         /** @brief Returns the record for @p id, or nullptr when unknown. */
         [[nodiscard]] const AssetRecord* find(const Uuid& id) const;

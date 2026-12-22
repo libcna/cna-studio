@@ -78,29 +78,24 @@ endif()
 # links has one.
 # ---------------------------------------------------------------------------------------------
 
+# cna-scene-format -- the document formats, without the editor -- and the gameplay runtime that reads
+# them. A shipped game links both, so neither may link anything below; see gameplay/CMakeLists.txt.
+add_subdirectory(gameplay)
+
 # cna-studio-core -- identity, JSON, reflection metadata, commands, undo.
 # Links nothing but the C++ standard library. Every other module depends on this one; it depends
 # on none of them, which is what keeps the document model testable in isolation.
 add_library(cna-studio-core STATIC
-    src/core/Uuid.cpp
-    src/core/Json.cpp
-    src/core/PropertyValue.cpp
-    src/core/ComponentDescriptor.cpp
     src/core/CommandHistory.cpp
     src/core/Sha256.cpp
-    src/core/StudioFileWrite.cpp
     src/core/StudioJobs.cpp
-    src/core/FormatMigration.cpp
     src/core/ImageDiff.cpp
-    src/core/MeshData.cpp
-    src/core/NumberText.cpp
-    src/core/StudioMatrix.cpp
     src/core/UserPaths.cpp)
 # Threads, for the background job system (STUDIO-30001). PUBLIC because the job system's header is
 # part of cna-studio-core's interface, and every target that uses it needs the same flags: on Linux
 # a missing -pthread is not a link error, it is a std::system_error at the first thread creation.
 find_package(Threads REQUIRED)
-target_link_libraries(cna-studio-core PUBLIC cna-studio-settings Threads::Threads)
+target_link_libraries(cna-studio-core PUBLIC cna-studio-settings cna-scene-format Threads::Threads)
 
 # The runtime an exported game carries, embedded the same way the typefaces are and for the same
 # reason: a shipped Studio has no source tree beside it, and export must work from the binary alone.
@@ -136,18 +131,12 @@ endforeach()
 
 # cna-studio-scene -- the scene document, its entities, and every undoable scene operation.
 add_library(cna-studio-scene STATIC
-    src/scene/StudioEntity.cpp
-    src/scene/EntityJson.cpp
-    src/scene/SceneDocument.cpp
-    src/scene/PrefabDocument.cpp
     src/scene/PrefabCommands.cpp
     src/scene/Tilemap.cpp
     src/scene/SpriteAnimation.cpp
     src/scene/SceneCommands.cpp
-    src/scene/BuiltinComponents.cpp
     src/scene/EntityArchetypes.cpp
     src/scene/AssetDrop.cpp
-    src/scene/SceneTransform.cpp
     src/scene/SceneLock.cpp
     src/scene/StudioCamera2D.cpp
     src/scene/StudioCamera3D.cpp
@@ -168,24 +157,8 @@ add_library(cna-studio-scene STATIC
     src/viewport/NullStudioViewport.cpp)
 target_link_libraries(cna-studio-scene PUBLIC cna-studio-core)
 
-# cgltf, vendored. Header-only C99, so the one translation unit that instantiates it is ours;
-# see THIRD_PARTY_NOTICES.md. Built unconditionally and with no option to turn it off, unlike
-# ImGui and unlike CNA: it has no system dependencies, it is what makes the glTF importer work in
-# the default CNA-free build, and an importer that some builds have and others do not would be a
-# second configuration to reason about for no gain. Warnings off, as the ImGui vendor target is.
-add_library(cna-studio-cgltf-vendor STATIC third_party/cgltf/cgltf_impl.cpp)
-target_include_directories(cna-studio-cgltf-vendor SYSTEM PUBLIC
-    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/cgltf")
-target_compile_features(cna-studio-cgltf-vendor PUBLIC cxx_std_23)
-if(NOT MSVC)
-    target_compile_options(cna-studio-cgltf-vendor PRIVATE -w)
-endif()
-
 # cna-studio-assets -- stable asset identity, sidecars, dependency and reimport tracking.
-# cgltf is linked PRIVATE: it is an implementation detail of ModelImport.cpp, and `MeshData` --
-# the thing every other module actually wants -- is in cna-studio-core and mentions no cgltf type.
 add_library(cna-studio-assets STATIC
-    src/assets/AssetDatabase.cpp
     src/assets/AssetCommands.cpp
     src/assets/AssetDependencies.cpp
     src/assets/AssetDocumentCache.cpp
@@ -195,29 +168,18 @@ add_library(cna-studio-assets STATIC
     src/assets/AssetWatcher.cpp
     src/assets/AssetImporter.cpp
     src/assets/AssetImporters.cpp
-    src/assets/ImageDecode.cpp
     src/assets/ThumbnailCache.cpp
-    src/assets/ModelImport.cpp
     src/assets/TextureImport.cpp
     src/assets/AudioImport.cpp
     src/assets/FontImport.cpp
     src/assets/ImportJobs.cpp
     src/assets/EnvironmentMapImport.cpp
     src/assets/EnvironmentMapDocument.cpp
-    src/assets/MaterialDocument.cpp
     src/assets/MaterialCapabilities.cpp
     src/assets/MaterialPreview.cpp
     src/assets/MeshCache.cpp
     src/assets/AssetTree.cpp)
-target_link_libraries(cna-studio-assets PUBLIC cna-studio-core PRIVATE cna-studio-cgltf-vendor)
-
-# stb_image, vendored, included by exactly one translation unit (src/assets/ImageDecode.cpp) with
-# STB_IMAGE_STATIC so its symbols have internal linkage -- the same arrangement StudioFontAtlas.cpp
-# has with stb_truetype, for the same reason. SYSTEM so that a third-party header's warnings are not
-# this project's warnings: the Release build treats warnings as errors and a vendored file is not
-# ours to fix. See THIRD_PARTY_NOTICES.md and third_party/PROVENANCE.tsv.
-target_include_directories(cna-studio-assets SYSTEM PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb")
+target_link_libraries(cna-studio-assets PUBLIC cna-studio-core)
 
 # cna-studio-project -- the .cnaproject format and the backend capability table.
 # The C++ language adapter lives under src/project/cpp/, and STUDIO-02085's guard test refuses a
@@ -349,8 +311,6 @@ target_include_directories(cna-studio-ui-core PRIVATE "${CMAKE_CURRENT_SOURCE_DI
 # the editor-side process supervisor. Sockets and process spawning are the only platform-specific
 # code in this repository; both are contained here.
 add_library(cna-studio-runtime-bridge STATIC
-    src/runtime-bridge/StudioProtocol.cpp
-    src/runtime-bridge/MessageChannel.cpp
     src/runtime-bridge/PlayerProcess.cpp
     src/runtime-bridge/BackendComparison.cpp)
 target_link_libraries(cna-studio-runtime-bridge PUBLIC cna-studio-core)

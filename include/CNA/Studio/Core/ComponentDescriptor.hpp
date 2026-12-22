@@ -135,6 +135,13 @@ namespace CNA::Studio
          * every other field in the editor.
          */
         PropertyAppliesWhen appliesWhen;
+
+        /**
+         * @brief Names this property was stored under before it was renamed.
+         *
+         * A document that still has one of them keeps its value; it is written under `name`.
+         */
+        std::vector<std::string> formerNames;
     };
 
     /**

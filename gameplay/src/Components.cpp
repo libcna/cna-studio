@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: MS-PL
+#include "CNA/Gameplay/Components.hpp"
+
+#include "CNA/Studio/Scene/BuiltinComponents.hpp"
+
+#include <algorithm>
+
+namespace CNA::Gameplay
+{
+    namespace Ids = Studio::BuiltinComponentIds;
+
+    /** @brief A material per named part: a list of `{part, material}` structures in the file. */
+    template <>
+    struct PropertyCodec<std::pair<std::string, AssetRef>>
+    {
+        static constexpr PropertyType kType = PropertyType::Structure;
+        static PropertyValue encode(const std::pair<std::string, AssetRef>& value)
+        {
+            PropertyValue::StructureValue entry;
+            entry.set("part", PropertyValue{value.first});
+            entry.set("material", PropertyCodec<AssetRef>::encode(value.second));
+            return PropertyValue{std::move(entry)};
+        }
+        static bool decode(const PropertyValue& value, std::pair<std::string, AssetRef>& out)
+        {
+            if (value.getType() != kType) { return false; }
+            const auto entry = value.get<PropertyValue::StructureValue>();
+            const PropertyValue* part = entry.find("part");
+            const PropertyValue* material = entry.find("material");
+            return part != nullptr && material != nullptr && PropertyCodec<std::string>::decode(*part, out.first)
+                && PropertyCodec<AssetRef>::decode(*material, out.second);
+        }
+    };
+
+
+    // Only names are given here. Labels, ranges and tooltips of these types come from
+    // `Studio::registerBuiltinComponents`, which predates this library; ComponentTests.cpp checks
+    // that both agree on every name, type and default.
+    void Camera::describe(ComponentType<Camera>& type)
+    {
+        type.enumField("projection", &Camera::projection,
+                       {{"Orthographic", ProjectionKind::Orthographic}, {"Perspective", ProjectionKind::Perspective}});
+        type.field("orthographicSize", &Camera::orthographicSize);
+        type.field("fieldOfView", &Camera::fieldOfView).range(1, 179);
+        type.field("nearPlane", &Camera::nearPlane);
+        type.field("farPlane", &Camera::farPlane);
+        type.field("clearColor", &Camera::clearColor);
+        type.field("isPrimary", &Camera::isPrimary);
+    }
+
+    void Light::describe(ComponentType<Light>& type)
+    {
+        type.enumField("kind", &Light::kind,
+                       {{"Directional", LightKind::Directional}, {"Point", LightKind::Point}, {"Spot", LightKind::Spot}});
+        type.field("color", &Light::color);
+        type.field("intensity", &Light::intensity);
+        type.field("range", &Light::range);
+        type.field("innerAngle", &Light::innerAngle).range(0, 89);
+        type.field("outerAngle", &Light::outerAngle).range(0, 89);
+    }
+
+    void MeshRenderer::describe(ComponentType<MeshRenderer>& type)
+    {
+        type.label("Mesh Renderer").category("Rendering (3D)");
+        type.enumField("shape", &MeshRenderer::shape,
+                       {{"Box", PrimitiveShape::Box}, {"Sphere", PrimitiveShape::Sphere},
+                        {"Cylinder", PrimitiveShape::Cylinder}, {"Plane", PrimitiveShape::Plane}})
+            .tooltip("A solid of size 1. The Transform's scale makes it larger.");
+        type.field("color", &MeshRenderer::color).tooltip("Multiplies the material's colour.");
+        type.field("material", &MeshRenderer::material).asset("Material").tooltip("Optional. Plain white without one.");
+        type.field("castShadows", &MeshRenderer::castShadows);
+    }
+
+    void ModelRenderer::describe(ComponentType<ModelRenderer>& type)
+    {
+        type.field("model", &ModelRenderer::model).asset("Model");
+        type.field("material", &ModelRenderer::material).asset("Material");
+        type.field("materials", &ModelRenderer::partMaterials);
+        type.field("castShadows", &ModelRenderer::castShadows);
+        type.field("receiveShadows", &ModelRenderer::receiveShadows);
+    }
+
+    void SpriteRenderer::describe(ComponentType<SpriteRenderer>& type)
+    {
+        type.field("texture", &SpriteRenderer::texture).asset("Texture2D");
+        type.field("sourceRectangle", &SpriteRenderer::sourceRectangle);
+        type.field("tint", &SpriteRenderer::tint);
+        type.field("origin", &SpriteRenderer::origin);
+        type.field("layerDepth", &SpriteRenderer::layerDepth).range(0, 1);
+        type.enumField("spriteEffects", &SpriteRenderer::flip,
+                       {{"None", SpriteFlip::None}, {"FlipHorizontally", SpriteFlip::Horizontal},
+                        {"FlipVertically", SpriteFlip::Vertical}, {"FlipBoth", SpriteFlip::Both}});
+    }
+
+    void SpriteAnimation::describe(ComponentType<SpriteAnimation>& type)
+    {
+        type.field("sheet", &SpriteAnimation::sheet).asset("Texture2D");
+        type.field("frameWidth", &SpriteAnimation::frameWidth);
+        type.field("frameHeight", &SpriteAnimation::frameHeight);
+        type.field("sheetColumns", &SpriteAnimation::sheetColumns);
+        type.field("frames", &SpriteAnimation::frames);
+        type.field("frameDurations", &SpriteAnimation::frameDurations);
+        type.field("framesPerSecond", &SpriteAnimation::framesPerSecond);
+        type.field("loop", &SpriteAnimation::loop);
+    }
+
+    float SpriteAnimation::duration(std::size_t position) const
+    {
+        if (frameDurations.size() == frames.size() && frameDurations[position] > 0.0f) { return frameDurations[position]; }
+        return framesPerSecond > 0.0f ? 1.0f / framesPerSecond : 0.0f;
+    }
+
+    void SpriteAnimation::advance(float seconds)
+    {
+        if (!playing_ || frames.empty()) { return; }
+        position_ = std::min(position_, frames.size() - 1);
+        elapsed_ += seconds;
+        // At most once around: a long pause must not turn into a long loop.
+        for (std::size_t i = 0; i <= frames.size(); ++i)
+        {
+            const float held = duration(position_);
+            if (held <= 0.0f || elapsed_ < held) { return; }
+            elapsed_ -= held;
+            if (position_ + 1 < frames.size()) { ++position_; }
+            else if (loop) { position_ = 0; }
+            else { playing_ = false; elapsed_ = 0.0f; return; }
+        }
+        elapsed_ = 0.0f;
+    }
+
+    Rectangle SpriteAnimation::frameRectangle() const
+    {
+        if (frames.empty() || frameWidth <= 0 || frameHeight <= 0 || sheetColumns <= 0) { return {}; }
+        const int frame = frames[std::min(position_, frames.size() - 1)];
+        if (frame < 0) { return {}; }
+        return {frame % sheetColumns * frameWidth, frame / sheetColumns * frameHeight, frameWidth, frameHeight};
+    }
+
+    void Tilemap::describe(ComponentType<Tilemap>& type)
+    {
+        type.field("tileSet", &Tilemap::tileSet).asset("Texture2D");
+        type.field("tileWidth", &Tilemap::tileWidth);
+        type.field("tileHeight", &Tilemap::tileHeight);
+        type.field("sheetColumns", &Tilemap::sheetColumns);
+        type.field("columns", &Tilemap::columns);
+        type.field("rows", &Tilemap::rows);
+        type.field("tiles", &Tilemap::tiles);
+    }
+
+    void AudioSource::describe(ComponentType<AudioSource>& type)
+    {
+        type.field("clip", &AudioSource::clip).asset("SoundEffect");
+        type.field("playOnAwake", &AudioSource::playOnAwake);
+        type.field("loop", &AudioSource::loop);
+        type.field("volume", &AudioSource::volume).range(0, 1);
+        type.field("pan", &AudioSource::pan).range(-1, 1);
+        type.field("pitch", &AudioSource::pitch).range(-1, 1);
+        type.field("is3D", &AudioSource::is3D);
+    }
+
+    void AudioListener::describe(ComponentType<AudioListener>& type)
+    {
+        type.field("velocity", &AudioListener::velocity);
+        type.field("dopplerScale", &AudioListener::dopplerScale);
+    }
+
+    void Tags::describe(ComponentType<Tags>& type) { type.field("tags", &Tags::tags); }
+    bool Tags::has(std::string_view tag) const { return std::ranges::find(tags, tag) != tags.end(); }
+
+    void BoxCollider::describe(ComponentType<BoxCollider>& type)
+    {
+        type.label("Box Collider").category("Physics");
+        type.field("size", &BoxCollider::size).tooltip("Before the Transform's scale.");
+        type.field("center", &BoxCollider::center).tooltip("Offset from the entity's position.");
+    }
+
+    void registerLibraryComponents(ComponentTypes& types)
+    {
+        types.add<Camera>(Ids::kCamera);
+        types.add<Light>(Ids::kLight);
+        types.add<MeshRenderer>(Ids::kMeshRenderer);
+        types.add<ModelRenderer>(Ids::kModelRenderer);
+        types.add<SpriteRenderer>(Ids::kSpriteRenderer);
+        types.add<SpriteAnimation>(Ids::kSpriteAnimation);
+        types.add<Tilemap>(Ids::kTilemap);
+        types.add<AudioSource>(Ids::kAudioSource);
+        types.add<AudioListener>(Ids::kAudioListener);
+        types.add<Tags>(Ids::kTags);
+        types.add<BoxCollider>(Ids::kBoxCollider);
+
+        // Which layers exist is the project's business, so no option list can be written here.
+        ComponentTypeInfo layer;
+        layer.descriptor.typeId = Ids::kLayer;
+        layer.descriptor.displayName = "Layer";
+        layer.descriptor.category = "Core";
+        layer.create = [] { return std::make_unique<Layer>(); };
+        layer.cppType = &typeid(Layer);
+        PropertyDescriptor name;
+        name.name = "layer";
+        name.displayName = "Layer";
+        name.type = PropertyType::Enum;
+        name.defaultValue = PropertyValue{PropertyValue::EnumValue{Studio::kDefaultLayerName}};
+        layer.descriptor.properties.push_back(std::move(name));
+        FieldBinding binding;
+        binding.read = [](const Component& c) {
+            return PropertyValue{PropertyValue::EnumValue{static_cast<const Layer&>(c).layer}};
+        };
+        binding.write = [](Component& c, const PropertyValue& value) {
+            if (value.getType() != PropertyType::Enum) { return false; }
+            static_cast<Layer&>(c).layer = value.get<PropertyValue::EnumValue>().name;
+            return true;
+        };
+        layer.fields.push_back(std::move(binding));
+        types.add(std::move(layer));
+
+        types.markAllBuiltIn();
+    }
+}

@@ -2,6 +2,9 @@
 #include "CNA/Studio/Scene/EntityJson.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <string_view>
 
 namespace CNA::Studio
 {
@@ -82,6 +85,32 @@ namespace CNA::Studio
 
     PropertyValue readUntypedJson(const JsonValue& json)
     {
+        if (json.isNull()) { return PropertyValue{}; }
+
+        // A nested object has no scalar type to be read as; the generic reading below made it an
+        // empty string, which the next save then wrote over the plugin's data.
+        if (json.isObject())
+        {
+            PropertyValue::StructureValue structure;
+            for (const auto& [name, field] : json.getMembers())
+            {
+                structure.set(name, readUntypedJson(field));
+            }
+            return PropertyValue{std::move(structure)};
+        }
+
+        // A float holds whole numbers exactly only up to 2^24. A seed or an id is often larger.
+        if (json.getType() == JsonType::Number)
+        {
+            const double number = json.asNumber();
+            constexpr double kLargestExact = 9007199254740992.0;  // 2^53, what a JSON number holds.
+            if (std::trunc(number) == number && std::fabs(number) <= kLargestExact
+                && static_cast<double>(static_cast<float>(number)) != number)
+            {
+                return PropertyValue{static_cast<std::int64_t>(number)};
+            }
+        }
+
         const PropertyType type = inferPropertyType(json);
         if (type != PropertyType::List) { return PropertyValue::fromJson(json, type); }
 
@@ -149,6 +178,11 @@ namespace CNA::Studio
                 studioStateJson.set(name, value.toJson());
             }
             entityJson.set("editorState", std::move(studioStateJson));
+        }
+
+        for (const auto& [name, value] : entity.getUnknownFields().getMembers())
+        {
+            entityJson.set(name, value);
         }
 
         return entityJson;
@@ -237,6 +271,13 @@ namespace CNA::Studio
         for (const auto& [name, valueJson] : json["editorState"].getMembers())
         {
             entity.setStudioState(name, readUntypedJson(valueJson));
+        }
+
+        for (const auto& [name, value] : json.getMembers())
+        {
+            static constexpr std::array<std::string_view, 7> kKnown{
+                "id", "name", "parent", "enabled", "sortOrder", "components", "editorState"};
+            if (std::ranges::find(kKnown, name) == kKnown.end()) { entity.setUnknownField(name, value); }
         }
 
         return entity;

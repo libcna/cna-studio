@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "CNA/Studio/Core/ComponentDescriptor.hpp"
+#include "CNA/Studio/Core/Json.hpp"
 #include "CNA/Studio/Core/PropertyValue.hpp"
 #include "CNA/Studio/Core/Uuid.hpp"
 
@@ -153,6 +154,13 @@ namespace CNA::Studio
          */
         bool removeStudioState(std::string_view name);
 
+        /** @brief Fields of the entity's JSON this build does not know, kept for the next save. */
+        [[nodiscard]] const JsonValue& getUnknownFields() const { return unknownFields_; }
+        void setUnknownField(std::string name, JsonValue value)
+        {
+            unknownFields_.set(std::move(name), std::move(value));
+        }
+
     private:
         Uuid id_;
         std::string name_;
@@ -161,5 +169,6 @@ namespace CNA::Studio
         int sortOrder_ = 0;
         std::vector<StudioComponent> components_;
         std::map<std::string, PropertyValue> studioState_;
+        JsonValue unknownFields_ = JsonValue::makeObject();
     };
 }

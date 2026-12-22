@@ -1,0 +1,355 @@
+// SPDX-License-Identifier: MS-PL
+#include "CNA/Gameplay/World.hpp"
+
+#include "CNA/Gameplay/Collision.hpp"
+#include "CNA/Gameplay/Components.hpp"
+
+#include <algorithm>
+#include <exception>
+
+namespace CNA::Gameplay
+{
+    World::World(std::shared_ptr<const ComponentTypes> types, Studio::SceneCoordinates coordinates, WorldMode mode)
+        : types_(std::move(types)), coordinates_(coordinates), mode_(mode)
+    {
+    }
+
+    World::~World()
+    {
+        // Children before parents and in reverse, so that a callback can still reach what it was
+        // built on. Nothing is freed until every behaviour has been told.
+        const std::vector<Behaviour*> all = behaviours_;
+        for (auto at = all.rbegin(); at != all.rend(); ++at) { retire(**at); }
+        behaviours_.clear();
+        order_.clear();
+        byId_.clear();
+        slots_.clear();
+    }
+
+    Entity& World::createEntity(std::string name, Entity* parent, const Uuid& id)
+    {
+        std::uint32_t index = 0;
+        if (freeSlots_.empty())
+        {
+            index = static_cast<std::uint32_t>(slots_.size());
+            slots_.emplace_back();
+        }
+        else
+        {
+            index = freeSlots_.back();
+            freeSlots_.pop_back();
+        }
+        Slot& slot = slots_[index];
+        ++slot.generation;
+        const Uuid identity = id.isValid() && !byId_.contains(id) ? id : Uuid::generate();
+        slot.entity.reset(new Entity{*this, EntityHandle{index, slot.generation}, identity, std::move(name)});
+        Entity& entity = *slot.entity;
+        order_.push_back(&entity);
+        byId_.emplace(identity, &entity);
+        if (parent != nullptr) { entity.setParent(parent, false); }
+        return entity;
+    }
+
+    void World::markDestroyed(Entity& entity)
+    {
+        entity.destroyed_ = true;
+        byId_.erase(entity.id_);
+        for (Entity* child : entity.children_)
+        {
+            if (!child->destroyed_) { markDestroyed(*child); }
+        }
+    }
+
+    void World::destroy(Entity& entity)
+    {
+        if (entity.destroyed_) { return; }
+        markDestroyed(entity);
+        destructionPending_ = true;
+        if (!inPhase()) { freeDestroyed(); }
+    }
+
+    void World::freeDestroyed()
+    {
+        // onDisable and onDestroy may destroy more, hence the loop.
+        ++phaseDepth_;
+        while (destructionPending_)
+        {
+            destructionPending_ = false;
+            std::vector<Behaviour*> leaving;
+            for (Behaviour* behaviour : behaviours_)
+            {
+                if (behaviour->destroyed_ || behaviour->entity_->destroyed_) { leaving.push_back(behaviour); }
+            }
+            std::erase_if(behaviours_, [](const Behaviour* b) { return b->destroyed_ || b->entity_->destroyed_; });
+            for (auto at = leaving.rbegin(); at != leaving.rend(); ++at) { retire(**at); }
+
+            std::vector<Entity*> dead;
+            for (Entity* entity : order_)
+            {
+                if (entity->destroyed_) { dead.push_back(entity); continue; }
+                std::erase_if(entity->components_, [&](const std::unique_ptr<Component>& component) {
+                    if (!component->destroyed_) { return false; }
+                    // One removed by a callback just now still has to be told; the next round does.
+                    const auto* behaviour = dynamic_cast<const Behaviour*>(component.get());
+                    return behaviour == nullptr || std::ranges::find(behaviours_, behaviour) == behaviours_.end();
+                });
+            }
+            for (Entity* entity : dead)
+            {
+                const bool stillKnown = std::ranges::any_of(
+                    behaviours_, [entity](const Behaviour* b) { return b->entity_ == entity; });
+                if (stillKnown) { destructionPending_ = true; continue; }
+                if (entity->parent_ != nullptr) { std::erase(entity->parent_->children_, entity); }
+                for (Entity* child : entity->children_) { child->parent_ = nullptr; }
+                std::erase(order_, entity);
+                const std::uint32_t index = entity->handle_.index;
+                slots_[index].entity.reset();
+                freeSlots_.push_back(index);
+            }
+        }
+        --phaseDepth_;
+    }
+
+    void World::retire(Behaviour& behaviour)
+    {
+        if (!behaviour.initialized_) { return; }
+        if (behaviour.notifiedActive_)
+        {
+            behaviour.notifiedActive_ = false;
+            guarded(behaviour, "onDisable", [&] { behaviour.onDisable(); });
+        }
+        behaviour.initialized_ = false;
+        guarded(behaviour, "onDestroy", [&] { behaviour.onDestroy(); });
+    }
+
+    Entity* World::find(EntityHandle handle) const
+    {
+        if (handle.index >= slots_.size() || slots_[handle.index].generation != handle.generation) { return nullptr; }
+        Entity* entity = slots_[handle.index].entity.get();
+        return entity != nullptr && !entity->destroyed_ ? entity : nullptr;
+    }
+
+    Entity* World::find(const Uuid& id) const
+    {
+        const auto found = byId_.find(id);
+        return found != byId_.end() ? found->second : nullptr;
+    }
+
+    Entity* World::find(std::string_view name) const
+    {
+        for (Entity* entity : order_)
+        {
+            if (!entity->destroyed_ && entity->name_ == name) { return entity; }
+        }
+        return nullptr;
+    }
+
+    std::vector<Entity*> World::entities() const
+    {
+        std::vector<Entity*> alive;
+        alive.reserve(order_.size());
+        for (Entity* entity : order_)
+        {
+            if (!entity->destroyed_) { alive.push_back(entity); }
+        }
+        return alive;
+    }
+
+    Entity* World::instantiate(const AssetRef& prefab, Entity* parent)
+    {
+        Entity* created = prefabFactory_ ? prefabFactory_(*this, prefab.id, parent) : nullptr;
+        if (created == nullptr) { log(LogLevel::Error, "cannot instantiate prefab " + prefab.id.toString()); }
+        return created;
+    }
+
+    void World::adopt(Behaviour& behaviour)
+    {
+        behaviour.sequence_ = nextSequence_++;
+        behaviour.executionOrder_ = behaviour.type() != nullptr ? behaviour.type()->executionOrder : 0;
+        behaviours_.push_back(&behaviour);
+        behavioursUnsorted_ = true;
+        if (!started_) { return; }
+        behaviour.initialized_ = true;
+        guarded(behaviour, "onInitialize", [&] { behaviour.onInitialize(); });
+        refreshActivity(behaviour);
+    }
+
+    void World::refreshActivity(Behaviour& behaviour)
+    {
+        // Destruction is reported by `retire`, at the end of the phase, together with onDestroy.
+        if (!behaviour.initialized_ || behaviour.destroyed_ || behaviour.entity_->destroyed_) { return; }
+        const bool active = behaviour.isActive();
+        if (active == behaviour.notifiedActive_) { return; }
+        behaviour.notifiedActive_ = active;
+        if (active) { guarded(behaviour, "onEnable", [&] { behaviour.onEnable(); }); }
+        else { guarded(behaviour, "onDisable", [&] { behaviour.onDisable(); }); }
+    }
+
+    void World::refreshActivity(Entity& entity)
+    {
+        if (!started_) { return; }
+        // By index and by handle: a callback may add components and children.
+        for (std::size_t i = 0; i < entity.components_.size(); ++i)
+        {
+            if (auto* behaviour = dynamic_cast<Behaviour*>(entity.components_[i].get())) { refreshActivity(*behaviour); }
+        }
+        const std::vector<Entity*> children = entity.children_;
+        for (Entity* child : children) { refreshActivity(*child); }
+    }
+
+    template <typename Call>
+    void World::guarded(Behaviour& behaviour, const char* callback, Call&& call)
+    {
+        if (behaviour.faulted_) { return; }
+        std::string reason;
+        // Held for the call, so that whatever it destroys outlives it.
+        ++phaseDepth_;
+        try
+        {
+            call();
+        }
+        catch (const std::exception& exception)
+        {
+            reason = exception.what();
+            behaviour.faulted_ = true;
+        }
+        catch (...)
+        {
+            reason = "an unknown exception";
+            behaviour.faulted_ = true;
+        }
+        --phaseDepth_;
+        if (!behaviour.faulted_) { return; }
+        behaviour.enabled_ = false;
+        const std::string type = behaviour.type() != nullptr ? behaviour.type()->id() : typeid(behaviour).name();
+        log(LogLevel::Error, type + " on '" + behaviour.entity_->name_ + "' failed in " + callback + " and was switched off: " + reason);
+    }
+
+    void World::start()
+    {
+        if (started_ || mode_ == WorldMode::Preview) { return; }
+        started_ = true;
+        sortBehaviours();
+        const std::vector<Behaviour*> initial = behaviours_;
+        ++phaseDepth_;
+        for (Behaviour* behaviour : initial)
+        {
+            if (behaviour->destroyed_ || behaviour->entity_->destroyed_ || behaviour->initialized_) { continue; }
+            behaviour->initialized_ = true;
+            guarded(*behaviour, "onInitialize", [&] { behaviour->onInitialize(); });
+        }
+        for (Behaviour* behaviour : initial) { refreshActivity(*behaviour); }
+        --phaseDepth_;
+        if (destructionPending_) { freeDestroyed(); }
+    }
+
+    void World::sortBehaviours()
+    {
+        if (!behavioursUnsorted_) { return; }
+        behavioursUnsorted_ = false;
+        std::ranges::sort(behaviours_, [](const Behaviour* a, const Behaviour* b) {
+            return a->executionOrder_ != b->executionOrder_ ? a->executionOrder_ < b->executionOrder_
+                                                            : a->sequence_ < b->sequence_;
+        });
+    }
+
+    void World::startPending()
+    {
+        sortBehaviours();
+        const std::vector<Behaviour*> current = behaviours_;
+        ++phaseDepth_;
+        for (Behaviour* behaviour : current)
+        {
+            if (behaviour->started_ || !behaviour->isActive()) { continue; }
+            behaviour->started_ = true;
+            guarded(*behaviour, "onStart", [&] { behaviour->onStart(); });
+        }
+        --phaseDepth_;
+        if (destructionPending_) { freeDestroyed(); }
+    }
+
+    void World::runPhase(const char* name, void (Behaviour::*callback)(float), float seconds)
+    {
+        startPending();
+        // Behaviours are freed only between phases, so the snapshot stays valid; those created on
+        // the way are not in it and wait for the next phase.
+        const std::vector<Behaviour*> current = behaviours_;
+        ++phaseDepth_;
+        for (Behaviour* behaviour : current)
+        {
+            if (!behaviour->started_ || !behaviour->isActive()) { continue; }
+            guarded(*behaviour, name, [&] { (behaviour->*callback)(seconds); });
+        }
+        --phaseDepth_;
+        if (destructionPending_) { freeDestroyed(); }
+    }
+
+    void World::setFixedStep(float seconds)
+    {
+        if (seconds > 0.0f) { fixedStep_ = seconds; }
+    }
+
+    void World::advance(float elapsedSeconds)
+    {
+        if (mode_ == WorldMode::Preview) { return; }
+        start();
+        const float elapsed = std::max(0.0f, elapsedSeconds);
+        accumulator_ += elapsed;
+
+        // The tolerance keeps sixty frames of a sixtieth from now and then giving 59 steps.
+        const double step = fixedStep_;
+        int steps = 0;
+        while (accumulator_ + step * 1.0e-4 >= step && steps < kMaximumStepsPerFrame)
+        {
+            accumulator_ -= step;
+            ++steps;
+            runPhase("onFixedUpdate", &Behaviour::onFixedUpdate, fixedStep_);
+            detectCollisions();
+            ++fixedSteps_;
+        }
+        if (steps == kMaximumStepsPerFrame) { accumulator_ = std::min(accumulator_, 0.0); }
+
+        runPhase("onUpdate", &Behaviour::onUpdate, elapsed);
+        each<SpriteAnimation>([elapsed](SpriteAnimation& animation) { animation.advance(elapsed); });
+        runPhase("onLateUpdate", &Behaviour::onLateUpdate, elapsed);
+
+        time_ += elapsed;
+        ++frames_;
+    }
+
+    void World::detectCollisions()
+    {
+        const std::set<Pair> now = overlappingEntities(*this);
+        if (now.empty() && touching_.empty()) { return; }
+
+        const auto tell = [&](const Pair& pair, bool enter) {
+            const auto one = [&](const Uuid& self, const Uuid& other) {
+                Entity* entity = find(self);
+                Entity* met = find(other);
+                if (entity == nullptr || met == nullptr) { return; }
+                for (std::size_t i = 0; i < entity->components_.size(); ++i)
+                {
+                    auto* behaviour = dynamic_cast<Behaviour*>(entity->components_[i].get());
+                    if (behaviour == nullptr || !behaviour->initialized_ || !behaviour->isActive()) { continue; }
+                    const Collision collision{*met};
+                    if (enter) { guarded(*behaviour, "onCollisionEnter", [&] { behaviour->onCollisionEnter(collision); }); }
+                    else { guarded(*behaviour, "onCollisionExit", [&] { behaviour->onCollisionExit(collision); }); }
+                }
+            };
+            one(pair.first, pair.second);
+            one(pair.second, pair.first);
+        };
+
+        const std::set<Pair> before = std::exchange(touching_, now);
+        ++phaseDepth_;
+        for (const Pair& pair : before) { if (!now.contains(pair)) { tell(pair, false); } }
+        for (const Pair& pair : now) { if (!before.contains(pair)) { tell(pair, true); } }
+        --phaseDepth_;
+        if (destructionPending_) { freeDestroyed(); }
+    }
+
+    void World::log(LogLevel level, const std::string& message) const
+    {
+        if (logSink_) { logSink_(level, message); }
+    }
+}
