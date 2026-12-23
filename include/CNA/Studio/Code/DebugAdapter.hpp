@@ -18,6 +18,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -156,6 +157,8 @@ namespace CNA::Studio
         std::map<std::string, Breakpoints::Lines> wanted_;
         std::map<std::int64_t, Sent> known_;  ///< By the debugger's number.
         bool configured_ = false, launched_ = false, pausing_ = false, stopAtExceptions_ = false;
+        bool going_ = false;           ///< Told to go on, and has not said yes.
+        std::set<std::string> later_;  ///< Files whose breakpoints wait for that.
         std::chrono::steady_clock::time_point launchedAt_;
         std::string exceptionFilter_;
         std::int64_t exceptionBreakpoint_ = -1;

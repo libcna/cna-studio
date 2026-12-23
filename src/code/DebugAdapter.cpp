@@ -92,7 +92,8 @@ namespace CNA::Studio
         detail_.clear();
         endedBy_.clear();
         exceptionFilter_.clear();
-        configured_ = launched_ = pausing_ = false;
+        configured_ = launched_ = pausing_ = going_ = false;
+        later_.clear();
         exceptionBreakpoint_ = -1;
         thread_ = pid_ = 0;
         exitCode_ = 0;
@@ -283,7 +284,10 @@ namespace CNA::Studio
         frames_.clear();
         ++halt_;
         ++revision_;
+        going_ = true;
         request(command, object({{"threadId", thread_}}), [this](bool succeeded, const JsonValue& answer) {
+            going_ = false;
+            for (const std::string& path : std::exchange(later_, {})) { sendBreakpoints(path); }
             if (!succeeded && onOutput) { onOutput("The debugger: " + answer["message"].asString("it did not go on") + "\n"); }
         });
     }
@@ -313,6 +317,8 @@ namespace CNA::Studio
 
     void DebugAdapter::sendBreakpoints(const std::string& path)
     {
+        // GDB 16 never answers when they come while it sets the program going, and never stops there.
+        if (going_) { later_.insert(path); return; }
         const auto found = wanted_.find(path);
         const Breakpoints::Lines lines = found != wanted_.end() ? found->second : Breakpoints::Lines{};
         std::erase_if(known_, [&](const auto& entry) { return entry.second.path == path; });

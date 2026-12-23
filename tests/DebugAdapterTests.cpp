@@ -47,7 +47,7 @@ namespace
         }
         /** @brief Until it is halted anew and its calls are known. */
         bool halts() { return until([&] { return !adapter.isActive() || (adapter.isHalted() && !adapter.frames().empty()); }) && adapter.isHalted(); }
-        std::size_t line() const { return adapter.frames().front().line; }
+        std::size_t line() const { return adapter.frames().empty() ? std::string::npos : adapter.frames().front().line; }
         std::vector<DebugVariable> locals(std::size_t frame = 0)
         {
             std::optional<std::vector<DebugVariable>> found;
