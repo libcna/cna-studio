@@ -171,7 +171,28 @@
         },
         "Walker.Walker": {
           "speed": 1.6,
-          "turning": 8
+          "turning": 8,
+          "jump": 4
+        },
+        "CNA.CapsuleCollider": {
+          "radius": 0.28,
+          "height": 1.75,
+          "center": [
+            0,
+            0.875,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.5,
+          "bounciness": 0
+        },
+        "CNA.Character": {
+          "steepest": 50,
+          "stepHeight": 0.4,
+          "gravityScale": 1,
+          "mass": 70,
+          "strength": 0.5,
+          "smooth": true
         }
       }
     },
@@ -235,6 +256,324 @@
             255
           ],
           "shape": "Sphere"
+        }
+      }
+    },
+    {
+      "id": "3690d00d-70c3-5f6c-9bd4-cf9e03585e52",
+      "name": "Stair 1",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            -1.6,
+            0.125,
+            -1.2
+          ],
+          "rotation": [
+            0,
+            0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            0.4,
+            0.25,
+            1.6
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            150,
+            128,
+            104,
+            255
+          ],
+          "material": null,
+          "shape": "Box",
+          "$refs": {
+            "material": "asset"
+          }
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1,
+            1,
+            1
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.5,
+          "bounciness": 0
+        }
+      }
+    },
+    {
+      "id": "67f6af63-d1ae-5597-8398-6f126347985b",
+      "name": "Stair 2",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            -2.0,
+            0.25,
+            -1.2
+          ],
+          "rotation": [
+            0,
+            0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            0.4,
+            0.5,
+            1.6
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            142,
+            128,
+            104,
+            255
+          ],
+          "material": null,
+          "shape": "Box",
+          "$refs": {
+            "material": "asset"
+          }
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1,
+            1,
+            1
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.5,
+          "bounciness": 0
+        }
+      }
+    },
+    {
+      "id": "3065692e-e98b-53d0-8202-41e455cc5273",
+      "name": "Stair 3",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            -2.4,
+            0.375,
+            -1.2
+          ],
+          "rotation": [
+            0,
+            0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            0.4,
+            0.75,
+            1.6
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            134,
+            128,
+            104,
+            255
+          ],
+          "material": null,
+          "shape": "Box",
+          "$refs": {
+            "material": "asset"
+          }
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1,
+            1,
+            1
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.5,
+          "bounciness": 0
+        }
+      }
+    },
+    {
+      "id": "02d73a69-1292-5385-8223-3e8d56447fff",
+      "name": "Stair 4",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            -2.8,
+            0.5,
+            -1.2
+          ],
+          "rotation": [
+            0,
+            0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            0.4,
+            1.0,
+            1.6
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            126,
+            128,
+            104,
+            255
+          ],
+          "material": null,
+          "shape": "Box",
+          "$refs": {
+            "material": "asset"
+          }
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1,
+            1,
+            1
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.5,
+          "bounciness": 0
+        }
+      }
+    },
+    {
+      "id": "4b33be04-85a7-5f8c-b998-a4b46deb9049",
+      "name": "Landing",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            -3.6,
+            0.5,
+            -1.2
+          ],
+          "rotation": [
+            0,
+            0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1.2,
+            1.0,
+            1.6
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            118,
+            120,
+            96,
+            255
+          ],
+          "material": null,
+          "shape": "Box",
+          "$refs": {
+            "material": "asset"
+          }
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1,
+            1,
+            1
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.5,
+          "bounciness": 0
+        }
+      }
+    },
+    {
+      "id": "0a1066a7-5892-5267-a069-96c9d2343be9",
+      "name": "Ramp",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            2.8266,
+            0.466,
+            -1.2
+          ],
+          "rotation": [
+            0,
+            0,
+            0.17364817766693033,
+            0.984807753012208
+          ],
+          "scale": [
+            3.0,
+            0.1,
+            1.6
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            120,
+            126,
+            150,
+            255
+          ],
+          "material": null,
+          "shape": "Box",
+          "$refs": {
+            "material": "asset"
+          }
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1,
+            1,
+            1
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.5,
+          "bounciness": 0
         }
       }
     }

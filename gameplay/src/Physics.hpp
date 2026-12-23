@@ -49,7 +49,8 @@ namespace CNA::Gameplay
         void showBetweenSteps(float share);
         /** @brief What touches a body. */
         [[nodiscard]] const World::Touches& touches() const;
-        [[nodiscard]] std::optional<RayHit> raycast(const Vector3& from, const Vector3& direction, float maximumDistance, const Entity* ignore);
+        [[nodiscard]] std::optional<RayHit> raycast(const Vector3& from, const Vector3& direction, float maximumDistance, const QueryFilter& filter);
+        [[nodiscard]] std::vector<Entity*> overlapSphere(const Vector3& center, float radius, const QueryFilter& filter);
 
     private:
         struct Impl;

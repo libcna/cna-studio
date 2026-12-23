@@ -26,6 +26,7 @@ menu entry.
 | +Y up scenes; a 1.0 scene converts only on request, with undo | Tested | `SceneViewTests`, `SceneCoordinatesTests` |
 | Entities, transforms, behaviours, lifecycle, fixed steps | Tested | `CnaGameplayTests` |
 | Bodies that fall, push, roll, bounce and rest, in 2D and 3D; triggers, rays, moving platforms, floors of tiles; the same steps give the same result. 300 crates in a heap take 0.7 ms a step | Tested; from a scene made with Studio to the finished game too | `CnaGameplayTests`, `CnaStudioGameWorkflow` |
+| A figure that walks (`Character`): stairs up and down, slopes, sliding off steep ones, jumping, lifts, pushing bodies, triggers and layers. Walls that move push it; that bodies push it is not tested. `raycast` and `overlapSphere` by layer | Tested in the runtime, in 3D and 2D; in the editor adding it | `CnaGameplayTests`, `EditorSessionTests` |
 | Joints (hinge, ball, fixed, slider, distance) with limits, motors, springs and breaking; the shape of a model; layers that pass through each other; smooth motion between two steps | Tested in the runtime, in 2D and 3D; in the editor adding a joint and choosing layers | `CnaGameplayTests`, `EditorSessionTests`, `CnaStudioEditor_editing` |
 | Particles in 2D and 3D: rate, burst, colour, size, drag, gravity, light; those of the selected entity fly in the editor | Tested, by both renderers | `CnaGameplayTests`, `CnaGameplayPictures`, `CnaStudioEditor_editing` |
 | Skeletal animation of glTF models: any number of joints, blending, Follow Joint, plays in the editor | Tested, by both renderers; no morph targets, no layers of animations | `CnaGameplayTests`, `CnaGameplayPictures`, `CnaStudioTests`, `CnaStudioEditor_assets` |
@@ -187,5 +188,5 @@ Completion and checking need clangd and the first build, which writes the compil
 
 1. The editor on another distribution than Debian 13; the rest of it runs on Ubuntu 22.04.
 2. CI is written for the editor and has run nowhere: there is no remote.
-3. Physics: a figure that climbs steps and slopes, rays and shapes that ask for one layer, vehicles.
+3. Physics: vehicles.
 4. Animation: a graph of states, layers (walk and wave at once), morph targets.

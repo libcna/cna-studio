@@ -79,6 +79,10 @@ A tilemap gets a **Tilemap Collider**: every tile stops things, or those whose n
 A model gets a **Model Collider**: its own triangles, for ground and buildings, or with **Convex** a hull round it. What
 has a Rigid Body always gets the hull.
 
+**Character** is for a figure that walks: up stairs as high as its Step Height and slopes as steep as its Steepest,
+along walls, on lifts, and pushing what is light enough. It has a collider, a capsule as a rule, and no Rigid Body.
+A behaviour says where it goes. `examples/Walker` has stairs and a ramp for it.
+
 **Joint** holds an entity to another: a door on its **Hinge**, the links of a chain (**Ball**), a rope or a spring
 (**Distance**), a lift (**Slider**). It is drawn yellow where the entity is selected. A Hinge and a Slider can have
 limits and a motor, and every joint can break.

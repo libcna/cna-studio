@@ -27,6 +27,7 @@ namespace CNA::Gameplay
 {
     class ModelShapes;
     class Physics;
+    struct QueryFilter;
     struct RayHit;
 
     enum class WorldMode { Simulation, Preview };
@@ -168,7 +169,8 @@ namespace CNA::Gameplay
         friend class Entity;
         friend class Component;
         friend class Physics;
-        friend std::optional<RayHit> raycast(World&, const Vector3&, const Vector3&, float, const Entity*);
+        friend std::optional<RayHit> raycast(World&, const Vector3&, const Vector3&, float, const QueryFilter&);
+        friend std::vector<Entity*> overlapSphere(World&, const Vector3&, float, const QueryFilter&);
 
         struct Slot
         {

@@ -448,6 +448,26 @@ namespace CNA::Studio
             return descriptor;
         }
 
+        ComponentDescriptor makeCharacter()
+        {
+            ComponentDescriptor descriptor;
+            descriptor.typeId = BuiltinComponentIds::kCharacter;
+            descriptor.displayName = "Character";
+            descriptor.category = "Physics";
+            PropertyDescriptor steepest = makeProperty("steepest", "Steepest", PropertyType::Float, PropertyValue{50.0f}, "Degrees of a slope it can still walk on. It slides down what is steeper.");
+            steepest.minimum = 0.0;
+            steepest.maximum = 89.0;
+            descriptor.properties = {
+                std::move(steepest),
+                makeProperty("stepHeight", "Step Height", PropertyType::Float, PropertyValue{0.4f}, "How high a stair it walks up, and down without leaving the ground."),
+                makeProperty("gravityScale", "Gravity Scale", PropertyType::Float, PropertyValue{1.0f}, "0 floats, -1 falls upwards."),
+                makeProperty("mass", "Mass", PropertyType::Float, PropertyValue{70.0f}, "In kilograms: how heavily it stands on what can move."),
+                makeProperty("strength", "Strength", PropertyType::Float, PropertyValue{0.5f}, "How hard it pushes bodies out of its way, measured by its own weight. 0 pushes nothing."),
+                makeProperty("smooth", "Smooth", PropertyType::Boolean, PropertyValue{false}, "Moves it between two fixed steps too, for screens that do not show 60 pictures a second. It is then up to one step late."),
+            };
+            return descriptor;
+        }
+
         ComponentDescriptor makeJoint()
         {
             ComponentDescriptor descriptor;
@@ -734,6 +754,7 @@ namespace CNA::Studio
         registry.registerComponent(makeTilemapCollider());
         registry.registerComponent(makeModelCollider());
         registry.registerComponent(makeRigidBody());
+        registry.registerComponent(makeCharacter());
         registry.registerComponent(makeJoint());
         registry.registerComponent(makeLight());
         registry.registerComponent(makeTags());

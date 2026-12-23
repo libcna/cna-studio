@@ -420,6 +420,17 @@ namespace CNA::Studio::Editor
             const bool round = mesh != nullptr && mesh->getPropertyOrDefault("shape", studio_.getComponentRegistry().find(BuiltinComponentIds::kMeshRenderer)).get<PropertyValue::EnumValue>().name == "Sphere";
             (void)planComponent(plan, entity, round ? BuiltinComponentIds::kSphereCollider : BuiltinComponentIds::kBoxCollider);
         }
+        if (typeId == BuiltinComponentIds::kCharacter)
+        {
+            // Units are pixels in a flat scene.
+            if (scene().getCoordinates() == SceneCoordinates::YDown) { set("stepHeight", PropertyValue{12.0f}); }
+            const StudioEntity* found = scene().findEntity(entity);
+            const auto has = [&](const char* type) { return found->findComponent(type) != nullptr; };
+            if (!has(BuiltinComponentIds::kBoxCollider) && !has(BuiltinComponentIds::kSphereCollider) && !has(BuiltinComponentIds::kCapsuleCollider) && !has(BuiltinComponentIds::kModelCollider))
+            {
+                (void)planComponent(plan, entity, BuiltinComponentIds::kCapsuleCollider);
+            }
+        }
         if (typeId == BuiltinComponentIds::kJoint)
         {
             const StudioEntity* above = scene().findEntity(entity);

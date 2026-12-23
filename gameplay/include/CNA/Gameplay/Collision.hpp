@@ -17,6 +17,15 @@ namespace CNA::Gameplay
         float distance = 0.0f;
     };
 
+    /** @brief What a question about the scene is about. As it is, all colliders but the triggers. */
+    struct QueryFilter
+    {
+        const Entity* ignore = nullptr;   ///< Looked through, usually the one that asks.
+        std::vector<std::string> layers;  ///< Only what is on one of these; empty for all.
+        std::string as;                   ///< Only what collides with this layer; empty for all.
+        bool triggers = false;            ///< Triggers too.
+    };
+
     /**
      * @brief The first collider that a ray meets, as the colliders stood after the last fixed step.
      *
@@ -27,4 +36,14 @@ namespace CNA::Gameplay
      */
     [[nodiscard]] std::optional<RayHit> raycast(World& world, const Vector3& from, const Vector3& direction,
                                                 float maximumDistance, const Entity* ignore = nullptr);
+    [[nodiscard]] std::optional<RayHit> raycast(World& world, const Vector3& from, const Vector3& direction,
+                                                float maximumDistance, const QueryFilter& filter);
+
+    /**
+     * @brief What reaches into a sphere, or in a flat scene into a circle, in the order it was created.
+     *
+     * Each once: the one with the `RigidBody`, or with the collider where there is none. As the colliders
+     * stood after the last fixed step.
+     */
+    [[nodiscard]] std::vector<Entity*> overlapSphere(World& world, const Vector3& center, float radius, const QueryFilter& filter = {});
 }

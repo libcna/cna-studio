@@ -10,6 +10,7 @@
 #include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyLock.h>
+#include <Jolt/Physics/Character/CharacterVirtual.h>
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/CollideShape.h>
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
@@ -214,6 +215,13 @@ namespace CNA::Gameplay
             return nullptr;
         }
 
+        /** @brief Null too where a body does the moving. */
+        Character* characterOn(const Entity& entity)
+        {
+            Character* character = entity.get<Character>();
+            return character != nullptr && character->isActive() && bodyAbove(entity) == nullptr ? character : nullptr;
+        }
+
         bool same(const std::vector<float>& a, const std::vector<float>& b)
         {
             // Not exactly: the place of a child in its body is computed from two that both move.
@@ -236,7 +244,7 @@ namespace CNA::Gameplay
         }
     }
 
-    struct Physics::Impl final : JPH::ContactListener
+    struct Physics::Impl final : JPH::ContactListener, JPH::CharacterContactListener
     {
         struct Surface { Uuid entity; bool trigger; float friction; float bounciness; std::string layer; };
         struct Pose { Vector3 position; Quaternion rotation; };
@@ -255,6 +263,9 @@ namespace CNA::Gameplay
             Pose before, after, shown;  ///< Round the last step, under its parent; and what the transform has now.
             bool between = false;       ///< The transform has `shown`.
             bool stepped = false;
+            JPH::Ref<JPH::CharacterVirtual> figure;  ///< Of a `Character`: what walks. The body only shows the others where it is.
+            float rising = 0.0f;  ///< Metres per second, of its own.
+            JPH::Vec3 drift = JPH::Vec3::sZero();  ///< What carried it when it left the ground.
         };
 
         /** @brief Where a joint holds a body, from the body's position. */
@@ -309,6 +320,7 @@ namespace CNA::Gameplay
             bodies.RemoveBody(record.body);
             bodies.DestroyBody(record.body);
             record.body = {};
+            record.figure = nullptr;
         }
 
         /** @brief What rested on a body that moves away or disappears must notice. */
@@ -319,8 +331,9 @@ namespace CNA::Gameplay
             system.GetBodyInterface().ActivateBodiesInAABox(bounds, {}, {});
         }
 
-        void create(Record& record, const std::vector<Collider*>& colliders, const RigidBody* rigid, const Place& at, std::vector<float> made)
+        void create(Record& record, const std::vector<Collider*>& colliders, const RigidBody* rigid, const Character* character, const Place& at, std::vector<float> made)
         {
+            const bool moves = rigid != nullptr || character != nullptr;
             remove(record);
             record.made = std::move(made);
             JPH::StaticCompoundShapeSettings parts;
@@ -329,14 +342,14 @@ namespace CNA::Gameplay
             {
                 const Studio::WorldTransform transform = colliders[i]->transform().world();
                 edges = edges || dynamic_cast<const TilemapCollider*>(colliders[i]) != nullptr;
-                for (const Piece& piece : piecesOf(*colliders[i], transform.scale, metres, flat, !flat, rigid != nullptr))
+                for (const Piece& piece : piecesOf(*colliders[i], transform.scale, metres, flat, !flat, moves))
                 {
                     edges = edges || piece.size.hollow;
                     const Place middle = relative(piece, colliders[i]->entity().id() == record.entity, transform, at);
                     parts.AddShape(middle.position, middle.rotation, piece.size.make(), static_cast<JPH::uint32>(i + 1));
                 }
             }
-            if (parts.mSubShapes.empty() && rigid == nullptr) { return; }  // A map without tiles, a model that is not there.
+            if (parts.mSubShapes.empty() && !moves) { return; }  // A map without tiles, a model that is not there.
             // Something without a shape falls too, through everything.
             if (parts.mSubShapes.empty()) { parts.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), new JPH::SphereShape{0.05f}); }
 
@@ -357,8 +370,9 @@ namespace CNA::Gameplay
                 return;
             }
 
-            JPH::BodyCreationSettings settings{whole, at.position, at.rotation, rigid != nullptr ? JPH::EMotionType::Dynamic : JPH::EMotionType::Static,
-                                               rigid != nullptr ? kMoving : kFixed};
+            JPH::BodyCreationSettings settings{whole, at.position, at.rotation,
+                                               rigid != nullptr ? JPH::EMotionType::Dynamic : character != nullptr ? JPH::EMotionType::Kinematic : JPH::EMotionType::Static,
+                                               moves ? kMoving : kFixed};
             settings.mAllowDynamicOrKinematic = true;
             settings.mEnhancedInternalEdgeRemoval = edges;  // Nothing may stumble where two areas meet.
             settings.mUserData = reinterpret_cast<JPH::uint64>(&record);
@@ -391,6 +405,24 @@ namespace CNA::Gameplay
             {
                 world.log(LogLevel::Error, "There are too many colliders; the rest stops nothing.");
             }
+            if (character == nullptr || record.body.IsInvalid()) { return; }
+
+            JPH::CharacterVirtualSettings figure;
+            figure.mShape = whole;
+            figure.mUp = upwards();
+            figure.mSupportingVolume = JPH::Plane{figure.mUp, -1.0e10f};
+            figure.mEnhancedInternalEdgeRemoval = true;
+            record.figure = new JPH::CharacterVirtual{&figure, at.position, at.rotation, 0, &system};
+            record.figure->SetListener(this);
+            touchAnew(record);
+        }
+
+        [[nodiscard]] JPH::Vec3 upwards() const { return {0.0f, flat ? -1.0f : 1.0f, 0.0f}; }
+
+        /** @brief After it was put somewhere. */
+        void touchAnew(const Record& record)
+        {
+            record.figure->RefreshContacts(system.GetDefaultBroadPhaseLayerFilter(kMoving), system.GetDefaultLayerFilter(kMoving), JPH::IgnoreSingleBodyFilter{record.body}, {}, memory);
         }
 
         /** @brief A piece's middle as its body sees it. Exact for those on the body's own entity, which are most. */
@@ -407,7 +439,7 @@ namespace CNA::Gameplay
             return world.layerOf(rigid != nullptr && collider.entity().get<Layer>() == nullptr ? rigid->entity() : collider.entity());
         }
 
-        std::vector<float> ingredients(const std::vector<Collider*>& colliders, const RigidBody* rigid, const Uuid& owner, const Place& at) const
+        std::vector<float> ingredients(const std::vector<Collider*>& colliders, const RigidBody* rigid, const Character* character, const Uuid& owner, const Place& at) const
         {
             std::vector<float> made{static_cast<float>(world.separations_)};
             const auto put = [&](JPH::Vec3Arg v) { made.insert(made.end(), {v.GetX(), v.GetY(), v.GetZ()}); };
@@ -418,7 +450,7 @@ namespace CNA::Gameplay
                 {
                     made.push_back(static_cast<float>(std::hash<std::string>{}(layerOf(*collider, rigid)) % 1000003));
                 }
-                for (const Piece& piece : piecesOf(*collider, transform.scale, metres, flat, !flat, rigid != nullptr))
+                for (const Piece& piece : piecesOf(*collider, transform.scale, metres, flat, !flat, rigid != nullptr || character != nullptr))
                 {
                     const Place middle = relative(piece, collider->entity().id() == owner, transform, at);
                     made.push_back(static_cast<float>(piece.size.kind));
@@ -434,6 +466,7 @@ namespace CNA::Gameplay
                 made.insert(made.end(), {rigid->mass, rigid->gravityScale, rigid->drag, rigid->angularDrag,
                                          rigid->freezeRotation ? 1.0f : 0.0f, rigid->continuous ? 1.0f : 0.0f, 1.0f});
             }
+            if (character != nullptr) { made.push_back(2.0f); }
             return made;
         }
 
@@ -453,6 +486,7 @@ namespace CNA::Gameplay
             {
                 if (!entity->isActive()) { continue; }
                 if (RigidBody* own = bodyOn(*entity)) { (void)ownerOf(*entity, own); }
+                else if (characterOn(*entity) != nullptr) { (void)ownerOf(*entity, nullptr); }
                 for (const std::unique_ptr<Component>& component : entity->components())
                 {
                     auto* collider = dynamic_cast<Collider*>(component.get());
@@ -469,6 +503,7 @@ namespace CNA::Gameplay
                 const bool isNew = slot == nullptr;
                 if (isNew) { slot = std::make_unique<Record>(); slot->entity = owner.entity->id(); }
                 Record& record = *slot;
+                const Character* character = owner.rigid == nullptr ? characterOn(*owner.entity) : nullptr;
                 record.seen = pass;
                 record.depth = 0;
                 for (const Entity* above = owner.entity->parent(); above != nullptr; above = above->parent()) { ++record.depth; }
@@ -480,10 +515,10 @@ namespace CNA::Gameplay
 
                 const Studio::WorldTransform transform = owner.entity->transform().world();
                 const Place at = placeOf(transform, metres, flat);
-                std::vector<float> made = ingredients(owner.colliders, owner.rigid, record.entity, at);
+                std::vector<float> made = ingredients(owner.colliders, owner.rigid, character, record.entity, at);
                 if (isNew || !same(record.made, made))
                 {
-                    create(record, owner.colliders, owner.rigid, at, std::move(made));
+                    create(record, owner.colliders, owner.rigid, character, at, std::move(made));
                     record.place = transform;
                     record.carried = false;
                     continue;
@@ -495,6 +530,17 @@ namespace CNA::Gameplay
                 if (record.dynamic)
                 {
                     if (moved) { bodies.SetPositionAndRotation(record.body, at.position, at.rotation, JPH::EActivation::Activate); }
+                }
+                else if (record.figure != nullptr)
+                {
+                    if (moved)
+                    {
+                        bodies.SetPositionAndRotation(record.body, at.position, at.rotation, JPH::EActivation::Activate);
+                        const bool elsewhere = !at.position.IsClose(record.figure->GetPosition(), 1.0e-6f);
+                        record.figure->SetPosition(at.position);
+                        record.figure->SetRotation(at.rotation);
+                        if (elsewhere) { touchAnew(record); }
+                    }
                 }
                 else if (moved && seconds > 0.0f && (at.position - bodies.GetPosition(record.body)).Length() < 1.0f)
                 {
@@ -753,6 +799,133 @@ namespace CNA::Gameplay
             });
         }
 
+        void walkAll(float seconds, JPH::Vec3Arg gravity)
+        {
+            // In the order of their making, so that the same steps give the same game.
+            std::vector<std::pair<Record*, Character*>> figures;
+            world.each<Character>([&](Character& character) {
+                const auto at = records.find(character.entity().id());
+                if (at != records.end() && at->second->figure != nullptr) { figures.emplace_back(at->second.get(), &character); }
+            });
+            std::ranges::stable_sort(figures, {}, [](const auto& item) { return item.first->depth; });
+            for (const auto& [record, character] : figures) { walk(*record, *character, seconds, gravity); }
+        }
+
+        void walk(Record& record, Character& character, float seconds, JPH::Vec3Arg gravity)
+        {
+            using State = JPH::CharacterBase::EGroundState;
+            JPH::CharacterVirtual& figure = *record.figure;
+            const JPH::Vec3 up = upwards();
+            figure.SetMaxSlopeAngle(JPH::DegreesToRadians(std::clamp(character.steepest, 0.0f, 89.0f)));
+            figure.SetMass(std::max(kSmallest, character.mass));
+            figure.SetMaxStrength(std::max(0.0f, character.strength) * std::max(kSmallest, character.mass) * 9.81f);
+
+            figure.UpdateGroundVelocity();
+            const bool stood = figure.GetGroundState() == State::OnGround;
+            const JPH::Vec3 pull = gravity * character.gravityScale;
+            JPH::Vec3 wanted = toJolt(character.walk) * metres;
+            wanted -= up * wanted.Dot(up);
+            if (flat) { wanted.SetZ(0); }
+            const float pulled = pull.Dot(up) * seconds;
+            JPH::Vec3 velocity;
+            const bool jumps = character.jump_.has_value();
+            if (stood && !jumps && record.rising <= 0.1f && pulled <= 0.0f)
+            {
+                record.drift = figure.GetGroundVelocity();
+                record.rising = 0.0f;
+                // Pressed to the ground while it walks. While it stands, that would make it creep down a slope.
+                velocity = record.drift + wanted + up * (wanted.IsNearZero() ? 0.0f : pulled);
+                record.drift -= up * record.drift.Dot(up);
+            }
+            else
+            {
+                if (jumps)
+                {
+                    record.rising = *character.jump_ * metres;
+                    if (stood) { record.rising += std::max(0.0f, figure.GetGroundVelocity().Dot(up)); }
+                }
+                record.rising += pulled;
+                velocity = record.drift + wanted + up * record.rising;
+            }
+            character.jump_.reset();
+
+            const JPH::Vec3 before = figure.GetPosition();
+            figure.SetLinearVelocity(velocity);
+            JPH::CharacterVirtual::ExtendedUpdateSettings how;
+            const float stair = std::max(0.0f, character.stepHeight) * metres;
+            how.mWalkStairsStepUp = up * stair;
+            how.mStickToFloorStepDown = -up * (jumps ? 0.0f : stair + 0.05f);
+            figure.ExtendedUpdate(seconds, pull, how, system.GetDefaultBroadPhaseLayerFilter(kMoving), system.GetDefaultLayerFilter(kMoving), JPH::IgnoreSingleBodyFilter{record.body}, {}, memory);
+            JPH::Vec3 after = figure.GetPosition();
+            if (flat) { after.SetZ(0); figure.SetPosition(after); }
+
+            const JPH::Vec3 went = (after - before) / seconds;
+            const State state = figure.GetGroundState();
+            const bool stands = state == State::OnGround && !(record.rising > 0.1f);
+            // It hit its head, or slides down what is too steep to stand on.
+            if (record.rising > 0.0f) { record.rising = std::min(record.rising, std::max(0.0f, went.Dot(up))); }
+            else if (stands) { record.rising = 0.0f; }
+            else if (state == State::OnSteepGround)
+            {
+                // Of a fall the slope leaves this part, which must not be taken off twice.
+                const float along = 1.0f - JPH::Square(figure.GetGroundNormal().Dot(up));
+                record.rising = std::max(record.rising, std::min(0.0f, went.Dot(up) / std::max(0.1f, along)));
+            }
+
+            // On the edge of a stair a round shape touches what is steep, though it walks down to the next.
+            character.onGround_ = stands || (state == State::OnSteepGround && character.onGround_ && !jumps && walksDown(record, character, after, stair + 0.05f));
+            character.groundNormal_ = figure.IsSupported() ? fromJolt(figure.GetGroundNormal()) : Vector3{};
+            character.velocity_ = fromJolt((went - up * went.Dot(up) + up * (stands ? figure.GetGroundVelocity().Dot(up) : record.rising)) / metres);
+
+            Transform& transform = character.transform();
+            record.before = {transform.position, transform.rotation};
+            if (!after.IsClose(before, 1.0e-12f))
+            {
+                Studio::WorldTransform to = transform.world();
+                const float depth = to.position.z;
+                to.position = fromJolt(after / metres);
+                if (flat) { to.position.z = depth; }
+                if (const Entity* parent = character.entity().parent()) { to = Studio::localTransformUnder(to, parent->transform().world()); }
+                transform.position = to.position;
+                record.place = transform.world();
+                system.GetBodyInterface().SetPosition(record.body, after, JPH::EActivation::Activate);
+            }
+            record.after = {transform.position, transform.rotation};
+            record.stepped = true;
+
+            for (const JPH::CharacterContact& contact : figure.GetActiveContacts())
+            {
+                if (!contact.mHadCollision || contact.mWasDiscarded) { continue; }
+                const JPH::Body* met = system.GetBodyLockInterfaceNoLock().TryGetBody(contact.mBodyB);
+                if (met == nullptr) { continue; }
+                add(touching, record.entity, recordOf(*met).entity, {fromJolt(contact.mPosition / metres), fromJolt(contact.mContactNormal), false});
+            }
+        }
+
+        /** @brief Whether there is ground to walk on right below, not further than a stair. */
+        [[nodiscard]] bool walksDown(const Record& record, const Character& character, JPH::Vec3Arg at, float stair)
+        {
+            const JPH::Vec3 up = upwards();
+            const JPH::AABox bounds = record.figure->GetShape()->GetWorldSpaceBounds(record.figure->GetCenterOfMassTransform(), JPH::Vec3::sOne());
+            const float down = up.GetY() > 0.0f ? at.GetY() - bounds.mMin.GetY() : bounds.mMax.GetY() - at.GetY();
+            const std::optional<RayHit> below = raycast(fromJolt(at / metres), fromJolt(-up), (std::max(0.0f, down) + stair) / metres, {&character.entity(), {}, world.layerOf(character.entity()), false});
+            return below && !record.figure->IsSlopeTooSteep(toJolt(below->normal));
+        }
+
+        bool OnContactValidate(const JPH::CharacterVirtual* figure, const JPH::CharacterContact& contact) override
+        {
+            const JPH::Body* met = system.GetBodyLockInterfaceNoLock().TryGetBody(contact.mBodyB);
+            const Surface* surface = met != nullptr ? surfaceOf(*met, contact.mSubShapeIDB) : nullptr;
+            if (surface == nullptr || surface->trigger) { return false; }
+            const auto own = std::ranges::find_if(records, [&](const auto& item) { return item.second->figure == figure; });
+            if (own == records.end()) { return true; }  // While it is being made; it touches anew at once.
+            const std::vector<Surface>& surfaces = own->second->surfaces;
+            if (std::ranges::all_of(surfaces, &Surface::trigger) || (!world.separateLayers_.empty() && !world.layersCollide(surfaces.front().layer, surface->layer))) { return false; }
+            // What it carries is not in its way.
+            for (const Entity* at = world.find(surface->entity); at != nullptr; at = at->parent()) { if (at->id() == own->first) { return false; } }
+            return true;
+        }
+
         void step(float seconds)
         {
             sync(seconds);
@@ -777,6 +950,7 @@ namespace CNA::Gameplay
             }
 
             const World::Touches before = std::exchange(touching, {});
+            walkAll(seconds, gravity);
             const JPH::EPhysicsUpdateError wrong = system.Update(seconds, std::max(1, static_cast<int>(std::ceil(seconds * 60.0f - 0.01f))), &memory, &jobs);
             if (wrong != JPH::EPhysicsUpdateError::None && !std::exchange(toldFull, true))
             {
@@ -854,10 +1028,12 @@ namespace CNA::Gameplay
         {
             for (auto& [id, record] : records)
             {
-                if (!record->dynamic || !record->stepped) { continue; }
+                if ((!record->dynamic && record->figure == nullptr) || !record->stepped) { continue; }
                 Entity* entity = world.find(id);
-                const RigidBody* rigid = entity != nullptr ? bodyOn(*entity) : nullptr;
-                if (rigid == nullptr || !rigid->smooth) { continue; }
+                if (entity == nullptr) { continue; }
+                const RigidBody* rigid = bodyOn(*entity);
+                const Character* character = rigid == nullptr ? characterOn(*entity) : nullptr;
+                if (rigid != nullptr ? !rigid->smooth : character == nullptr || !character->smooth) { continue; }
                 Transform& at = entity->transform();
                 record->shown = {record->before.position + (record->after.position - record->before.position) * share, Studio::slerp(record->before.rotation, record->after.rotation, share)};
                 at.position = record->shown.position;
@@ -866,7 +1042,40 @@ namespace CNA::Gameplay
             }
         }
 
-        std::optional<RayHit> raycast(const Vector3& from, const Vector3& direction, float maximumDistance, const Entity* ignore)
+        /** @brief The entity a part of a body stands for, or null when it is not asked for. */
+        [[nodiscard]] Entity* sought(const JPH::Body& body, const JPH::SubShapeID& part, const QueryFilter& filter) const
+        {
+            const Record& record = recordOf(body);
+            const Surface* surface = surfaceOf(body, part);
+            if (surface == nullptr || (surface->trigger && !filter.triggers)) { return nullptr; }
+            if (filter.ignore != nullptr && (record.entity == filter.ignore->id() || surface->entity == filter.ignore->id())) { return nullptr; }
+            if (!filter.layers.empty() && std::ranges::find(filter.layers, surface->layer) == filter.layers.end()) { return nullptr; }
+            if (!filter.as.empty() && !world.layersCollide(filter.as, surface->layer)) { return nullptr; }
+            return world.find(record.entity);
+        }
+
+        std::vector<Entity*> overlapSphere(const Vector3& center, float radius, const QueryFilter& filter)
+        {
+            if (pass == 0) { sync(0.0f); }
+            JPH::Vec3 middle = toJolt(center) * metres;
+            if (flat) { middle.SetZ(0); }
+            if (!(radius > 0.0f)) { return {}; }
+            const JPH::SphereShape sphere{radius * metres};
+            JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> hits;
+            system.GetNarrowPhaseQuery().CollideShape(&sphere, JPH::Vec3::sOne(), JPH::Mat44::sTranslation(middle), {}, middle, hits);
+            std::set<const Entity*> found;
+            for (const JPH::CollideShapeResult& hit : hits.mHits)
+            {
+                const JPH::BodyLockRead lock{system.GetBodyLockInterface(), hit.mBodyID2};
+                if (!lock.Succeeded()) { continue; }
+                if (const Entity* entity = sought(lock.GetBody(), hit.mSubShapeID2, filter)) { found.insert(entity); }
+            }
+            std::vector<Entity*> all;
+            if (!found.empty()) { for (Entity* entity : world.entities()) { if (found.contains(entity)) { all.push_back(entity); } } }
+            return all;
+        }
+
+        std::optional<RayHit> raycast(const Vector3& from, const Vector3& direction, float maximumDistance, const QueryFilter& filter)
         {
             if (pass == 0) { sync(0.0f); }
             Vector3 start = from, along = direction;
@@ -883,11 +1092,7 @@ namespace CNA::Gameplay
             {
                 const JPH::BodyLockRead lock{system.GetBodyLockInterface(), hit.mBodyID};
                 if (!lock.Succeeded()) { continue; }
-                const Record& record = recordOf(lock.GetBody());
-                const Surface* surface = surfaceOf(lock.GetBody(), hit.mSubShapeID2);
-                if (surface == nullptr || surface->trigger) { continue; }
-                if (ignore != nullptr && (record.entity == ignore->id() || surface->entity == ignore->id())) { continue; }
-                Entity* entity = world.find(record.entity);
+                Entity* entity = sought(lock.GetBody(), hit.mSubShapeID2, filter);
                 if (entity == nullptr) { continue; }
                 const JPH::Vec3 point = ray.GetPointOnRay(hit.mFraction);
                 return RayHit{entity, fromJolt(point / metres), fromJolt(lock.GetBody().GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, point)), hit.mFraction * maximumDistance};
@@ -964,10 +1169,11 @@ namespace CNA::Gameplay
     void Physics::settle() { impl_->settle(); }
     void Physics::showBetweenSteps(float share) { impl_->showBetweenSteps(share); }
     const World::Touches& Physics::touches() const { return impl_->touching; }
-    std::optional<RayHit> Physics::raycast(const Vector3& from, const Vector3& direction, float maximumDistance, const Entity* ignore)
+    std::optional<RayHit> Physics::raycast(const Vector3& from, const Vector3& direction, float maximumDistance, const QueryFilter& filter)
     {
-        return impl_->raycast(from, direction, maximumDistance, ignore);
+        return impl_->raycast(from, direction, maximumDistance, filter);
     }
+    std::vector<Entity*> Physics::overlapSphere(const Vector3& center, float radius, const QueryFilter& filter) { return impl_->overlapSphere(center, radius, filter); }
 
     ModelShapes::ModelShapes(bool yUp) : yUp_(yUp) {}
     ModelShapes::~ModelShapes() = default;
@@ -1070,7 +1276,7 @@ namespace CNA::Gameplay
     const std::vector<std::pair<Vector3, Vector3>>& ModelCollider::outline() const
     {
         static const std::vector<std::pair<Vector3, Vector3>> kNone;
-        const ModelShapes::Shape* shape = shapeOf(*this, !entity().world().isYUp(), bodyAbove(entity()) != nullptr);
+        const ModelShapes::Shape* shape = shapeOf(*this, !entity().world().isYUp(), bodyAbove(entity()) != nullptr || characterOn(entity()) != nullptr);
         return shape != nullptr ? shape->outline : kNone;
     }
 
@@ -1126,6 +1332,13 @@ namespace CNA::Gameplay
                 const Solid& b = solids[j];
                 const Entity& one = a.collider->entity();
                 const Entity& other = b.collider->entity();
+                // What a figure carries, such as the zone it can reach, is always at the same place in it.
+                const auto carries = [](const Entity& above, const Entity& below) {
+                    const Entity* at = below.parent();
+                    while (at != nullptr && at != &above) { at = at->parent(); }
+                    return at != nullptr && characterOn(above) != nullptr;
+                };
+                if (carries(one, other) || carries(other, one)) { continue; }
                 if (&one == &other || (a.size.hollow && b.size.hollow) || !world.layersCollide(world.layerOf(one), world.layerOf(other))) { continue; }
                 const JPH::Vec3 low = JPH::Vec3::sMax(a.bounds.mMin, b.bounds.mMin), high = JPH::Vec3::sMin(a.bounds.mMax, b.bounds.mMax);
                 const JPH::Vec3 shared = high - low;

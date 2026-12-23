@@ -702,3 +702,250 @@ CNA_STUDIO_TEST(JointsInAFlatWorldTurnInThePicture)
     CNA_STUDIO_EXPECT(near(arm.get<Joint>()->position(), 90.0f, 2.0f));
     CNA_STUDIO_EXPECT(near(stuck.transform().position.y, 100.0f, 0.5f) && std::fabs(stuck.transform().rotation.w) > 0.9999f);
 }
+
+namespace
+{
+    Entity& figure(World& world, Vector3 at)
+    {
+        Entity& entity = world.createEntity("Figure");
+        entity.transform().position = at;
+        CapsuleCollider& shape = entity.add<CapsuleCollider>();
+        shape.radius = 0.3f;
+        shape.height = 1.8f;
+        entity.add<Character>();
+        return entity;
+    }
+    /** @brief A slope of that many degrees that begins at x = 2 and rises to the right. */
+    void slope(World& world, float degrees)
+    {
+        Entity& entity = box(world, "Slope", {}, {20, 1, 20}, false);
+        const float angle = degrees * 3.14159265f / 180.0f;
+        entity.transform().rotation = CNA::Studio::quaternionFromZRotation(angle);
+        entity.transform().position = {2.0f + 10.0f * std::cos(angle) + 0.5f * std::sin(angle), 10.0f * std::sin(angle) - 0.5f * std::cos(angle), 0};
+    }
+}
+
+CNA_STUDIO_TEST(ACharacterWalksStopsAndJumps)
+{
+    told.clear();
+    World world{types()};
+    box(world, "Floor", {0, -0.5f, 0}, {40, 1, 40}, false);
+    Entity& entity = figure(world, {0, 2, 0});
+    entity.add<Listener>();
+    Character& character = *entity.get<Character>();
+    run(world, 0.1f);
+    CNA_STUDIO_EXPECT(!character.onGround());
+    run(world, 1.0f);
+    CNA_STUDIO_EXPECT(character.onGround() && near(entity.transform().position.y, 0.9f, 0.03f));
+    CNA_STUDIO_EXPECT_EQ(news(), std::string{"Figure+Floor"});
+    CNA_STUDIO_EXPECT(near(character.groundNormal().y, 1.0f));
+
+    character.walk = {3, 100, 0};  // Up and down are not its to choose.
+    run(world, 1.0f);
+    CNA_STUDIO_EXPECT(near(entity.transform().position.x, 3.0f, 0.05f) && near(entity.transform().position.y, 0.9f, 0.03f));
+    CNA_STUDIO_EXPECT(near(character.velocity().x, 3.0f, 0.05f));
+    character.walk = {};
+    run(world, 1.0f);
+    CNA_STUDIO_EXPECT(near(entity.transform().position.x, 3.0f, 0.05f));
+    CNA_STUDIO_EXPECT(news().empty());  // It never left the floor, nor was it told so.
+
+    character.jump(5.0f);
+    float highest = 0.0f;
+    for (int i = 0; i < 120; ++i) { world.advance(kStep); highest = std::max(highest, entity.transform().position.y); }
+    CNA_STUDIO_EXPECT(near(highest, 0.9f + 25.0f / (2 * 9.81f), 0.08f));
+    CNA_STUDIO_EXPECT(character.onGround());
+    CNA_STUDIO_EXPECT_EQ(news(), std::string{"Figure-Floor Figure+Floor"});
+}
+
+CNA_STUDIO_TEST(ACharacterClimbsStairsButNoWall)
+{
+    World world{types()};
+    box(world, "Floor", {0, -0.5f, 0}, {40, 1, 40}, false);
+    for (int i = 0; i < 5; ++i)
+    {
+        const float height = 0.3f * static_cast<float>(i + 1);
+        box(world, "Stair", {2.0f + 0.5f * static_cast<float>(i) + 5.0f, height * 0.5f, 0}, {10, height, 4}, false);
+    }
+    Entity& entity = figure(world, {0, 0.9f, 0});
+    Character& character = *entity.get<Character>();
+    character.walk = {2, 0, 0};
+    run(world, 3.5f);
+    CNA_STUDIO_EXPECT(near(entity.transform().position.y, 0.9f + 1.5f, 0.05f) && entity.transform().position.x > 5.0f);
+    // Down again, and at no moment in the air.
+    character.walk = {-2, 0, 0};
+    bool always = true;
+    for (int i = 0; i < 200; ++i) { world.advance(kStep); always = always && character.onGround(); }
+    CNA_STUDIO_EXPECT(near(entity.transform().position.y, 0.9f, 0.05f) && always);
+
+    entity.transform().position = {0, 0.9f, 0};
+    character.stepHeight = 0.1f;  // Its round end takes it a little higher.
+    character.walk = {2, 0, 0};
+    run(world, 2.0f);
+    CNA_STUDIO_EXPECT(entity.transform().position.x < 1.75f && near(entity.transform().position.y, 0.9f, 0.05f));
+    CNA_STUDIO_EXPECT(near(character.velocity().x, 0.0f, 0.05f));
+}
+
+CNA_STUDIO_TEST(ACharacterWalksUpASlopeAndSlidesDownASteepOne)
+{
+    for (const float degrees : {30.0f, 65.0f})
+    {
+        World world{types()};
+        box(world, "Floor", {-10, -0.5f, 0}, {24, 1, 40}, false);
+        slope(world, degrees);
+        Entity& entity = figure(world, {0, 0.9f, 0});
+        Character& character = *entity.get<Character>();
+        character.stepHeight = 0.1f;
+        character.walk = {3, 0, 0};
+        run(world, 2.5f);
+        if (degrees < 50.0f)
+        {
+            CNA_STUDIO_EXPECT(entity.transform().position.y > 2.5f && character.onGround());
+            // It stands where it stops.
+            character.walk = {};
+            run(world, 0.2f);
+            const Vector3 at = entity.transform().position;
+            run(world, 2.0f);
+            CNA_STUDIO_EXPECT(near(entity.transform().position.x, at.x) && near(entity.transform().position.y, at.y));
+            CNA_STUDIO_EXPECT(near(character.groundNormal().y, std::cos(degrees * 3.14159265f / 180.0f)));
+        }
+        else
+        {
+            CNA_STUDIO_EXPECT(entity.transform().position.y < 1.2f);
+            character.walk = {};
+            entity.transform().position = {5.0f, 8.0f, 0};
+            run(world, 2.0f);
+            CNA_STUDIO_EXPECT(entity.transform().position.x < 2.5f && entity.transform().position.y < 1.2f);
+        }
+    }
+}
+
+CNA_STUDIO_TEST(ACharacterRidesPushesAndIsSeen)
+{
+    World world{types()};
+    box(world, "Floor", {0, -0.5f, 0}, {40, 1, 40}, false);
+    Entity& platform = box(world, "Platform", {10, 0.5f, 0}, {4, 1, 4}, false);
+    platform.add<Listener>().each = [](Listener& self) { self.transform().position += Vector3{1, 0.5f, 0} * kStep; };
+    Entity& rider = figure(world, {10, 1.9f, 0});
+    run(world, 2.0f);
+    CNA_STUDIO_EXPECT(near(rider.transform().position.x, 12.0f, 0.1f) && near(rider.transform().position.y, 2.9f, 0.06f));
+    CNA_STUDIO_EXPECT(rider.get<Character>()->onGround());
+
+    // It moves what is light, and stops at what is heavy.
+    for (const float mass : {5.0f, 5000.0f})
+    {
+        Entity& crate = box(world, "Crate", {-8, 0.5f, 0}, {1, 1, 1}, true);
+        crate.get<RigidBody>()->mass = mass;
+        Entity& pusher = figure(world, {-10, 0.9f, 0});
+        pusher.get<Character>()->walk = {2, 0, 0};
+        run(world, 2.0f);
+        CNA_STUDIO_EXPECT(mass < 100.0f ? crate.transform().position.x > -7.0f : near(crate.transform().position.x, -8.0f, 0.05f));
+        CNA_STUDIO_EXPECT(pusher.transform().position.x < crate.transform().position.x - 0.7f);
+        const std::optional<RayHit> seen = raycast(world, {-20, 1.0f, 0}, {1, 0, 0}, 50.0f);
+        CNA_STUDIO_EXPECT(seen && seen->entity == &pusher);
+        world.destroy(crate);
+        world.destroy(pusher);
+        world.advance(kStep);
+    }
+}
+
+CNA_STUDIO_TEST(ACharacterMeetsTriggersAndLayers)
+{
+    told.clear();
+    World world{types()};
+    world.setDefaultLayer("Ground");
+    world.setLayersCollide("Figures", "Ghosts", false);
+    box(world, "Floor", {0, -0.5f, 0}, {40, 1, 40}, false);
+    box(world, "Gate", {3, 1, 0}, {0.5f, 2, 4}, false).get<BoxCollider>()->trigger = true;
+    box(world, "Ghost", {5, 1, 0}, {0.5f, 2, 4}, false).add<Layer>().layer = "Ghosts";
+    box(world, "Wall", {8, 1, 0}, {0.5f, 2, 4}, false);
+    Entity& entity = figure(world, {0, 0.9f, 0});
+    entity.add<Layer>().layer = "Figures";
+    entity.add<Listener>();
+    // Its own reach is not told to it.
+    Entity& reach = world.createEntity("Reach", &entity);
+    reach.add<SphereCollider>().radius = 0.5f;
+    reach.get<SphereCollider>()->trigger = true;
+    entity.get<Character>()->walk = {4, 0, 0};
+    run(world, 3.0f);
+    CNA_STUDIO_EXPECT(near(entity.transform().position.x, 7.45f, 0.05f));
+    CNA_STUDIO_EXPECT_EQ(news(), std::string{"Figure+Floor Figure+Gate? Figure-Gate Figure+Wall"});
+    CNA_STUDIO_EXPECT(near(lastNormal.x, -1.0f));
+}
+
+CNA_STUDIO_TEST(ACharacterInAFlatWorldWalksInPixels)
+{
+    World world{types(), CNA::Studio::SceneCoordinates::YDown};
+    box(world, "Floor", {0, 116, 0}, {4000, 32, 1}, false);
+    box(world, "Step", {400, 95, 0}, {200, 10, 1}, false);
+    Entity& entity = world.createEntity("Figure");
+    entity.transform().position = {0, 0, 3};
+    CapsuleCollider& shape = entity.add<CapsuleCollider>();
+    shape.radius = 12;
+    shape.height = 48;
+    Character& character = entity.add<Character>();
+    character.stepHeight = 12;
+    run(world, 1.0f);
+    CNA_STUDIO_EXPECT(character.onGround() && near(entity.transform().position.y, 76.0f, 1.0f));
+    character.walk = {200, 0, 50};
+    run(world, 2.0f);
+    CNA_STUDIO_EXPECT(near(entity.transform().position.x, 400.0f, 5.0f) && near(entity.transform().position.y, 66.0f, 1.0f));
+    CNA_STUDIO_EXPECT(near(entity.transform().position.z, 3.0f, 0.001f));
+    character.jump(400.0f);
+    run(world, 0.3f);
+    CNA_STUDIO_EXPECT(entity.transform().position.y < 0.0f && !character.onGround());
+}
+
+CNA_STUDIO_TEST(QuestionsAskForLayersAndForTriggers)
+{
+    World world{types()};
+    world.setLayersCollide("Shots", "Glass", false);
+    Entity& pane = box(world, "Pane", {2, 0, 0}, {1, 1, 1}, false);
+    pane.add<Layer>().layer = "Glass";
+    Entity& zone = box(world, "Zone", {4, 0, 0}, {1, 1, 1}, false);
+    zone.get<BoxCollider>()->trigger = true;
+    Entity& wall = box(world, "Wall", {6, 0, 0}, {1, 1, 1}, false);
+    wall.add<Layer>().layer = "Walls";
+    const auto first = [&](const QueryFilter& filter) { const auto hit = raycast(world, {}, {1, 0, 0}, 20.0f, filter); return hit ? hit->entity : nullptr; };
+    CNA_STUDIO_EXPECT(first({}) == &pane);
+    CNA_STUDIO_EXPECT(first({nullptr, {"Walls"}, {}, false}) == &wall);
+    CNA_STUDIO_EXPECT(first({nullptr, {"Water"}, {}, false}) == nullptr);
+    CNA_STUDIO_EXPECT(first({nullptr, {}, "Shots", false}) == &wall);
+    CNA_STUDIO_EXPECT(first({nullptr, {}, "Shots", true}) == &zone);
+    CNA_STUDIO_EXPECT(first({&pane, {}, {}, false}) == &wall);
+
+    const auto round = [&](float x, float radius, const QueryFilter& filter) {
+        std::string names;
+        for (const Entity* entity : overlapSphere(world, {x, 0, 0}, radius, filter)) { names += entity->name() + " "; }
+        return names;
+    };
+    CNA_STUDIO_EXPECT_EQ(round(4.0f, 1.6f, {}), std::string{"Pane Wall "});
+    CNA_STUDIO_EXPECT_EQ(round(4.0f, 1.4f, {}), std::string{});
+    CNA_STUDIO_EXPECT_EQ(round(4.0f, 1.6f, {nullptr, {}, "Shots", true}), std::string{"Zone Wall "});
+}
+
+CNA_STUDIO_TEST(AWallThatMovesPushesACharacterAndASmoothOneIsShownBetweenSteps)
+{
+    World world{types()};
+    box(world, "Floor", {0, -0.5f, 0}, {40, 1, 40}, false);
+    Entity& press = box(world, "Press", {-2, 1, 0}, {1, 2, 4}, false);
+    press.add<Listener>().each = [](Listener& self) { self.transform().position.x += 1.0f * kStep; };
+    Entity& entity = figure(world, {0, 0.9f, 0});
+    run(world, 3.0f);  // The press's side is at 1.5 by now.
+    CNA_STUDIO_EXPECT(near(entity.transform().position.x, 1.8f, 0.05f) && near(entity.transform().position.y, 0.9f, 0.03f));
+
+    Entity& quick = figure(world, {0, 0.9f, 5});
+    quick.get<Character>()->smooth = true;
+    quick.get<Character>()->walk = {3, 0, 0};
+    run(world, 0.5f);
+    const float from = quick.transform().position.x;
+    float last = from;
+    bool even = true;
+    for (int i = 0; i < 40; ++i)  // 240 pictures a second.
+    {
+        world.advance(kStep / 4);
+        const float gone = quick.transform().position.x - last;
+        even = even && near(gone, 3.0f * kStep / 4, 0.002f);
+        last = quick.transform().position.x;
+    }
+    CNA_STUDIO_EXPECT(even && near(last - from, 0.5f, 0.02f));
+}

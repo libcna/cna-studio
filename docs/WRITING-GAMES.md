@@ -94,6 +94,23 @@ void Walker::onCollisionEnter(const Collision& hit)
 `Collision` also says where the two touched and which way the other pushes. `raycast(world(), from, direction, 100.0f,
 &entity())` finds the first collider on a line. `examples/Crates` throws balls at a pile of crates.
 
+A figure on two legs is easier with a `Character` than with a `RigidBody`:
+
+```cpp
+void Hero::onUpdate(float)
+{
+    Character& body = *entity().get<Character>();
+    body.walk = Vector3{input().axis("MoveX"), 0, -input().axis("MoveY")} * speed;
+    if (input().wasPressed("Jump") && body.onGround()) { body.jump(5.0f); }
+}
+```
+
+It falls, climbs stairs, slides along walls and rides on what moves; `velocity()` tells how fast it really went.
+Set the transform only to put it somewhere else.
+
+`raycast` and `overlapSphere(world(), center, radius)`, which finds all that is near, take a `QueryFilter` too:
+only some layers, only what a certain layer collides with, or triggers as well.
+
 A collider without a body stays where its transform is. When a behaviour moves it, it carries and pushes bodies; that
 is how a lift is made. Move it in `onFixedUpdate`; `addForce` belongs there too. Two colliders without bodies stop nothing, but both are told.
 

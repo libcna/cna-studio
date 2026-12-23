@@ -425,6 +425,42 @@ namespace CNA::Gameplay
         bool onGround_ = false;
     };
 
+    /**
+     * @brief A figure that walks: up stairs and slopes, along walls, on what carries it, and falls when nothing does.
+     *
+     * Its shape is the colliders of its own entity, a capsule as a rule. A behaviour says each frame where it
+     * wants to go; gravity, and what is in the way, are seen to here. Not together with a `RigidBody`.
+     */
+    class Character final : public Component
+    {
+    public:
+        static void describe(ComponentType<Character>& type);
+        float steepest = 50.0f;  ///< Degrees.
+        float stepHeight = 0.4f;
+        float gravityScale = 1.0f;
+        float mass = 70.0f;
+        float strength = 0.5f;
+        bool smooth = false;  ///< As `RigidBody::smooth`.
+
+        /** @brief How fast it wants to go, in units per second. Up and down count for nothing. It stays until it is changed. */
+        Vector3 walk;
+        /** @brief Goes up at that speed from the next fixed step on, wherever it is: ask `onGround()` first. */
+        void jump(float speed) { jump_ = speed; }
+
+        /** @brief How fast it really went in the last fixed step. */
+        [[nodiscard]] const Vector3& velocity() const { return velocity_; }
+        /** @brief Whether it stands on what it can walk on. */
+        [[nodiscard]] bool onGround() const { return onGround_; }
+        /** @brief Of what it stands on or slides down; zero in the air. */
+        [[nodiscard]] const Vector3& groundNormal() const { return groundNormal_; }
+
+    private:
+        friend class Physics;
+        std::optional<float> jump_;
+        Vector3 velocity_, groundNormal_;
+        bool onGround_ = false;
+    };
+
     enum class JointKind { Hinge, Ball, Fixed, Slider, Distance };
 
     /**

@@ -9,7 +9,17 @@ namespace CNA::Gameplay
 {
     std::optional<RayHit> raycast(World& world, const Vector3& from, const Vector3& direction, float maximumDistance, const Entity* ignore)
     {
-        return world.physics().raycast(from, direction, maximumDistance, ignore);
+        QueryFilter filter;
+        filter.ignore = ignore;
+        return raycast(world, from, direction, maximumDistance, filter);
+    }
+    std::optional<RayHit> raycast(World& world, const Vector3& from, const Vector3& direction, float maximumDistance, const QueryFilter& filter)
+    {
+        return world.physics().raycast(from, direction, maximumDistance, filter);
+    }
+    std::vector<Entity*> overlapSphere(World& world, const Vector3& center, float radius, const QueryFilter& filter)
+    {
+        return world.physics().overlapSphere(center, radius, filter);
     }
 
     Physics& World::physics()

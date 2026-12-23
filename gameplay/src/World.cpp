@@ -381,6 +381,7 @@ namespace CNA::Gameplay
         const auto from = std::chrono::steady_clock::now();
         bool bodies = physics_ != nullptr;
         if (!bodies) { each<RigidBody>([&](RigidBody&) { bodies = true; }); }
+        if (!bodies) { each<Character>([&](Character&) { bodies = true; }); }
         Touches now;
         if (bodies)
         {

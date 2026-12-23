@@ -284,6 +284,18 @@ namespace CNA::Gameplay
             .tooltip("Moves it between two fixed steps too, for screens that do not show 60 pictures a second. It is then up to one step late.");
     }
 
+    void Character::describe(ComponentType<Character>& type)
+    {
+        type.category("Physics");
+        type.field("steepest", &Character::steepest).range(0.0f, 89.0f).tooltip("Degrees of a slope it can still walk on. It slides down what is steeper.");
+        type.field("stepHeight", &Character::stepHeight).tooltip("How high a stair it walks up, and down without leaving the ground.");
+        type.field("gravityScale", &Character::gravityScale).tooltip("0 floats, -1 falls upwards.");
+        type.field("mass", &Character::mass).tooltip("In kilograms: how heavily it stands on what can move.");
+        type.field("strength", &Character::strength).tooltip("How hard it pushes bodies out of its way, measured by its own weight. 0 pushes nothing.");
+        type.field("smooth", &Character::smooth)
+            .tooltip("Moves it between two fixed steps too, for screens that do not show 60 pictures a second. It is then up to one step late.");
+    }
+
     void Joint::describe(ComponentType<Joint>& type)
     {
         type.category("Physics");
@@ -327,6 +339,7 @@ namespace CNA::Gameplay
         types.add<TilemapCollider>(Ids::kTilemapCollider);
         types.add<ModelCollider>(Ids::kModelCollider);
         types.add<RigidBody>(Ids::kRigidBody);
+        types.add<Character>(Ids::kCharacter);
         types.add<Joint>(Ids::kJoint);
 
         // Which layers exist is the project's business, so no option list can be written here.

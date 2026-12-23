@@ -740,6 +740,25 @@ CNA_STUDIO_TEST(AViewShowsSpriteAnimationsAndLeavesTheSceneAlone)
     CNA_STUDIO_EXPECT_EQ(edit.session.revision(), before);
 }
 
+CNA_STUDIO_TEST(ACharacterComesWithACapsuleInOneStep)
+{
+    for (const SceneCoordinates coordinates : {SceneCoordinates::YUp, SceneCoordinates::YDown})
+    {
+        const bool flat = coordinates == SceneCoordinates::YDown;
+        Editing edit{coordinates};
+        const Uuid figure = edit.add("mesh.box", {0, 0, 0});
+        const auto part = [&](const char* type) { return edit.session.scene().findEntity(figure)->findComponent(type); };
+        const auto step = [&] { return part(BuiltinComponentIds::kCharacter)->getPropertyOrDefault("stepHeight", edit.session.studio().getComponentRegistry().find(BuiltinComponentIds::kCharacter)).get<float>(); };
+        CNA_STUDIO_EXPECT(edit.session.addComponent(figure, BuiltinComponentIds::kCharacter));
+        CNA_STUDIO_EXPECT(part(BuiltinComponentIds::kCapsuleCollider) != nullptr && step() == (flat ? 12.0f : 0.4f));
+        edit.session.undo();
+        CNA_STUDIO_EXPECT(part(BuiltinComponentIds::kCapsuleCollider) == nullptr && part(BuiltinComponentIds::kCharacter) == nullptr);
+        // What has a shape keeps it.
+        CNA_STUDIO_EXPECT(edit.session.addComponent(figure, BuiltinComponentIds::kSphereCollider) && edit.session.addComponent(figure, BuiltinComponentIds::kCharacter));
+        CNA_STUDIO_EXPECT(part(BuiltinComponentIds::kCapsuleCollider) == nullptr);
+    }
+}
+
 CNA_STUDIO_TEST(ACollidersSizeIsThatOfWhatIsSeen)
 {
     Editing edit{SceneCoordinates::YUp};
