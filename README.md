@@ -7,7 +7,8 @@ You build a scene, give its entities behaviours written in C++, tune their field
 Play, and ship a game that runs without Studio.
 
 > **State.** In development, on Linux. [`docs/STATUS.md`](docs/STATUS.md) says what works, what each claim is
-> tested by, and what was never tried; Windows, macOS and the web were never built.
+> tested by, and what was never tried. Games also become web pages and programs for Windows; Studio itself was
+> built on nothing but Linux.
 > Studio 1.0, finished in September 2026, was a companion to an external editor. Why this repository goes
 > further is in [ADR-003](docs/ADR-003-GAME-ENVIRONMENT.md). The 1.0 interface is gone; its projects open, play and
 > build here, and its last sources are on the branch `archive/studio-1.0.0`.

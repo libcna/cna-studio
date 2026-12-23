@@ -272,7 +272,7 @@ namespace CNA::Studio
         // cannot describe, and the relative path stored in the sidecar would stop meaning anything.
         const std::filesystem::path normalised =
             std::filesystem::path{newRelativePath}.lexically_normal();
-        if (normalised.is_absolute() || normalised.native().rfind("..", 0) == 0)
+        if (normalised.has_root_path() || *normalised.begin() == "..")
         {
             return fail("destination must stay inside the project");
         }
@@ -368,7 +368,7 @@ namespace CNA::Studio
 
         const std::filesystem::path normalised =
             std::filesystem::path{newRelativePath}.lexically_normal();
-        if (normalised.is_absolute() || normalised.native().rfind("..", 0) == 0)
+        if (normalised.has_root_path() || *normalised.begin() == "..")
         {
             return fail("destination must stay inside the project");
         }

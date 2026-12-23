@@ -29,6 +29,10 @@ namespace CNA::Studio
 
     /** @brief The SDK for the browser: `CNA_GAMEPLAY_WEB_SDK`, then `sdk-web` beside @p sdk. Empty when there is none. */
     [[nodiscard]] std::string findGameplayWebSdk(const std::string& sdk);
+    /** @brief That for Windows: `CNA_GAMEPLAY_WINDOWS_SDK`, then `sdk-windows`. */
+    [[nodiscard]] std::string findGameplayWindowsSdk(const std::string& sdk);
+    /** @brief MinGW-w64's compiler for 64-bit Windows, on the PATH. */
+    [[nodiscard]] std::string findWindowsCompiler();
 
     /** @brief Emscripten's toolchain file: by `EMSDK`, by `emcc` on the PATH, or in `~/emsdk`. Empty when there is none. */
     [[nodiscard]] std::string findEmscriptenToolchain();

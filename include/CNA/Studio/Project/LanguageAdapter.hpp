@@ -177,6 +177,10 @@ namespace CNA::Studio
         /** @brief The same runtime for the browser, and the file that tells the toolchain to build for it. Either may be empty. */
         std::string webSdk;
         std::string webToolchain;
+
+        /** @brief The same runtime for Windows, and the compiler that makes programs for it. Either may be empty. */
+        std::string windowsSdk;
+        std::string windowsCompiler;
     };
 
     /** @brief A behaviour to write. */

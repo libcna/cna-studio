@@ -156,8 +156,20 @@ namespace CNA::Studio
         return {};
     }
 
-    std::string describeWebBuildProblem(const BuildRequest& request)
+    std::string describeSystemBuildProblem(const BuildRequest& request, StudioBuildKind kind)
     {
+        if (kind == StudioBuildKind::Windows)
+        {
+            if (!request.gameplay) { return "only a game with C++ behaviours can be made for Windows here"; }
+            if (request.windowsCompiler.empty()) { return "MinGW-w64 was not found. On Debian and Ubuntu it is the package g++-mingw-w64-x86-64"; }
+            if (request.windowsSdk.empty())
+            {
+                return "the CnaGameplay SDK for Windows was not found. It belongs beside the other, in 'sdk-windows'; or name it in "
+                       "CNA_GAMEPLAY_WINDOWS_SDK";
+            }
+            return {};
+        }
+        if (kind != StudioBuildKind::Web) { return {}; }
         if (!request.gameplay) { return "only a game with C++ behaviours can become a web page"; }
         if (request.webToolchain.empty())
         {
@@ -173,8 +185,8 @@ namespace CNA::Studio
 
     std::vector<BuildStep> planBuild(const BuildRequest& request, StudioBuildKind kind)
     {
-        const bool web = kind == StudioBuildKind::Web;
-        if (web && !describeWebBuildProblem(request).empty()) { return {}; }
+        const bool web = kind == StudioBuildKind::Web, windows = kind == StudioBuildKind::Windows;
+        if (!describeSystemBuildProblem(request, kind).empty()) { return {}; }
         if (!describeBuildProblem(request).empty()) { return {}; }
 
         const std::string cmake = request.cmakePath.empty() ? findCMake() : request.cmakePath;
@@ -203,7 +215,8 @@ namespace CNA::Studio
                 // Emscripten's file looks for packages nowhere else.
                 configure.arguments.push_back("-DCMAKE_FIND_ROOT_PATH=" + request.webSdk);
             }
-            configure.arguments.push_back("-DCMAKE_PREFIX_PATH=" + (web ? request.webSdk : request.gameplaySdk));
+            if (windows) { configure.arguments.push_back("-DCMAKE_TOOLCHAIN_FILE=" + request.windowsSdk + "/lib/cmake/CnaGameplay/windows.cmake"); }
+            configure.arguments.push_back("-DCMAKE_PREFIX_PATH=" + (web ? request.webSdk : windows ? request.windowsSdk : request.gameplaySdk));
             configure.arguments.push_back("-DCMAKE_EXPORT_COMPILE_COMMANDS=ON");
             // A generator cannot be changed once a directory has one.
             std::error_code code;
@@ -252,14 +265,14 @@ namespace CNA::Studio
         {
             return {std::move(configure), std::move(build)};
         }
-        if (kind == StudioBuildKind::Package || web)
+        if (kind == StudioBuildKind::Package || web || windows)
         {
             if (!request.gameplay) { return {}; }  // Other projects are packaged by StandaloneExport.
             BuildStep install;
             install.description = "Package";
             install.executable = cmake;
             install.arguments = {"--install", buildDirectory, "--config", configuration, "--prefix",
-                                 (std::filesystem::path{request.projectRoot} / (web ? "dist-web" : "dist")).generic_string()};
+                                 (std::filesystem::path{request.projectRoot} / (web ? "dist-web" : windows ? "dist-windows" : "dist")).generic_string()};
             if (!web) { install.arguments.emplace_back("--strip"); }
             return {std::move(configure), std::move(build), std::move(install)};
         }

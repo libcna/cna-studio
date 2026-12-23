@@ -39,6 +39,7 @@
 #include "CNA/Studio/Core/UserPaths.hpp"
 #include "CNA/Studio/Assets/ImageDecode.hpp"
 #include "CNA/Studio/Plugins/Plugin.hpp"
+#include "CNA/Studio/Project/Cpp/CppGameplayProject.hpp"
 #include "CNA/Studio/Plugins/PluginStartup.hpp"
 #include "CNA/Studio/Scene/BuiltinComponents.hpp"
 #include "CNA/Studio/Scene/SceneLock.hpp"
@@ -815,6 +816,20 @@ namespace
         hand.click("listen-stop");
         hand.until("and stopped", [&] { return !editor.window().isListening(); });
 
+        // Which scene comes first, from the menu of a scene's file.
+        const auto first = [&] { return editor.session().studio().getProject().getStartupScene(); };
+        const std::string began = hand.ask(first);
+        fs::copy_file(fs::path{hand.ask([&] { return editor.session().studio().getScenePath(); })}, folder / "second.cnascene");
+        hand.until("a scene appears among the assets", [&] { return database().findByPath("Assets/second.cnascene") != nullptr; });
+        hand.click(rowOf("second.cnascene"));
+        hand.move(rowOf("second.cnascene"));
+        hand.button(3, true);
+        hand.button(3, false);
+        hand.click("asset-start");
+        hand.until("the game begins with it", [&] { return first() == "Assets/second.cnascene"; });
+        hand.press("ctrl+z");
+        hand.until("until that is undone", [&] { return first() == began; });
+
         // The list is made anew while the button is down. The menu is about the file that was pointed at.
         hand.move(rowOf("face.png"));
         hand.button(3, true);
@@ -1462,9 +1477,9 @@ namespace
         hand.focusWindow();  // The game's window had the keyboard, and here is no window manager to give it back.
         // The finished game: made from the menu, run from where it was written.
         const fs::path dist = work / "Glider/dist";
-        const auto make = [&](const char* what) {
+        const auto make = [&](const char* what, const char* item = "package") {
             hand.clickText("_Game");
-            hand.click("package");
+            hand.click(item);
             hand.until(what, [&] { return state() == GameWorkflow::State::Building; });
             hand.until("and it is made", [&] { return state() == GameWorkflow::State::Idle && editor.session().game().lastBuildSucceeded() == true; }, 300);
         };
@@ -1491,6 +1506,19 @@ namespace
         fs::remove(work / "Glider/Assets/spare.png");
         make("and once more without it");
         hand.until("the picture came and went, the note stayed", [&] { return there && !fs::exists(dist / "Assets/spare.png") && fs::exists(dist / "Assets/ship.png") && fs::exists(dist / "notes.txt"); });
+
+        // The same menu for other systems, where there is what it takes.
+        const std::string sdk = findGameplaySdk();
+        if (!findGameplayWebSdk(sdk).empty() && !findEmscriptenToolchain().empty())
+        {
+            make("Make Web Page builds", "package-web");
+            hand.until("a page", [&] { return fs::exists(work / "Glider/dist-web/index.html"); });
+        }
+        if (!findGameplayWindowsSdk(sdk).empty() && !findWindowsCompiler().empty())
+        {
+            make("Make Game for Windows builds", "package-windows");
+            hand.until("a program for Windows", [&] { return fs::exists(work / "Glider/dist-windows" / (fs::path{game}.filename().string() + ".exe")); });
+        }
 
         hand.until("the game alone does the same", [&] { return code == 0 && near(moved.x, 200.0f, 0.1f) && near(moved.y, 0.0f, 0.1f) && fs::exists(picture); });
 
@@ -1621,8 +1649,20 @@ namespace
         hand.click("step");
         hand.click("pause");
         hand.until("and on", [&] { return state() == GameWorkflow::State::Playing; });
+        const auto cubeEnded = [&] {
+            const JsonParseResult dump = Json::parse(read(world));
+            for (const JsonValue& entity : dump.value["entities"].getElements()) { if (entity["name"].asString() == "Cube") { return static_cast<float>(entity["position"].getElements().at(0).asNumber()); } }
+            return -1.0f;
+        };
+        const auto began = [&] { return std::ranges::count_if(editor.session().log().entries(), [](const StudioLogEntry& entry) { return entry.message.find("loaded scene") != std::string::npos; }); };
+        const auto before = hand.ask(began);
+        hand.clickText("_Game");
+        hand.click("reload-scene");
+        hand.until("the running game loads the scene anew", [&] { return began() == before + 1 && state() == GameWorkflow::State::Playing; });
         hand.press("ctrl+shift+F5");
         hand.until("Restart ends the game and builds", [&] { return state() == GameWorkflow::State::Building; });
+        const float ended = cubeEnded();
+        hand.until("the cube was back where the scene has it", [&] { return near(ended, 0.0f, 0.0001f); });
         hand.until("and starts it anew", [&] { return state() == GameWorkflow::State::Playing && editor.session().game().frameStats()["framesPerSecond"].asNumber() > 0.0; }, 300);
         hand.focus(hand.otherWindow());
         hand.focusWindow();

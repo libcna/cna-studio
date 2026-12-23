@@ -84,6 +84,8 @@ namespace CNA::Studio
                 report.gameplaySdk = findGameplaySdk();
                 report.webSdk = findGameplayWebSdk(report.gameplaySdk);
                 report.webToolchain = findEmscriptenToolchain();
+                report.windowsSdk = findGameplayWindowsSdk(report.gameplaySdk);
+                report.windowsCompiler = findWindowsCompiler();
                 return report;
             }
 
@@ -102,10 +104,10 @@ namespace CNA::Studio
                 if (kind == StudioBuildKind::Debug) { makeDebuggable(request); }
 
                 StudioBuildJob job;
-                if (kind == StudioBuildKind::Web)
+                if (kind == StudioBuildKind::Web || kind == StudioBuildKind::Windows)
                 {
-                    job.problem = describeWebBuildProblem(request);
-                    request.targetPlatform = "web";
+                    job.problem = describeSystemBuildProblem(request, kind);
+                    request.targetPlatform = kind == StudioBuildKind::Web ? "web" : "windows";
                     request.buildDirectory = getDefaultBuildDirectory(request);
                 }
                 job.buildDirectory = request.buildDirectory.empty()
@@ -190,6 +192,8 @@ namespace CNA::Studio
                 request.gameplaySdk = toolchain.gameplaySdk;
                 request.webSdk = toolchain.webSdk;
                 request.webToolchain = toolchain.webToolchain;
+                request.windowsSdk = toolchain.windowsSdk;
+                request.windowsCompiler = toolchain.windowsCompiler;
                 return request;
             }
 

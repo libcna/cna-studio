@@ -35,6 +35,12 @@
 #include <sstream>
 #include <thread>
 
+#if defined(_WIN32)
+#    define WIN32_LEAN_AND_MEAN
+#    define NOMINMAX
+#    include <windows.h>
+#endif
+
 namespace CNA::Gameplay
 {
     namespace xna = Microsoft::Xna::Framework;
@@ -131,7 +137,13 @@ namespace CNA::Gameplay
         std::string projectBeside(const char* self)
         {
             std::error_code ignored;
+#if defined(_WIN32)
+            std::wstring named(32768, L'\0');  // The longest path there is.
+            named.resize(::GetModuleFileNameW(nullptr, named.data(), static_cast<DWORD>(named.size())));
+            std::filesystem::path executable{named};
+#else
             std::filesystem::path executable = std::filesystem::read_symlink("/proc/self/exe", ignored);
+#endif
             if (ignored || executable.empty()) { executable = std::filesystem::absolute(self, ignored); }
             const std::filesystem::path home = executable.parent_path();
             std::vector<std::filesystem::path> places{home, home / "Data"};

@@ -72,12 +72,12 @@ menu entry.
 | Making a 1.0 project a game with C++ behaviours; files in the way are renamed, not lost | Tested, with a build | `GameplayProjectTests`, `CnaStudioGameWorkflow`, `CnaStudioEditor_old` |
 | A game ends when Studio is killed | The cause, an inherited connection, is tested. The killing itself was tried once by hand: 0.2 s | `PlayerTests` |
 | Named layouts; panels that float over the others inside the window | Tested | `CnaStudioEditor_layout` |
-| Loading the scene anew in the running game | Written; from the menu not tested | `GameWorkflowE2E` tests the message |
+| Loading the scene anew in the running game | Tested | `CnaStudioEditor_behaviour` |
 | The history as a list; a click goes to that step | Tested | `EditorSessionTests`, `CnaStudioEditor_editing` |
 | Group and ungroup; the 3D view from six sides, with or without perspective | Tested | `EditorSessionTests`, `CnaStudioEditor_editing` |
 | Restart of the running game | Tested | `CnaStudioEditor_behaviour` |
 | Tiles: painting, erasing, filling, taking one, a sheet to choose from; another size of the map keeps every tile in its place | Tested | `EditorSessionTests`, `CnaStudioEditor_tiles` |
-| Studio as a package, `build/package/cna-studio`, 128 MB with the SDK, 233 MB with the one for web pages too | Tested on Debian 13 in a sandbox without this checkout: opens a project; makes, builds, plays and ships a 2D game | `CnaStudioPackageRunsAlone` |
+| Studio as a package, `build/package/cna-studio`, 128 MB with the SDK, 350 MB with those for web pages and Windows too | Tested on Debian 13 in a sandbox without this checkout: opens a project; makes, builds, plays and ships a 2D game | `CnaStudioPackageRunsAlone` |
 | Game > Make Finished Game writes `dist`, which runs without Studio, and removes what the project no longer has | Tested | `CnaStudioEditor_sprites` |
 | Preferences: interface size, external editor, build jobs, rescue copies, reopening the last project | Tested. The rows of a layout keep their share of the window, so a large interface may leave the picture narrow until View > Reset Layout | `CnaStudioEditor_layout`, `CnaStudioEditor_leaving` |
 | Leaving with unsaved work, by the menu, the keys or the close button of the window, asks first | Tested; a window manager's button is imitated by its message | `CnaStudioEditor_leaving` |
@@ -88,8 +88,9 @@ menu entry.
 | The game without Studio, SDK and checkout | Tested on Linux x86-64 | `CnaGameRunsWithoutStudio` |
 | Prefabs in the runtime | Instantiation and references tested; overrides use 1.0's own code | `SceneInstanceTests` |
 | Ubuntu 22.04 with GCC 13.4: the runtime, the SDK, the players and the command line | Tested there on 2026-12-23: every test of `-LE slow`, the windowed one on a display from outside. The editor was not built there. A package made on Debian 13 needs a newer C library than Ubuntu 22.04 has: make it on the oldest system it is for | |
-| Game > Make Web Page writes `dist-web`, the game as a page (Emscripten 6.0.9, WebGL 2). MovingCube is 8.4 MB before a server compresses it | Tested in headless Chrome 155: the picture, a key that is held, the page made from Studio; the menu item itself not. Walker and Crates (skeleton, physics, particles, shadows) were looked at once: right, and 60 pictures a second at 960x540 on a Radeon 780M. Sound, gamepads, touch, other browsers and telephones not tried | `CnaGameRunsInABrowser`, `CnaStudioGameWorkflow` |
-| Windows, macOS | **Never built** | |
+| Game > Make Web Page writes `dist-web`, the game as a page (Emscripten 6.0.9, WebGL 2). MovingCube is 8.4 MB before a server compresses it | Tested in headless Chrome 155: the picture, a key that is held, the page made from Studio, from the menu too. Walker and Crates (skeleton, physics, particles, shadows) were looked at once: right, and 60 pictures a second at 960x540 on a Radeon 780M. Sound, gamepads, touch, other browsers and telephones not tried | `CnaGameRunsInABrowser`, `CnaStudioGameWorkflow` |
+| Game > Make Game for Windows writes `dist-windows`, made on Linux with MinGW-w64 14, drawn with Direct3D 9 | Tested in Wine 10 with its own Direct3D: movement, the picture, a directory with letters of several languages in its name, the menu item. Walker and Crates (skeleton, physics, particles, shadows) were looked at once: right. **Not tried on Windows itself**; sound and gamepads not tried | `CnaGameRunsInWine`, `CnaStudioGameWorkflow`, `CnaStudioEditor_sprites` |
+| Studio itself on Windows or macOS; games for macOS | **Never built** | |
 
 ## What 1.0 had and the editor has not
 
@@ -145,14 +146,16 @@ cmake --build build --target cna-game-sdk && cmake --build build --target cna-st
 tools/verify-studio-package.sh build       # the packaged Studio, in a sandbox
 cmake --build build --target cna-game-sdk-web   # for web pages; the first time as long as CNA takes
 tools/verify-web-game.sh build/sdk-web     # a game in headless Chrome; CTest runs it after the next configure
+cmake --build build --target cna-game-sdk-windows   # the same for Windows, with MinGW-w64
+tools/verify-windows-game.sh build/sdk-windows      # a game in Wine; -DCNA_STUDIO_WINEPREFIX=... spares a prefix of 1.4 GB
 ```
 
-Last results, 2026-12-23, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, with web pages, characters and animations over one another:
+Last results, 2026-12-23, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, with web pages, games for Windows, characters and animations over one another:
 
 | | |
 |---|---|
-| CNA enabled, `-LE slow` | 46 of 46, about 180 s with four at a time |
-| `-L slow` | 8 of 8, 38 s when CNA is there from an earlier run; 96 s from nothing with a warm compiler cache |
+| CNA enabled, `-LE slow` | 47 of 47, about 230 s with four at a time; one of them was run again alone after its test was put right |
+| `-L slow` | 8 of 8, 30 s when CNA is there from an earlier run; 96 s from nothing with a warm compiler cache |
 | Without CNA, Debug with AddressSanitizer (`build-asan/`) | 18 of 18, nothing reported, 30 to 47 s |
 
 There are fewer cases than the 116 of before because those of the old interface went with it.
@@ -186,7 +189,8 @@ Completion and checking need clangd and the first build, which writes the compil
 
 ## Next
 
-1. The editor on another distribution than Debian 13; the rest of it runs on Ubuntu 22.04.
-2. CI is written for the editor and has run nowhere: there is no remote.
-3. Physics: vehicles.
-4. Animation: morph targets.
+1. A game on Windows itself; so far Wine has played it.
+2. The editor on another distribution than Debian 13; the rest of it runs on Ubuntu 22.04.
+3. CI is written for the editor and has run nowhere: there is no remote.
+4. Physics: vehicles.
+5. Animation: morph targets.

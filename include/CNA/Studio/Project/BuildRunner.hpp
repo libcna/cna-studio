@@ -57,7 +57,9 @@ namespace CNA::Studio
         /** @brief Build what has changed, for a debugger: into a directory of its own, so that neither build undoes the other. */
         Debug,
         /** @brief Build for the browser and write the page to the project's `dist-web`. Gameplay projects only. */
-        Web
+        Web,
+        /** @brief Build for 64-bit Windows on another system and write the game to the project's `dist-windows`. Gameplay projects only. */
+        Windows
     };
 
     /** @brief Returns the stable lower-case name of a build kind. */

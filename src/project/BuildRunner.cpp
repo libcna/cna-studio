@@ -52,6 +52,7 @@ namespace CNA::Studio
             case StudioBuildKind::Package: return "package";
             case StudioBuildKind::Debug: return "debug";
             case StudioBuildKind::Web: return "web";
+            case StudioBuildKind::Windows: return "windows";
         }
         return "incremental";
     }

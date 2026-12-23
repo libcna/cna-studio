@@ -251,7 +251,8 @@ namespace CNA::Studio::Editor
                                 menuItem("_Clean Build", "clean-build", "", [this] { if (saveCode()) { dock_.select("build"); (void)session_.game().build(StudioBuildKind::Clean); } }),
                                 menuItem("Built _For\u2026", "targets", "", [this] { editTargets(); }),
                                 menuItem("Make Finished _Game", "package", "", [this] { makePackage(); }),
-                                menuItem("Make _Web Page", "package-web", "", [this] { makePackage(true); }),
+                                menuItem("Make _Web Page", "package-web", "", [this] { makePackage(StudioBuildKind::Web); }),
+                                menuItem("Make Game for Wi_ndows", "package-windows", "", [this] { makePackage(StudioBuildKind::Windows); }),
                                 menuItem("C_ompare Renderers", "compare-renderers", "", [this] { compareRenderers(); }), line(),
                                 menuItem("New C++ _Behaviour\u2026", "new-behaviour-item", "", [this] { newBehaviour(); }), adoptItem_);
         DebugAdapter& debugger = session_.game().debugger();
@@ -1528,11 +1529,11 @@ namespace CNA::Studio::Editor
         });
     }
 
-    void EditorWindow::makePackage(bool web)
+    void EditorWindow::makePackage(StudioBuildKind kind)
     {
         if (!saveCode()) { return; }
         dock_.select("build");
-        (void)session_.game().package(web);
+        (void)session_.game().package(kind);
     }
 
     void EditorWindow::savePicture()

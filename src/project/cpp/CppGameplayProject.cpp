@@ -162,7 +162,7 @@ void @CLASS@::onUpdate(float elapsed)
         return {
             {"CMakeLists.txt", filled(kGameCMakeLists, {{"@TARGET@", target}})},
             {"README.md", filled(kGameReadme, {{"@TARGET@", target}, {"@NAME@", scaffold.projectName}})},
-            {".gitignore", "/build/\n/dist/\n/dist-web/\n/Captures/\n"},
+            {".gitignore", "/build/\n/dist/\n/dist-web/\n/dist-windows/\n/Captures/\n"},
             // The directory has to exist for the first behaviour and for version control to keep it.
             {"Source/.gitkeep", ""},
         };
@@ -181,16 +181,20 @@ void @CLASS@::onUpdate(float elapsed)
             const char* value = std::getenv(name);
             return value != nullptr ? value : std::string{};
         }
+        /** @brief The SDK for another system: where the environment says, else beside the one for this. */
+        std::string sdkFor(const char* variable, const std::string& sdk, const char* name)
+        {
+            for (const fs::path& candidate : {fs::path{fromEnvironment(variable)}, sdk.empty() ? fs::path{} : fs::path{sdk}.parent_path() / name})
+            {
+                if (!candidate.empty() && isSdk(candidate)) { return candidate.lexically_normal().generic_string(); }
+            }
+            return {};
+        }
     }
 
-    std::string findGameplayWebSdk(const std::string& sdk)
-    {
-        for (const fs::path& candidate : {fs::path{fromEnvironment("CNA_GAMEPLAY_WEB_SDK")}, sdk.empty() ? fs::path{} : fs::path{sdk}.parent_path() / "sdk-web"})
-        {
-            if (!candidate.empty() && isSdk(candidate)) { return candidate.lexically_normal().generic_string(); }
-        }
-        return {};
-    }
+    std::string findGameplayWebSdk(const std::string& sdk) { return sdkFor("CNA_GAMEPLAY_WEB_SDK", sdk, "sdk-web"); }
+    std::string findGameplayWindowsSdk(const std::string& sdk) { return sdkFor("CNA_GAMEPLAY_WINDOWS_SDK", sdk, "sdk-windows"); }
+    std::string findWindowsCompiler() { return findProgram("x86_64-w64-mingw32-g++"); }
 
     std::string findEmscriptenToolchain()
     {
@@ -299,7 +303,7 @@ void @CLASS@::onUpdate(float elapsed)
             {
                 const std::string name = it->path().filename().generic_string();
                 const bool top = it.depth() == 0;
-                if (fs::equivalent(it->path(), to, code) || (top && (name.front() == '.' || name == "build" || name == "dist" || name == "dist-web" || name == "Exported" || name == "Captures")))
+                if (fs::equivalent(it->path(), to, code) || (top && (name.front() == '.' || name == "build" || name.starts_with("dist-") || name == "dist" || name == "Exported" || name == "Captures")))
                 {
                     it.disable_recursion_pending();
                 }

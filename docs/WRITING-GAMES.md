@@ -186,3 +186,18 @@ python3 -m http.server -d dist-web
 `dist-web` holds `index.html` and what it loads. A browser does not open it from the disk; it has to come from a
 server. The assets are in one file that is loaded before the game begins. What the game writes to files is gone
 when the page is closed. Options go into the address: `?arg=--frames&arg=600`.
+
+### For Windows, on Linux
+
+With MinGW-w64 and the SDK for Windows, which `cmake --build build --target cna-game-sdk-windows` makes in
+Studio's own checkout. The toolchain file is in that SDK.
+
+```
+cmake -S . -B build/windows -G Ninja -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_TOOLCHAIN_FILE=<Windows SDK>/lib/cmake/CnaGameplay/windows.cmake -DCMAKE_PREFIX_PATH=<Windows SDK>
+cmake --build build/windows
+cmake --install build/windows --prefix dist-windows --strip
+```
+
+`dist-windows` runs as it is. The game draws with Direct3D 9. It has no console; what it says goes to a file with
+`MyGame.exe > log.txt 2>&1`.

@@ -419,6 +419,15 @@ if(CNA_STUDIO_WITH_CNA AND UNIX)
         set_tests_properties(CnaGameRunsInABrowser PROPERTIES RESOURCE_LOCK cna-studio-heavy-build TIMEOUT 600)
     endif()
 
+    # The same for Windows, where Wine can play it.
+    find_program(CNA_STUDIO_WINE wine)
+    if(CNA_STUDIO_MINGW AND CNA_STUDIO_WINE AND EXISTS "${CMAKE_BINARY_DIR}/sdk-windows/lib/cmake/CnaGameplay/CnaGameplayConfig.cmake")
+        set(CNA_STUDIO_WINEPREFIX "" CACHE PATH "A Wine prefix for the test of a game for Windows; without one it makes its own")
+        add_test(NAME CnaGameRunsInWine COMMAND "${CMAKE_SOURCE_DIR}/tools/verify-windows-game.sh" "${CMAKE_BINARY_DIR}/sdk-windows")
+        set_tests_properties(CnaGameRunsInWine PROPERTIES RESOURCE_LOCK cna-studio-heavy-build TIMEOUT 600
+            ENVIRONMENT "CNA_STUDIO_WINEPREFIX=${CNA_STUDIO_WINEPREFIX}")
+    endif()
+
     find_program(CNA_STUDIO_BWRAP bwrap)
     find_program(CNA_STUDIO_XVFB_RUN xvfb-run)
     if(CNA_STUDIO_BWRAP AND CNA_STUDIO_XVFB_RUN)

@@ -138,6 +138,8 @@ It needs GDB 14 or newer, or LLDB with `lldb-dap`. Breakpoints are kept for each
 - **Game > Make Finished Game** writes `dist/`.
 - **Game > Make Web Page** writes `dist-web/`, the game as a page for any web server. It needs
   [Emscripten](https://emscripten.org) and the SDK for the web; without them it says what is missing.
+- **Game > Make Game for Windows** writes `dist-windows/`, for 64-bit Windows. It needs MinGW-w64 (on Debian and
+  Ubuntu the package `g++-mingw-w64-x86-64`) and the SDK for Windows.
 - **Game > Compare Renderers** draws the same step of the game with each renderer.
 
 ## When something goes wrong

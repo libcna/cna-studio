@@ -221,7 +221,7 @@ int main(int argc, char** argv)
     if (!findGameplayWebSdk(findGameplaySdk()).empty() && !findEmscriptenToolchain().empty())
     {
         const std::string played = studio.getLanguage()->builtGame(studio.getProject()).executable;
-        expect(game.package(true) && waitFor(game, 300, [&] { return game.state() != GameWorkflow::State::Building; }) && game.lastBuildSucceeded() == true,
+        expect(game.package(StudioBuildKind::Web) && waitFor(game, 300, [&] { return game.state() != GameWorkflow::State::Building; }) && game.lastBuildSucceeded() == true,
                "Studio makes a web page of it");
         for (const char* part : {"index.html", "index.js", "index.wasm", "index.data", "Licenses"}) { expect(fs::exists(fs::path{root} / "dist-web" / part), std::string{"the page has its "} + part); }
         expect(read(fs::path{root} / "dist-web/index.html").find("Walking Cube") != std::string::npos, "and the name of the project");
@@ -231,6 +231,15 @@ int main(int argc, char** argv)
                "what Play uses is left as it was");
     }
     else { std::cout << "no SDK for the web or no Emscripten: the web page was not tried\n"; }
+
+    if (!findGameplayWindowsSdk(findGameplaySdk()).empty() && !findWindowsCompiler().empty())
+    {
+        expect(game.package(StudioBuildKind::Windows) && waitFor(game, 300, [&] { return game.state() != GameWorkflow::State::Building; }) && game.lastBuildSucceeded() == true,
+               "Studio makes a game for Windows of it");
+        for (const char* part : {"SDL3.dll", "Scenes/Main.cnascene", "Licenses"}) { expect(fs::exists(fs::path{root} / "dist-windows" / part), std::string{"the game for Windows has its "} + part); }
+        expect(read(fs::path{root} / "dist-windows" / (fs::path{executable}.filename().string() + ".exe")).starts_with("MZ"), "and its program");
+    }
+    else { std::cout << "no SDK for Windows or no MinGW-w64: the game for Windows was not tried\n"; }
 
     // --- A game that crashes -----------------------------------------------------------------------
     write(source, replaced(good, "    const Vector3 direction", "    std::abort();\n    const Vector3 direction"));

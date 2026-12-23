@@ -81,6 +81,10 @@ namespace CNA::Studio
         std::string webSdk;
         std::string webToolchain;
 
+        /** @brief For StudioBuildKind::Windows: the SDK for it, which has its toolchain file, and MinGW-w64's compiler. */
+        std::string windowsSdk;
+        std::string windowsCompiler;
+
         /** @brief How many files are compiled at once; 0 leaves it to the environment, or else to Studio. */
         int jobs = 0;
     };
@@ -111,8 +115,8 @@ namespace CNA::Studio
     [[nodiscard]] std::vector<BuildStep> planBuild(
         const BuildRequest& request, StudioBuildKind kind = StudioBuildKind::Incremental);
 
-    /** @brief What StudioBuildKind::Web lacks, or an empty string. */
-    [[nodiscard]] std::string describeWebBuildProblem(const BuildRequest& request);
+    /** @brief What a build for another system lacks, StudioBuildKind::Web or Windows, or an empty string. */
+    [[nodiscard]] std::string describeSystemBuildProblem(const BuildRequest& request, StudioBuildKind kind);
 
     /**
      * @brief Returns why @p request cannot be built, or an empty string when it can.

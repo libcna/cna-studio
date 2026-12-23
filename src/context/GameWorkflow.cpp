@@ -259,7 +259,7 @@ namespace CNA::Studio
         return playAfterBuild_;
     }
 
-    bool GameWorkflow::package(bool web)
+    bool GameWorkflow::package(StudioBuildKind kind)
     {
         if (state_ == State::Building) { return false; }
         if (!isAvailable())
@@ -269,8 +269,8 @@ namespace CNA::Studio
             return false;
         }
         if (context_.getHistory().isDirty() && !context_.saveScene()) { return false; }
-        packaging_ = build(web ? StudioBuildKind::Web : StudioBuildKind::Package);
-        web_ = web;
+        packaging_ = build(kind);
+        packaged_ = kind;
         return packaging_;
     }
 
@@ -376,11 +376,13 @@ namespace CNA::Studio
             return;
         }
         context_.log(LogSeverity::Info, "The build succeeded.");
-        if (packaged && web_)
+        if (packaged && packaged_ != StudioBuildKind::Package)
         {
-            const std::string page = (std::filesystem::path{context_.getProject().getRootPath()} / "dist-web").string();
+            // Such a build says nothing of components.
+            const std::string page = (std::filesystem::path{context_.getProject().getRootPath()} / (packaged_ == StudioBuildKind::Web ? "dist-web" : "dist-windows")).string();
+            if (packaged_ == StudioBuildKind::Windows) { context_.log(LogSeverity::Info, "The game for Windows is in " + page + ". It runs there without CNA Studio."); return; }
             context_.log(LogSeverity::Info, "The page is in " + page + ". Any web server can give it out; a browser does not open it from the disk. To try it: python3 -m http.server -d \"" + page + "\"");
-            return;  // Its build says nothing of components.
+            return;
         }
         if (packaged) { context_.log(LogSeverity::Info, "The game is in " + (std::filesystem::path{context_.getProject().getRootPath()} / "dist").string() + ". It runs without CNA Studio."); }
         context_.refreshGameComponents();

@@ -144,8 +144,12 @@ if(CNA_STUDIO_WITH_CNA)
         "${CMAKE_CURRENT_BINARY_DIR}/CnaGameplayConfig.cmake"
         "${CMAKE_CURRENT_BINARY_DIR}/CnaGameplayConfigVersion.cmake"
         cmake/CnaGameplayGame.cmake
+        cmake/windows.cmake
         DESTINATION "${_cna_gameplay_package_dir}")
     install(FILES "${CNA_STUDIO_SOURCE_ROOT}/LICENSE" DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/CnaGameplay")
+    if(MINGW AND EXISTS /usr/share/doc/mingw-w64-common/copyright)
+        install(FILES /usr/share/doc/mingw-w64-common/copyright DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/MinGW-w64")
+    endif()
     install(FILES "${CNA_STUDIO_JOLT_ROOT}/LICENSE" DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/Jolt")
     install(FILES "${CNA_STUDIO_ENGINE_ROOT}/LICENSE" DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/CnaEngine")
     install(FILES "${CNA_STUDIO_ENGINE_ROOT}/../sharp-runtime/LICENSE" DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/SharpRuntime")
@@ -157,33 +161,42 @@ if(CNA_STUDIO_WITH_CNA)
         COMMENT "Installing the game SDK into ${CNA_STUDIO_SDK_DIR}"
         VERBATIM)
 
-    # The same for the browser, by a build of its own inside this one:
+    # The same for other systems, each by a build of its own inside this one:
     #
     #   cmake --build build --target cna-game-sdk-web        # writes build/sdk-web
+    #   cmake --build build --target cna-game-sdk-windows    # writes build/sdk-windows
     #
-    # The target exists where Emscripten was found.
+    # A target exists where its compiler was found.
     if(NOT CMAKE_CROSSCOMPILING)
+        function(_cna_gameplay_sdk_for system toolchain)
+            set(_launchers)
+            foreach(_language C CXX)
+                if(CMAKE_${_language}_COMPILER_LAUNCHER)
+                    # The program alone: CNA puts `cmake -E env ...` before it, and will again.
+                    list(GET CMAKE_${_language}_COMPILER_LAUNCHER -1 _launcher)
+                    list(APPEND _launchers "-DCMAKE_${_language}_COMPILER_LAUNCHER=${_launcher}")
+                endif()
+            endforeach()
+            add_custom_target(cna-game-sdk-${system}
+                COMMAND "${CMAKE_COMMAND}" -S "${CMAKE_SOURCE_DIR}" -B "${CMAKE_BINARY_DIR}/${system}" -G Ninja
+                    "-DCMAKE_TOOLCHAIN_FILE=${toolchain}" -DCMAKE_BUILD_TYPE=Release ${_launchers}
+                    -DCNA_STUDIO_WITH_CNA=ON "-DCNA_STUDIO_CNA_ROOT=${CNA_STUDIO_CNA_ROOT}" "-DCNA_STUDIO_ENGINE_ROOT=${CNA_STUDIO_ENGINE_ROOT}"
+                    "-DCNA_STUDIO_JOLT_ROOT=${CNA_STUDIO_JOLT_ROOT}" "-DCNA_STUDIO_SDK_DIR=${CMAKE_BINARY_DIR}/sdk-${system}"
+                COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}/${system}" --parallel 3 --target cna-game-sdk
+                USES_TERMINAL
+                VERBATIM)
+        endfunction()
+
         find_file(CNA_STUDIO_EMSCRIPTEN_TOOLCHAIN Emscripten.cmake
             HINTS "$ENV{EMSDK}/upstream/emscripten/cmake/Modules/Platform" "$ENV{HOME}/emsdk/upstream/emscripten/cmake/Modules/Platform"
             NO_DEFAULT_PATH DOC "Emscripten's toolchain file, for cna-game-sdk-web")
-    endif()
-    if(CNA_STUDIO_EMSCRIPTEN_TOOLCHAIN AND NOT CMAKE_CROSSCOMPILING)
-        set(_launchers)
-        foreach(_language C CXX)
-            if(CMAKE_${_language}_COMPILER_LAUNCHER)
-                # The program alone: CNA puts `cmake -E env ...` before it, and will again.
-                list(GET CMAKE_${_language}_COMPILER_LAUNCHER -1 _launcher)
-                list(APPEND _launchers "-DCMAKE_${_language}_COMPILER_LAUNCHER=${_launcher}")
-            endif()
-        endforeach()
-        add_custom_target(cna-game-sdk-web
-            COMMAND "${CMAKE_COMMAND}" -S "${CMAKE_SOURCE_DIR}" -B "${CMAKE_BINARY_DIR}/web" -G Ninja
-                "-DCMAKE_TOOLCHAIN_FILE=${CNA_STUDIO_EMSCRIPTEN_TOOLCHAIN}" -DCMAKE_BUILD_TYPE=Release ${_launchers}
-                -DCNA_STUDIO_WITH_CNA=ON "-DCNA_STUDIO_CNA_ROOT=${CNA_STUDIO_CNA_ROOT}" "-DCNA_STUDIO_ENGINE_ROOT=${CNA_STUDIO_ENGINE_ROOT}"
-                "-DCNA_STUDIO_JOLT_ROOT=${CNA_STUDIO_JOLT_ROOT}" "-DCNA_STUDIO_SDK_DIR=${CMAKE_BINARY_DIR}/sdk-web"
-            COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}/web" --parallel 3 --target cna-game-sdk
-            USES_TERMINAL
-            VERBATIM)
+        if(CNA_STUDIO_EMSCRIPTEN_TOOLCHAIN)
+            _cna_gameplay_sdk_for(web "${CNA_STUDIO_EMSCRIPTEN_TOOLCHAIN}")
+        endif()
+        find_program(CNA_STUDIO_MINGW x86_64-w64-mingw32-g++)
+        if(CNA_STUDIO_MINGW)
+            _cna_gameplay_sdk_for(windows "${CMAKE_CURRENT_SOURCE_DIR}/cmake/windows.cmake")
+        endif()
     endif()
 endif()
 

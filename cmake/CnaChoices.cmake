@@ -21,6 +21,12 @@ if(EMSCRIPTEN)
         "CNA_GRAPHICS_RENDERER|STRING|WEBGL2"
         # SDL for the browser is not the one for this machine.
         "CNA_SDL_PREBUILT_ROOT|PATH|${CMAKE_CURRENT_SOURCE_DIR}/.deps/sdl-prebuilt-web")
+elseif(CMAKE_CROSSCOMPILING AND WIN32)
+    # What MinGW can build and has a window. The other is for tests.
+    list(APPEND _cna_choices
+        "CNA_GRAPHICS_RENDERER|STRING|DIRECTX9"
+        "CNA_SDL_PREBUILT_ROOT|PATH|${CMAKE_CURRENT_SOURCE_DIR}/.deps/sdl-prebuilt-windows")
+    set(CNA_GRAPHICS_RENDERERS "DIRECTX9;SOFTWARE" CACHE STRING "Chosen by cna-studio, see cmake/CnaChoices.cmake")
 elseif(CMAKE_CROSSCOMPILING)
     list(APPEND _cna_choices "CNA_SDL_PREBUILT_ROOT|PATH|${CMAKE_BINARY_DIR}/sdl-prebuilt")
 else()

@@ -20,6 +20,7 @@
 
 # Configured with the SDK for the web and Emscripten's toolchain the same call makes a page: `index.html` and
 # what it loads, for any web server. Installing copies those files.
+# With the SDK for Windows and the `windows.cmake` beside this file, it makes a game for Windows on Linux.
 
 include_guard(GLOBAL)
 include(GNUInstallDirs)
@@ -134,15 +135,38 @@ int main(int argc, char** argv)
         return()
     endif()
 
-    # Written to a second name first: a program that fails must not leave half a file for Studio.
-    add_custom_command(TARGET ${target} POST_BUILD
-        COMMAND "$<TARGET_FILE:${target}>" "--describe-components=${_generated}/components.json.new"
-        COMMAND "${CMAKE_COMMAND}" -E rename "${_generated}/components.json.new" "${_generated}/components.json"
-        COMMENT "Describing the components of ${target}"
-        VERBATIM)
+    if(CMAKE_CROSSCOMPILING)
+        # A directory for it and the libraries that cna_deploy_runtime puts beside it. No console behind the
+        # game; what it says can still be sent to a file.
+        set(_beside "${CMAKE_CURRENT_BINARY_DIR}/${target}")
+        set_target_properties(${target} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${_beside}" WIN32_EXECUTABLE ON)
+        # The compiler's own are in the program; the copies of them beside it are for programs that want them.
+        target_link_options(${target} PRIVATE -static)
+        install(DIRECTORY "${_beside}/" DESTINATION . FILES_MATCHING PATTERN "*.dll" PATTERN "lib*.dll" EXCLUDE)
+        # Names of files are UTF-8 in it, whatever the language of the system: Windows 10 from 1903 on.
+        file(CONFIGURE OUTPUT "${_generated}/game.manifest" @ONLY CONTENT [=[
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
+    </windowsSettings>
+  </application>
+</assembly>
+]=])
+        file(CONFIGURE OUTPUT "${_generated}/game.rc" CONTENT "1 24 \"${_generated}/game.manifest\"\n")
+        target_sources(${target} PRIVATE "${_generated}/game.rc")
+    else()
+        # Written to a second name first: a program that fails must not leave half a file for Studio.
+        add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND "$<TARGET_FILE:${target}>" "--describe-components=${_generated}/components.json.new"
+            COMMAND "${CMAKE_COMMAND}" -E rename "${_generated}/components.json.new" "${_generated}/components.json"
+            COMMENT "Describing the components of ${target}"
+            VERBATIM)
 
-    file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/cna-game.json" CONTENT
+        file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/cna-game.json" CONTENT
 "{\"target\": \"${target}\", \"executable\": \"$<TARGET_FILE:${target}>\", \"components\": \"${_generated}/components.json\"}\n")
+    endif()
 
     # --- What is shipped --------------------------------------------------------------------------
     install(TARGETS ${target} RUNTIME DESTINATION .)
@@ -161,7 +185,7 @@ int main(int argc, char** argv)
     install(DIRECTORY "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../share/licenses/" DESTINATION Licenses
         PATTERN "stb" EXCLUDE)  # In the public domain.
     foreach(_runtime IN ITEMS CNA::Shared SDL3::SDL3-shared SDL3_mixer::SDL3_mixer-shared)
-        if(TARGET ${_runtime})
+        if(TARGET ${_runtime} AND NOT CMAKE_CROSSCOMPILING)
             get_target_property(_imported ${_runtime} IMPORTED)
             if(_imported)
                 install(IMPORTED_RUNTIME_ARTIFACTS ${_runtime} LIBRARY DESTINATION . RUNTIME DESTINATION .)
@@ -181,10 +205,12 @@ endif()")
     # that was renamed or deleted since. Files that came from elsewhere are in no such list and stay.
     install(CODE "set(_cna_written \"${CMAKE_BINARY_DIR}/install_manifest.txt\")")
     install(CODE [=[
+# The list has whole paths, whatever `--prefix` was given.
+get_filename_component(_cna_prefix "${CMAKE_INSTALL_PREFIX}" ABSOLUTE)
 if(EXISTS "${_cna_written}")
     file(STRINGS "${_cna_written}" _cna_before ENCODING UTF-8)
     foreach(_cna_file IN LISTS _cna_before)
-        string(FIND "${_cna_file}" "${CMAKE_INSTALL_PREFIX}/" _cna_at)
+        string(FIND "${_cna_file}" "${_cna_prefix}/" _cna_at)
         list(FIND CMAKE_INSTALL_MANIFEST_FILES "${_cna_file}" _cna_kept)
         if(_cna_at EQUAL 0 AND _cna_kept EQUAL -1 AND EXISTS "$ENV{DESTDIR}${_cna_file}")
             message(STATUS "Removing: $ENV{DESTDIR}${_cna_file}")

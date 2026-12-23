@@ -26,7 +26,12 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo "-DCMAKE_PREFIX_P
     -DCMAKE_CXX_COMPILER_LAUNCHER=ccache > configure.log
 cmake --build build --parallel 3 > build.log || { cat build.log; exit 1; }
 rm -rf dist
+touch Assets/spare.txt
+cmake --install build --prefix dist > /dev/null
+rm Assets/spare.txt; touch dist/mine.txt
 cmake --install build --prefix dist --strip > install.log
+[[ ! -e dist/Assets/spare.txt && -e dist/mine.txt ]] || { echo "an installation leaves what the project no longer has, or takes what is not its own"; exit 1; }
+rm dist/mine.txt
 
 printf '10 +D\n70 -D\n' > keys.txt
 rm -rf out; mkdir out
