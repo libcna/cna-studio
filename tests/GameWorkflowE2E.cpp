@@ -250,6 +250,21 @@ int main(int argc, char** argv)
     expect(ended && game.lastFailure().find("SIGABRT") != std::string::npos, "its end is noticed and named: " + game.lastFailure());
     expect(studio.saveScene(), "Studio is still there");
 
+    // --- A game that never comes back ----------------------------------------------------------------
+    write(source, replaced(good, "    const Vector3 direction", "    static int calls = 0;\n    static volatile bool forever = true;\n    if (++calls > 3) { while (forever) {} }\n    const Vector3 direction"));
+    expect(game.play() && waitFor(game, 180, [&] { return game.state() == GameWorkflow::State::Playing; }) && game.isAnswering(), "a game with an endless loop starts");
+    expect(waitFor(game, 30, [&] { return !game.isAnswering(); }) && game.state() == GameWorkflow::State::Playing, "its silence is noticed");
+    const auto asked = std::chrono::steady_clock::now();
+    game.stop();
+    expect(game.state() == GameWorkflow::State::Idle && !game.player().isRunning() && std::chrono::steady_clock::now() - asked < std::chrono::seconds{2}, "and Stop ends it at once");
+
+    // One that is only busy for a while.
+    write(source, replaced(good, "    const Vector3 direction", "    static float played = 0.0f;\n    if (played < 1.0f && (played += elapsed) >= 1.0f) { std::this_thread::sleep_for(std::chrono::seconds{8}); }\n    const Vector3 direction"));
+    write(source, "#include <chrono>\n#include <thread>\n" + read(source));
+    expect(game.play() && waitFor(game, 180, [&] { return game.state() == GameWorkflow::State::Playing; }) && waitFor(game, 30, [&] { return !game.isAnswering(); }), "a busy game is silent after its frames, too");
+    expect(waitFor(game, 15, [&] { return game.isAnswering(); }) && g_log.find("The game answers again.") != std::string::npos, "and when it answers again, that is told");
+    game.stop();
+
     // --- A behaviour that is gone ------------------------------------------------------------------
     fs::remove(source);
     fs::remove(fs::path{root} / "Source/Mover.hpp");

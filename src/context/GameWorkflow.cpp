@@ -392,6 +392,8 @@ namespace CNA::Studio
     bool GameWorkflow::launch(const std::string& executable)
     {
         failure_.clear();
+        silent_ = false;
+        heardAt_.reset();
         stats_ = JsonValue::makeObject();
         profile_.clear();
         PlayerBuild player;
@@ -426,8 +428,12 @@ namespace CNA::Studio
             debugger_.setBreakpoints(breakpoints_);
         }
 
+        const auto now = std::chrono::steady_clock::now();
+        // What a debugger holds is silent by right.
+        if (heardAt_ && (state_ != State::Playing || debugger_.isHalted())) { heardAt_ = now; }
         for (const StudioMessage& message : player_.poll())
         {
+            heardAt_ = now;
             switch (message.type)
             {
                 case StudioMessageType::ReportLog:
@@ -457,8 +463,19 @@ namespace CNA::Studio
                 default: break;
             }
         }
-        if (player_.isRunning()) { return; }
+        if (player_.isRunning())
+        {
+            // It tells of its frames four times a second. Before the first it may have much to load.
+            if (!heardAt_ && player_.hasConnected()) { heardAt_ = now; }
+            const bool silent = heardAt_ && now - *heardAt_ > std::chrono::seconds{stats_["frame"].isNull() ? 10 : 5};
+            if (silent == silent_) { return; }
+            silent_ = silent;
+            if (silent) { context_.log(LogSeverity::Warning, "The game does not answer. It is busy, or a behaviour never comes back. Stop ends it; Debug and Halt show where it is."); }
+            else { context_.log(LogSeverity::Info, "The game answers again."); }
+            return;
+        }
 
+        silent_ = false;
         state_ = State::Idle;
         if (player_.getExitReason() == PlayerExitReason::Crashed)
         {

@@ -12,6 +12,7 @@
  * SPDX-License-Identifier: MS-PL
  */
 
+#include <chrono>
 #include <optional>
 #include <string>
 #include <vector>
@@ -112,6 +113,8 @@ namespace CNA::Studio
         [[nodiscard]] std::optional<bool> lastBuildSucceeded() const { return lastBuild_; }
         [[nodiscard]] const BuildProcess& buildProcess() const { return build_; }
         [[nodiscard]] const PlayerProcess& player() const { return player_; }
+        /** @brief False when the game connected and then said nothing for some seconds: a behaviour never comes back, most likely. */
+        [[nodiscard]] bool isAnswering() const { return !silent_; }
         /** @brief What ended the last game, or empty when it ended as asked. */
         [[nodiscard]] const std::string& lastFailure() const { return failure_; }
         /** @brief The newest frame statistics the game sent; an empty object before the first. */
@@ -164,6 +167,8 @@ namespace CNA::Studio
         BuildDiagnostics diagnostics_;
         std::optional<bool> lastBuild_;
         std::string failure_;
+        std::optional<std::chrono::steady_clock::time_point> heardAt_;  ///< Nothing before it connects, which a program of its own never does.
+        bool silent_ = false;
         JsonValue stats_ = JsonValue::makeObject();
         GameProfile profile_;
         std::vector<std::string> arguments_;

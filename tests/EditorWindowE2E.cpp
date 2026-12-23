@@ -1569,7 +1569,7 @@ namespace
     }
 
     /** @brief Studio ended with unsaved work: the start page leads back to it. */
-    void recovery(Hand& hand, const fs::path&)
+    void recovery(Hand& hand, const fs::path& work)
     {
         EditorGame& editor = hand.editor();
         hand.shoot("start");
@@ -1582,6 +1582,16 @@ namespace
         hand.press("ctrl+s");
         hand.until("and is saved", [&] { return !editor.session().isModified() && !editor.session().recovery().hasRecoverable(); });
         hand.shoot("recovered");
+
+        // A scene that was cut short is refused with a reason, and what is open stays.
+        const fs::path broken = work / "MovingCube/Scenes/Broken.cnascene", good = work / "MovingCube/Scenes/Main.cnascene";
+        const std::string whole = read(good);
+        std::ofstream{broken, std::ios::binary} << whole.substr(0, whole.size() / 2);
+        const bool opened = hand.ask([&] { return editor.session().openScene(broken.string()); });
+        hand.until("a damaged scene is refused and the open one stays", [&] {
+            return !opened && named(editor, "Forgotten") != nullptr && editor.session().studio().getScenePath() == good.string()
+                && editor.session().log().entries().back().message.find("Cannot open") != std::string::npos;
+        });
     }
 
     /** @brief Milestone 2, by hand: a project from the dialog, a behaviour, Play, a live edit, Stop. */
@@ -2002,6 +2012,18 @@ void leaving(Hand& hand, const fs::path& work)
     hand.clickText("Cancel");
     hand.frames(5);
     hand.until("the close button asks once, and Cancel stays", [&] { return !left && editor.session().isModified() && Hand::search(Hand::text("Cancel")) == nullptr; });
+    // Where nothing can be written, nothing is lost: neither the work nor what the file had.
+    const fs::path scenes = work / "MovingCube/Scenes", file = scenes / "Main.cnascene";
+    const std::string kept = read(file);
+    fs::permissions(scenes, fs::perms::owner_read | fs::perms::owner_exec);
+    hand.press("ctrl+q");
+    hand.clickText("Save");
+    (void)hand.find("the reason", Hand::text("The scene was not saved."));
+    hand.shoot("not-saved");
+    hand.clickText("OK");
+    hand.frames(5);
+    fs::permissions(scenes, fs::perms::owner_all);
+    hand.until("a scene that cannot be written keeps the editor open", [&] { return !left && editor.session().isModified() && read(file) == kept; });
     hand.press("ctrl+q");
     hand.clickText("Save");
     hand.until("Save saves and leaves", [&] { return left && !editor.session().isModified(); });
@@ -2049,13 +2071,20 @@ int main(int argc, char** argv)
         const std::string project = (work / "MovingCube" / "MovingCube.cnaproject").string();
         if (scenario == "recovery")
         {
-            // An editor that is gone before anything was saved.
-            EditorSession earlier;
-            earlier.recovery().setIntervalSeconds(0.001);
-            if (!earlier.openProject(project)) { std::cerr << "the example does not open\n"; return 1; }
-            (void)earlier.rename(earlier.create("mesh.sphere", {}, StudioVector3{2.0f, 0.5f, 0.0f}), "Forgotten");
-            std::this_thread::sleep_for(std::chrono::milliseconds{20});
-            earlier.poll();
+            // An editor that is killed before anything was saved.
+            const pid_t child = ::fork();
+            if (child == 0)
+            {
+                EditorSession earlier;
+                earlier.recovery().setIntervalSeconds(0.001);
+                if (!earlier.openProject(project)) { ::_exit(1); }
+                (void)earlier.rename(earlier.create("mesh.sphere", {}, StudioVector3{2.0f, 0.5f, 0.0f}), "Forgotten");
+                std::this_thread::sleep_for(std::chrono::milliseconds{20});
+                earlier.poll();
+                ::raise(SIGKILL);
+            }
+            int status = 0;
+            if (child < 0 || ::waitpid(child, &status, 0) != child || !WIFSIGNALED(status) || WTERMSIG(status) != SIGKILL) { std::cerr << "the earlier editor was not killed\n"; return 1; }
         }
         if (scenario == "layout")
         {

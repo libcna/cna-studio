@@ -55,7 +55,9 @@ menu entry.
 | The scene a finished game begins with, chosen from the assets | Tested; the menu item not | `EditorAssetTests` |
 | Prefabs in the editor: create, place, what differs, apply, revert | Tested | same |
 | Panels moved by their tabs, closed, shown again, kept between runs | Tested. A panel cannot float in a window of its own | `CnaStudioEditor_layout` |
-| Unsaved work offered after a crash; recent projects | Tested | `CnaStudioEditor_recovery` |
+| Unsaved work offered after the editor was killed; a damaged scene is refused and the open one stays; recent projects | Tested | `CnaStudioEditor_recovery` |
+| A scene that cannot be written: the reason is shown, the editor stays open when it was to leave, the file keeps what it had | Tested with a directory nobody may write to; a full disk was not tried | `CnaStudioEditor_leaving`, `StudioFileWriteTests` |
+| A game that never comes back from a behaviour, in its first frames too: the console says it does not answer, Stop ends it within two seconds | Tested; not for a program of its own, which tells Studio nothing | `CnaStudioGameWorkflow` |
 | The values of several selected entities at once: only the number that was changed is given to the others; components added and removed | Tested | `EditorSessionTests`, `CnaStudioEditor_editing` |
 | Layers: their list, selecting what is on one. They say what collides with what; they sort and hide nothing, in the game neither, as in 1.0 | Tested | `EditorSessionTests`, `CnaStudioEditor_editing` |
 | Colour, light, metallic or roughness alone, edges, normals, boxes, the gizmo in the middle. Metallic and roughness show the material's number, not its map | Tested; metallic and roughness only by use of the same code | `EditorSessionTests`, `CnaStudioEditor_editing` (pixels) |

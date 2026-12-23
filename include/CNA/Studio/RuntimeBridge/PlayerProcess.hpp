@@ -185,6 +185,8 @@ namespace CNA::Studio
         [[nodiscard]] const MessageChannel& getChannel() const { return channel_; }
 
         /** @brief Returns the backend the player reported in its Ready message, if it has. */
+        /** @brief Whether the player has connected. A game may be caught in its first frame, before it says a word. */
+        [[nodiscard]] bool hasConnected() const { return helloSent_; }
         [[nodiscard]] const std::string& getReportedBackend() const { return reportedBackend_; }
 
         /**

@@ -152,7 +152,9 @@ It needs GDB 14 or newer, or LLDB with `lldb-dap`. Breakpoints are kept for each
 ## When something goes wrong
 
 Everything done to a scene or an asset can be undone, from the Edit menu or the History panel. Unsaved work is
-copied aside every so often; after a crash Studio offers it. Help > Diagnostics has what a report needs.
+copied aside every so often; after a crash Studio offers it. What cannot be saved, because the disk is full or
+the directory is not yours, stays open. When the console says that the game does not answer, a behaviour is busy or
+never comes back: **Stop** ends it, and **Debug**, then **Halt**, shows the line it is at. Help > Diagnostics has what a report needs.
 
 ## Keys
 
