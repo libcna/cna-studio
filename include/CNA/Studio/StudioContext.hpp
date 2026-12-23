@@ -230,8 +230,8 @@ namespace CNA::Studio
             if (commandObserver_) { commandObserver_(command); }
         }
 
-        /** @brief Runs @p command through the undo stack. */
-        void execute(std::unique_ptr<StudioCommand> command, MergePolicy policy = MergePolicy::NewEntry);
+        /** @brief Runs @p command through the undo stack. @return False when it failed, which is logged. */
+        bool execute(std::unique_ptr<StudioCommand> command, MergePolicy policy = MergePolicy::NewEntry);
 
         /** @brief Returns the selected entity ids, in selection order. */
         [[nodiscard]] const std::vector<Uuid>& getSelection() const { return selection_; }

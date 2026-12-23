@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace CNA::Studio
@@ -33,6 +34,14 @@ namespace CNA::Studio
 
         /** @brief Applies the change. Called once on push and again on each redo. */
         virtual void execute() = 0;
+
+        /**
+         * @brief Why the last execute() or undo() changed nothing, once; empty when it did its work.
+         *
+         * Commands that write files can find no room for them. Such a command leaves everything as it was,
+         * and CommandHistory does not count it as done, or as undone.
+         */
+        [[nodiscard]] std::string takeFailure() { return std::exchange(failure_, {}); }
 
         /** @brief Reverses the change, restoring exactly the state execute() found. */
         virtual void undo() = 0;
@@ -62,6 +71,12 @@ namespace CNA::Studio
          *         as a separate entry.
          */
         virtual bool mergeWith(const StudioCommand& newer) { (void)newer; return false; }
+
+    protected:
+        void fail(std::string why) { failure_ = std::move(why); }
+
+    private:
+        std::string failure_;
     };
 
     /**
@@ -102,16 +117,32 @@ namespace CNA::Studio
 
         void execute() override
         {
-            for (const std::unique_ptr<StudioCommand>& command : commands_) { command->execute(); }
+            for (std::size_t done = 0; done < commands_.size(); ++done)
+            {
+                commands_[done]->execute();
+                if (std::string why = commands_[done]->takeFailure(); !why.empty())
+                {
+                    // All or nothing: a step that did half of its work could not be undone as one.
+                    while (done > 0) { commands_[--done]->undo(); }
+                    fail(std::move(why));
+                    return;
+                }
+            }
         }
 
         void undo() override
         {
             // Reverse order: a later command may depend on what an earlier one did, so undoing
             // forwards would ask the earlier one to reverse a state it never produced.
-            for (auto command = commands_.rbegin(); command != commands_.rend(); ++command)
+            for (std::size_t left = commands_.size(); left > 0; --left)
             {
-                (*command)->undo();
+                commands_[left - 1]->undo();
+                if (std::string why = commands_[left - 1]->takeFailure(); !why.empty())
+                {
+                    for (std::size_t again = left; again < commands_.size(); ++again) { commands_[again]->execute(); }
+                    fail(std::move(why));
+                    return;
+                }
             }
         }
 
@@ -191,8 +222,9 @@ namespace CNA::Studio
          *
          * @param command The command; ownership is taken. A null command is ignored.
          * @param policy Whether to attempt a merge with the previous entry.
+         * @return False when the command failed. It is not recorded then, and takeFailure() says why.
          */
-        void execute(std::unique_ptr<StudioCommand> command, MergePolicy policy = MergePolicy::NewEntry);
+        bool execute(std::unique_ptr<StudioCommand> command, MergePolicy policy = MergePolicy::NewEntry);
 
         /**
          * @brief Ends the current interaction, so the next command cannot merge into the last one.
@@ -214,7 +246,10 @@ namespace CNA::Studio
         /** @brief Returns true when there is at least one undone entry to redo. */
         [[nodiscard]] bool canRedo() const { return cursor_ < commands_.size(); }
 
-        /** @brief Undoes the most recent entry. No-op when canUndo() is false. */
+        /** @brief Why execute(), undo() or redo() last failed, once. */
+        [[nodiscard]] std::string takeFailure() { return std::exchange(failure_, {}); }
+
+        /** @brief Undoes the most recent entry. No-op when canUndo() is false. When it fails it is still done. */
         bool undo();
 
         /** @brief Redoes the most recently undone entry. No-op when canRedo() is false. */
@@ -298,6 +333,7 @@ namespace CNA::Studio
          * gesture".
          */
         bool mergeChainOpen_ = false;
+        std::string failure_;
 
 
         void trimToLimit();

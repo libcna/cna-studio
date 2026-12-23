@@ -68,8 +68,11 @@ namespace CNA::Studio::Editor
         [[nodiscard]] bool isModified() const { return studio_.getHistory().isDirty(); }
         [[nodiscard]] std::string title() const;
 
-        /** @param interaction Continues the step that the last edit began, as while something is dragged. */
-        void execute(std::unique_ptr<StudioCommand> command, bool interaction = false);
+        /**
+         * @param interaction Continues the step that the last edit began, as while something is dragged.
+         * @return False when it failed. Everything is as before then, and the Console says why.
+         */
+        bool execute(std::unique_ptr<StudioCommand> command, bool interaction = false);
         /** @brief Changes the size of a tilemap; every tile stays in its row and column. */
         void resizeTilemap(const Uuid& entity, int columns, int rows, bool interaction = false);
         /** @brief Ends a drag: the next edit is a step of its own. */

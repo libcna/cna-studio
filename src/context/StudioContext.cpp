@@ -225,12 +225,16 @@ namespace CNA::Studio
         log(LogSeverity::Info, "Created scene '" + scene_.getName() + "'");
     }
 
-    void StudioContext::execute(std::unique_ptr<StudioCommand> command, MergePolicy policy)
+    bool StudioContext::execute(std::unique_ptr<StudioCommand> command, MergePolicy policy)
     {
-        if (!command) { return; }
+        if (!command) { return false; }
         const std::string description = command->getDescription();
 
-        history_.execute(std::move(command), policy);
+        if (!history_.execute(std::move(command), policy))
+        {
+            log(LogSeverity::Error, description + ": " + history_.takeFailure());
+            return false;
+        }
 
         // The cached documents are dropped by `announceCommand` below, which undo and redo call
         // too -- see its comment.
@@ -248,6 +252,7 @@ namespace CNA::Studio
         }
         pruneSelection();
         log(LogSeverity::Trace, description);
+        return true;
     }
 
     Uuid StudioContext::getPrimarySelection() const

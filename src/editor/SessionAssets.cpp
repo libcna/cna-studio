@@ -41,8 +41,7 @@ namespace CNA::Studio::Editor
             studio_.log(LogSeverity::Error, command->getError());
             return false;
         }
-        execute(std::move(command));
-        return true;
+        return execute(std::move(command));
     }
 
     std::string EditorSession::assetFolder(const std::string& folder) const { return folder.empty() ? studio_.getProject().getAssetDirectory() : folder; }
@@ -203,7 +202,13 @@ namespace CNA::Studio::Editor
             const fs::path absolute = studio_.getAssets().resolvePath(to);
             fs::create_directories(absolute.parent_path(), code);
             fs::copy_file(from, absolute, code);
-            if (code) { studio_.log(LogSeverity::Error, "'" + source + "' could not be copied: " + code.message()); continue; }
+            if (code)
+            {
+                studio_.log(LogSeverity::Error, "'" + source + "' could not be copied: " + code.message());
+                // The name was free, so what is there now is the part that found room.
+                fs::remove(absolute, code);
+                continue;
+            }
             written.push_back(to);
         }
         if (written.empty()) { return made; }
@@ -254,7 +259,7 @@ namespace CNA::Studio::Editor
         fs::create_directories(fs::path{absolute}.parent_path(), code);
         MaterialDocument material;
         material.name = fs::path{path}.stem().string();
-        execute(std::make_unique<SetMaterialCommand>(absolute, material, "create"));
+        if (!execute(std::make_unique<SetMaterialCommand>(absolute, material, "create"))) { return {}; }
         rescanAssets();
         const AssetRecord* record = studio_.getAssets().findByPath(path);
         if (record == nullptr) { studio_.log(LogSeverity::Error, "'" + path + "' could not be written."); return {}; }
@@ -322,7 +327,7 @@ namespace CNA::Studio::Editor
     {
         const AssetRecord* record = studio_.getAssets().find(asset);
         if (record == nullptr) { return; }
-        execute(std::make_unique<SetMaterialCommand>(studio_.getAssets().resolvePath(record->sourcePath), material, field), interaction);
+        execute(std::make_unique<SetMaterialCommand>(studio_.getAssets().resolvePath(record->sourcePath), material, field), interaction);  // When it fails, the picture and the Inspector go back too.
         AssetWatcher::accept(studio_.getAssets(), asset);
         assetChanged(asset);
         (void)game_.send(StudioMessage::makeReloadAsset(asset));

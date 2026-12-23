@@ -3,11 +3,13 @@
 
 namespace CNA::Studio
 {
-    void CommandHistory::execute(std::unique_ptr<StudioCommand> command, MergePolicy policy)
+    bool CommandHistory::execute(std::unique_ptr<StudioCommand> command, MergePolicy policy)
     {
-        if (!command) { return; }
+        if (!command) { return false; }
 
         command->execute();
+        failure_ = command->takeFailure();
+        if (!failure_.empty()) { return false; }
 
         if (policy == MergePolicy::MergeWithPrevious && mergeChainOpen_ && cursor_ > 0
             && cursor_ == commands_.size())
@@ -19,7 +21,7 @@ namespace CNA::Studio
                 // Merged: the previous entry now owns the combined change, so the newer command
                 // object is dropped here. Its execute() already ran, which is exactly what the
                 // caller wanted -- only the *history entry* was folded away, not the effect.
-                return;
+                return true;
             }
         }
 
@@ -40,13 +42,16 @@ namespace CNA::Studio
         // may fold into it. endInteraction() closes it again.
         mergeChainOpen_ = true;
         trimToLimit();
+        return true;
     }
 
     bool CommandHistory::undo()
     {
         if (!canUndo()) { return false; }
+        commands_[cursor_ - 1]->undo();
+        failure_ = commands_[cursor_ - 1]->takeFailure();
+        if (!failure_.empty()) { return false; }
         --cursor_;
-        commands_[cursor_]->undo();
         return true;
     }
 
@@ -54,6 +59,8 @@ namespace CNA::Studio
     {
         if (!canRedo()) { return false; }
         commands_[cursor_]->execute();
+        failure_ = commands_[cursor_]->takeFailure();
+        if (!failure_.empty()) { return false; }
         ++cursor_;
         return true;
     }

@@ -127,14 +127,15 @@ namespace CNA::Studio::Editor
         return scene + (isModified() ? "* - " : " - ") + studio_.getProject().getName() + " - CNA Studio";
     }
 
-    void EditorSession::execute(std::unique_ptr<StudioCommand> command, bool interaction)
+    bool EditorSession::execute(std::unique_ptr<StudioCommand> command, bool interaction)
     {
-        if (command == nullptr) { return; }
+        if (command == nullptr) { return false; }
         CommandHistory& history = studio_.getHistory();
-        studio_.execute(std::move(command), interaction ? MergePolicy::MergeWithPrevious : MergePolicy::NewEntry);
+        if (!studio_.execute(std::move(command), interaction ? MergePolicy::MergeWithPrevious : MergePolicy::NewEntry)) { changed(); return false; }
         // A command that continued the one before was merged into it; either way it is the last one.
         if (history.getCursor() > 0) { mirror(history.getCommandAt(history.getCursor() - 1)); }
         changed();
+        return true;
     }
 
     void EditorSession::resizeTilemap(const Uuid& entity, int columns, int rows, bool interaction)
@@ -183,7 +184,11 @@ namespace CNA::Studio::Editor
     bool EditorSession::undo()
     {
         CommandHistory& history = studio_.getHistory();
-        if (!history.undo()) { return false; }
+        if (!history.undo())
+        {
+            if (const std::string why = history.takeFailure(); !why.empty()) { studio_.log(LogSeverity::Error, "Not undone: " + why); changed(); }
+            return false;
+        }
         mirror(history.getCommandAt(history.getCursor()));
         filesMayHaveChanged(history.getCommandAt(history.getCursor()));
         studio_.pruneSelection();
@@ -201,7 +206,11 @@ namespace CNA::Studio::Editor
     bool EditorSession::redo()
     {
         CommandHistory& history = studio_.getHistory();
-        if (!history.redo()) { return false; }
+        if (!history.redo())
+        {
+            if (const std::string why = history.takeFailure(); !why.empty()) { studio_.log(LogSeverity::Error, "Not done again: " + why); changed(); }
+            return false;
+        }
         mirror(history.getCommandAt(history.getCursor() - 1));
         filesMayHaveChanged(history.getCommandAt(history.getCursor() - 1));
         studio_.pruneSelection();

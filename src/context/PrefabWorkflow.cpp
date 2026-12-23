@@ -124,14 +124,21 @@ namespace CNA::Studio
         if (!valid_) { return; }
 
         const std::string absolute = assets_->resolvePath(relativePath_);
-        if (!prefab_.saveToFile(absolute, &error_)) { return; }
+        if (!prefab_.saveToFile(absolute, &error_)) { fail(error_); return; }
 
         AssetRecord record;
         record.id = assetId_;
         record.sourcePath = relativePath_;
         record.type = AssetType::Prefab;
         assets_->add(record);
-        assets_->writeSidecar(assetId_);
+        if (!assets_->writeSidecar(assetId_, &error_))
+        {
+            assets_->removeRecord(assetId_);
+            std::error_code code;
+            std::filesystem::remove(absolute, code);
+            fail(error_);
+            return;
+        }
 
         // The original becomes an instance. Creating a prefab that left the entity it was made from
         // unlinked would mean the first edit afterwards silently did not reach the prefab, which is
@@ -266,7 +273,8 @@ namespace CNA::Studio
 
     void ApplyPrefabInstanceCommand::execute()
     {
-        if (!valid_ || !write(after_)) { return; }
+        if (!valid_) { return; }
+        if (!write(after_)) { fail(error_); return; }
 
         for (const auto& [instanceId, prefabEntityId] : newLinks_)
         {
@@ -279,7 +287,8 @@ namespace CNA::Studio
 
     void ApplyPrefabInstanceCommand::undo()
     {
-        if (!valid_ || !write(before_)) { return; }
+        if (!valid_) { return; }
+        if (!write(before_)) { fail(error_); return; }
 
         for (const auto& [instanceId, prefabEntityId] : newLinks_)
         {

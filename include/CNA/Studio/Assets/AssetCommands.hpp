@@ -352,9 +352,6 @@ namespace CNA::Studio
         [[nodiscard]] bool isValid() const { return valid_; }
 
     private:
-        /** @brief Writes @p value into the record and persists the sidecar. */
-        void apply(const PropertyValue& value) const;
-
         AssetDatabase* assets_;
         Uuid assetId_;
         std::string settingName_;

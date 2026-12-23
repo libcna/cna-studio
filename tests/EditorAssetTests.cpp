@@ -8,6 +8,11 @@
 #include <fstream>
 #include <thread>
 
+#if !defined(_WIN32)
+#include <csignal>
+#include <sys/resource.h>
+#endif
+
 #include "CNA/Studio/Assets/AssetDatabase.hpp"
 #include "CNA/Studio/Editor/EditorSession.hpp"
 #include "CNA/Studio/Editor/SceneViewport.hpp"
@@ -61,6 +66,71 @@ CNA_STUDIO_TEST(FilesAreCopiedIntoTheProjectWithoutReplacingOthers)
     CNA_STUDIO_EXPECT(it.asset(first.front())->type == AssetType::Texture2D);
     CNA_STUDIO_EXPECT(it.session.studio().getSelectedAsset() == second.front());
 }
+
+#if !defined(_WIN32)
+CNA_STUDIO_TEST(WhereThereIsNoRoomNothingIsLostAndNothingIsLeftHalf)
+{
+    // No file may grow beyond this, which fails where a full disk does: in the middle of a write.
+    struct Room
+    {
+        explicit Room(rlim_t bytes) : handler(std::signal(SIGXFSZ, SIG_IGN))
+        {
+            ::getrlimit(RLIMIT_FSIZE, &before);
+            const rlimit less{bytes, before.rlim_max};
+            ::setrlimit(RLIMIT_FSIZE, &less);
+        }
+        ~Room() { ::setrlimit(RLIMIT_FSIZE, &before); std::signal(SIGXFSZ, handler); }
+        void (*handler)(int);
+        rlimit before{};
+    };
+    Project3D it{"no-room"};
+    const Uuid sound = it.session.importFiles({(kExamples / "Textures/player.png").string()}).front();
+    const Uuid material = it.session.createMaterial();
+    const Uuid gone = it.session.duplicateAsset(sound);
+    const fs::path goneFile = it.root / it.pathOf(gone);
+    CNA_STUDIO_EXPECT(it.session.deleteAsset(gone));
+    const fs::path scene = it.session.studio().getScenePath();
+    const std::string before = read(scene);
+    std::ofstream{it.folder / "large.bin.png"} << std::string(100000, 'x');
+    const auto files = [&] { std::vector<std::string> all; for (const auto& entry : fs::recursive_directory_iterator{it.root}) { all.push_back(entry.path().string()); } std::ranges::sort(all); return all; };
+    const auto had = files();
+    CNA_STUDIO_EXPECT(it.session.rename(it.session.studio().getScene().getEntities().front().getId(), "Renamed"));
+    CNA_STUDIO_EXPECT(it.session.isModified());
+    {
+        const Room room{40};
+        CNA_STUDIO_EXPECT(!it.session.save());
+        CNA_STUDIO_EXPECT(it.session.isModified());
+        CNA_STUDIO_EXPECT(it.session.importFiles({(it.folder / "large.bin.png").string()}).empty());
+        // What cannot be written is no step, and leaves nothing behind.
+        const CommandHistory& history = it.session.studio().getHistory();
+        const std::size_t steps = history.getCount();
+        CNA_STUDIO_EXPECT(!it.session.duplicateAsset(sound).isValid());
+        CNA_STUDIO_EXPECT(!it.session.createMaterial().isValid());
+        const std::string look = read(it.root / it.pathOf(material));
+        it.session.setMaterial(material, MaterialDocument{}, "roughness");
+        CNA_STUDIO_EXPECT(!look.empty() && read(it.root / it.pathOf(material)) == look);
+        it.session.setImportSetting(sound, "filter", PropertyValue{std::string{"point"}});
+        CNA_STUDIO_EXPECT(it.asset(sound)->importerSettings["filter"].isNull());
+        CNA_STUDIO_EXPECT_EQ(history.getCount(), steps);
+        // An undo that finds no room can be tried again: the step is still done.
+        CNA_STUDIO_EXPECT(it.session.undo());
+        CNA_STUDIO_EXPECT(!it.session.undo());
+        CNA_STUDIO_EXPECT(!fs::exists(goneFile) && it.asset(gone) == nullptr);
+        CNA_STUDIO_EXPECT_EQ(history.getCursor(), steps - 1);
+        CNA_STUDIO_EXPECT(it.session.redo());
+        EditorSession other;
+        other.recovery().setDirectory((it.folder / "recovery-2").string());
+        CNA_STUDIO_EXPECT(!other.createProject("Other", (it.folder / "Other").string(), "game-3d").empty());
+        CNA_STUDIO_EXPECT(!other.studio().hasProject());
+    }
+    CNA_STUDIO_EXPECT(read(scene) == before);
+    CNA_STUDIO_EXPECT(files() == had);
+    CNA_STUDIO_EXPECT(it.session.save());
+    CNA_STUDIO_EXPECT(!it.session.isModified() && read(scene) != before);
+    CNA_STUDIO_EXPECT(it.session.undo() && it.session.undo());
+    CNA_STUDIO_EXPECT(fs::exists(goneFile) && it.asset(gone) != nullptr);
+}
+#endif
 
 CNA_STUDIO_TEST(AnAssetKeepsItsIdentityWhenItIsRenamedMovedDeletedAndUndone)
 {

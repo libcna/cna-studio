@@ -181,5 +181,5 @@ Step Into go on.
 
 ## What it does not do
 
-No visual scripting, no shader graph, no terrain, no morph targets.
-No vehicles and no cloth. An animated model collides as it stands without its animation. A sky is a picture of 8 bits a colour: no HDR files.
+No visual scripting, no shader graph, no terrain, no cloth.
+An animated model collides as it stands without its animation. A sky is a picture of 8 bits a colour: no HDR files.

@@ -44,14 +44,14 @@ namespace CNA::Studio
         {
             // A move that fails leaves the asset exactly where it was, so the command is retired
             // rather than left in a state where undo would move something it never moved.
-            valid_ = false;
+            fail(error_);
         }
     }
 
     void MoveAssetCommand::undo()
     {
         if (!valid_) { return; }
-        assets_->moveAsset(assetId_, oldPath_, &error_);
+        if (!assets_->moveAsset(assetId_, oldPath_, &error_)) { fail(error_); }
     }
 
     std::string MoveAssetCommand::getDescription() const
@@ -83,43 +83,40 @@ namespace CNA::Studio
         valid_ = true;
     }
 
-    void SetImporterSettingCommand::apply(const PropertyValue& value) const
+    namespace
     {
-        AssetRecord* record = assets_->findMutable(assetId_);
-        if (record == nullptr) { return; }
-
-        if (record->importerSettings.isNull()) { record->importerSettings = JsonValue::makeObject(); }
-        record->importerSettings.set(settingName_, value.toJson());
-
-        // Written through immediately. An import setting that lived only in memory would be lost
-        // on the next scan, and the user would have no way to tell that from it having no effect.
-        assets_->writeSidecar(assetId_);
+        /**
+         * @brief Sets an import setting, or takes it away when @p value is null. @return Why not, or nothing.
+         *
+         * Written through immediately. An import setting that lived only in memory would be lost
+         * on the next scan, and the user would have no way to tell that from it having no effect.
+         */
+        std::string changeSetting(AssetDatabase& assets, const Uuid& asset, const std::string& name, const JsonValue& value)
+        {
+            AssetRecord* record = assets.findMutable(asset);
+            if (record == nullptr) { return "the asset is gone"; }
+            const JsonValue before = record->importerSettings;
+            if (record->importerSettings.isNull() && !value.isNull()) { record->importerSettings = JsonValue::makeObject(); }
+            if (value.isNull()) { record->importerSettings.remove(name); }
+            else { record->importerSettings.set(name, value); }
+            std::string why;
+            if (assets.writeSidecar(asset, &why)) { return {}; }
+            record->importerSettings = before;
+            return why;
+        }
     }
 
     void SetImporterSettingCommand::execute()
     {
-        if (!valid_) { return; }
-        apply(newValue_);
+        if (valid_) { fail(changeSetting(*assets_, assetId_, settingName_, newValue_.toJson())); }
     }
 
     void SetImporterSettingCommand::undo()
     {
-        if (!valid_) { return; }
-
-        if (hadOldValue_)
-        {
-            apply(oldValue_);
-            return;
-        }
-
         // The setting was absent before, so undo removes it rather than writing a default. A
         // sidecar that accumulated every field the user ever glanced at would make every asset's
         // diff noise.
-        if (AssetRecord* record = assets_->findMutable(assetId_); record != nullptr)
-        {
-            record->importerSettings.remove(settingName_);
-            assets_->writeSidecar(assetId_);
-        }
+        if (valid_) { fail(changeSetting(*assets_, assetId_, settingName_, hadOldValue_ ? oldValue_.toJson() : JsonValue{})); }
     }
 
     std::string SetImporterSettingCommand::getDescription() const
@@ -149,26 +146,12 @@ namespace CNA::Studio
 
     void ClearImporterSettingCommand::execute()
     {
-        if (!valid_) { return; }
-        if (AssetRecord* record = assets_->findMutable(assetId_); record != nullptr)
-        {
-            record->importerSettings.remove(settingName_);
-            assets_->writeSidecar(assetId_);
-        }
+        if (valid_) { fail(changeSetting(*assets_, assetId_, settingName_, {})); }
     }
 
     void ClearImporterSettingCommand::undo()
     {
-        if (!valid_) { return; }
-        if (AssetRecord* record = assets_->findMutable(assetId_); record != nullptr)
-        {
-            if (record->importerSettings.isNull())
-            {
-                record->importerSettings = JsonValue::makeObject();
-            }
-            record->importerSettings.set(settingName_, oldValue_);
-            assets_->writeSidecar(assetId_);
-        }
+        if (valid_) { fail(changeSetting(*assets_, assetId_, settingName_, oldValue_)); }
     }
 
     std::string ClearImporterSettingCommand::getDescription() const
@@ -209,13 +192,22 @@ namespace CNA::Studio
         }
 
         /** @brief Writes @p text over @p path, creating the directories above it. */
-        bool writeWholeFile(const std::string& path, const std::string& text)
+        /** @return Why it was not written, or nothing. */
+        std::string writeWholeFile(const std::string& path, const std::string& text)
         {
             // `plan.md` STUDIO-31003. Both authored asset documents -- `.cnamaterial` and
             // `.cnaenv` -- are written through here, and the undo of an *edit* replays the
             // previous bytes through the same call, so a failed undo cannot half-restore a file
             // either.
-            return studioWriteFileAtomically(path, text).succeeded;
+            return studioWriteFileAtomically(path, text).error;
+        }
+
+        /** @return Why it is still there, or nothing. */
+        std::string removeWholeFile(const std::string& path)
+        {
+            std::error_code error;
+            std::filesystem::remove(path, error);
+            return error ? "cannot remove '" + path + "': " + error.message() : std::string{};
         }
     }
 
@@ -235,7 +227,9 @@ namespace CNA::Studio
 
     void SetMaterialCommand::execute()
     {
-        succeeded_ = writeWholeFile(absolutePath_, Json::write(newMaterial_.toJson(), true));
+        std::string why = writeWholeFile(absolutePath_, Json::write(newMaterial_.toJson(), true));
+        succeeded_ = why.empty();
+        fail(std::move(why));
     }
 
     void SetMaterialCommand::undo()
@@ -244,12 +238,11 @@ namespace CNA::Studio
         // honest reversal there is to remove the file rather than to leave an empty one behind.
         if (!existedBefore_)
         {
-            std::error_code error;
-            std::filesystem::remove(absolutePath_, error);
+            fail(removeWholeFile(absolutePath_));
             return;
         }
 
-        writeWholeFile(absolutePath_, previousText_);
+        fail(writeWholeFile(absolutePath_, previousText_));
     }
 
     std::string SetMaterialCommand::getDescription() const
@@ -292,19 +285,20 @@ namespace CNA::Studio
 
     void SetEnvironmentMapCommand::execute()
     {
-        succeeded_ = writeWholeFile(absolutePath_, Json::write(newEnvironment_.toJson(), true));
+        std::string why = writeWholeFile(absolutePath_, Json::write(newEnvironment_.toJson(), true));
+        succeeded_ = why.empty();
+        fail(std::move(why));
     }
 
     void SetEnvironmentMapCommand::undo()
     {
         if (!existedBefore_)
         {
-            std::error_code error;
-            std::filesystem::remove(absolutePath_, error);
+            fail(removeWholeFile(absolutePath_));
             return;
         }
 
-        writeWholeFile(absolutePath_, previousText_);
+        fail(writeWholeFile(absolutePath_, previousText_));
     }
 
     std::string SetEnvironmentMapCommand::getDescription() const
@@ -552,14 +546,13 @@ namespace CNA::Studio
         if (!bytes.has_value())
         {
             error_ = "cannot read '" + sourcePath_ + "'";
-            valid_ = false;
+            fail(error_);
             return;
         }
 
-        if (!writeWholeFile(assets_->resolvePath(copyPath_), *bytes))
+        if (error_ = writeWholeFile(assets_->resolvePath(copyPath_), *bytes); !error_.empty())
         {
-            error_ = "cannot write '" + copyPath_ + "'";
-            valid_ = false;
+            fail(error_);
             return;
         }
 
@@ -587,7 +580,12 @@ namespace CNA::Studio
         }
 
         assets_->add(std::move(copy));
-        assets_->writeSidecar(copyId_, &error_);
+        if (!assets_->writeSidecar(copyId_, &error_))
+        {
+            // Without one the next scan would take it for another asset.
+            undo();
+            fail(error_);
+        }
     }
 
     void DuplicateAssetCommand::undo()
@@ -648,9 +646,8 @@ namespace CNA::Studio
         if (!valid_) { return; }
 
         const std::string absolute = assets_->resolvePath(record_.sourcePath);
-        std::error_code error;
-        std::filesystem::remove(absolute, error);
-        std::filesystem::remove(absolute + AssetDatabase::kSidecarExtension, error);
+        if (error_ = removeWholeFile(absolute); !error_.empty()) { fail(error_); return; }
+        (void)removeWholeFile(absolute + AssetDatabase::kSidecarExtension);
 
         // The record goes too, so the asset stops being listed rather than becoming a missing one.
         // A user who deletes a file and is then shown it in red has not been told the delete
@@ -664,19 +661,21 @@ namespace CNA::Studio
         if (!valid_) { return; }
 
         const std::string absolute = assets_->resolvePath(record_.sourcePath);
-        if (!writeWholeFile(absolute, contents_))
-        {
-            error_ = "cannot restore '" + record_.sourcePath + "'";
-            return;
-        }
+        if (error_ = writeWholeFile(absolute, contents_); !error_.empty()) { fail(error_); return; }
 
         // The same id it had. Every scene that referenced this asset was left untouched by the
         // delete -- its reference dangled -- so restoring under a new id would break exactly the
         // references the undo is meant to repair.
         assets_->add(record_);
 
-        if (hadSidecar_) { writeWholeFile(absolute + AssetDatabase::kSidecarExtension, sidecar_); }
-        else { assets_->writeSidecar(record_.id, &error_); }
+        if (hadSidecar_) { error_ = writeWholeFile(absolute + AssetDatabase::kSidecarExtension, sidecar_); }
+        else { (void)assets_->writeSidecar(record_.id, &error_); }
+        if (!error_.empty())
+        {
+            assets_->removeRecord(record_.id);
+            (void)removeWholeFile(absolute);
+            fail(error_);
+        }
     }
 
     std::string DeleteAssetCommand::getDescription() const
