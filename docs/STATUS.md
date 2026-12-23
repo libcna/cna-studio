@@ -26,6 +26,7 @@ menu entry.
 | +Y up scenes; a 1.0 scene converts only on request, with undo | Tested | `SceneViewTests`, `SceneCoordinatesTests` |
 | Entities, transforms, behaviours, lifecycle, fixed steps | Tested | `CnaGameplayTests` |
 | Bodies that fall, push, roll, bounce and rest, in 2D and 3D; triggers, rays, moving platforms, floors of tiles; the same steps give the same result. 300 crates in a heap take 0.7 ms a step | Tested; from a scene made with Studio to the finished game too | `CnaGameplayTests`, `CnaStudioGameWorkflow` |
+| Joints (hinge, ball, fixed, slider, distance) with limits, motors, springs and breaking; the shape of a model; layers that pass through each other; smooth motion between two steps | Tested in the runtime, in 2D and 3D; in the editor adding a joint and choosing layers | `CnaGameplayTests`, `EditorSessionTests`, `CnaStudioEditor_editing` |
 | Particles in 2D and 3D: rate, burst, colour, size, drag, gravity, light; those of the selected entity fly in the editor | Tested, by both renderers | `CnaGameplayTests`, `CnaGameplayPictures`, `CnaStudioEditor_editing` |
 | Skeletal animation of glTF models: any number of joints, blending, Follow Joint, plays in the editor | Tested, by both renderers; no morph targets, no layers of animations | `CnaGameplayTests`, `CnaGameplayPictures`, `CnaStudioTests`, `CnaStudioEditor_assets` |
 | Profiler: each frame's parts, and what each behaviour takes; the source by a double click | Tested; no times of the graphics card | `CnaGameplayTests`, `CnaStudioTests`, `CnaStudioEditor_sprites` |
@@ -54,7 +55,7 @@ menu entry.
 | Panels moved by their tabs, closed, shown again, kept between runs | Tested. A panel cannot float in a window of its own | `CnaStudioEditor_layout` |
 | Unsaved work offered after a crash; recent projects | Tested | `CnaStudioEditor_recovery` |
 | The values of several selected entities at once: only the number that was changed is given to the others; components added and removed | Tested | `EditorSessionTests`, `CnaStudioEditor_editing` |
-| Layers: their list, selecting what is on one. They sort and hide nothing, in the game neither, as in 1.0 | Tested | `EditorSessionTests`, `CnaStudioEditor_editing` |
+| Layers: their list, selecting what is on one. They say what collides with what; they sort and hide nothing, in the game neither, as in 1.0 | Tested | `EditorSessionTests`, `CnaStudioEditor_editing` |
 | Colour, light, metallic or roughness alone, edges, normals, boxes, the gizmo in the middle. Metallic and roughness show the material's number, not its map | Tested; metallic and roughness only by use of the same code | `EditorSessionTests`, `CnaStudioEditor_editing` (pixels) |
 | Changing the shortcuts of the menu's commands; the tools' letters (Q W E R T F) are fixed | Tested | `CnaStudioEditor_layout` |
 | What is missing or contradictory in the scene is listed under Problems; a click selects the entity | Tested | `CnaStudioEditor_layout` |
@@ -183,6 +184,5 @@ Completion and checking need clangd and the first build, which writes the compil
 1. Trying the package on another distribution. It needs CMake,
    Ninja and a C++23 compiler there, as for any game project, and the C++ library it was built with or a newer one.
 2. CI is written for the editor and has run nowhere: there is no remote.
-3. Physics: colliders of models, joints, and choosing by layer what collides with what. A picture between
-   two fixed steps, for screens faster than 60 Hz.
+3. Physics: a figure that climbs steps and slopes, rays and shapes that ask for one layer, vehicles.
 4. Animation: a graph of states, layers (walk and wave at once), morph targets.

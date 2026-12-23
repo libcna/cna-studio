@@ -425,5 +425,44 @@ namespace CNA::Gameplay
         bool onGround_ = false;
     };
 
+    enum class JointKind { Hinge, Ball, Fixed, Slider, Distance };
+
+    /**
+     * @brief Holds the body that the entity is part of to another: a door, a chain, a rope, a wheel, a lift.
+     *
+     * An entity has one; for more, give it children with a `Joint` each. What a behaviour changes counts
+     * from the next fixed step.
+     */
+    class Joint final : public Component
+    {
+    public:
+        static void describe(ComponentType<Joint>& type);
+        JointKind kind = JointKind::Hinge;
+        EntityRef other;      ///< Needs a collider or a `RigidBody`. Not set: the place where this is now.
+        Vector3 anchor;       ///< On this entity, before the Transform's scale.
+        Vector3 otherAnchor;  ///< Of a Distance: on the other entity, or from this one's position when there is none.
+        Vector3 axis{0.0f, 1.0f, 0.0f};
+        bool limited = false;
+        float lowest = 0.0f;
+        float highest = 90.0f;
+        float motorSpeed = 0.0f;
+        float motorForce = 0.0f;
+        float spring = 0.0f;  ///< Swings per second.
+        float damping = 0.5f;
+        float breakForce = 0.0f;  ///< As `RigidBody::addForce` counts.
+        bool collide = false;
+
+        /** @brief How far from where it began: degrees of a Hinge, units of a Slider. */
+        [[nodiscard]] float position() const { return position_; }
+        [[nodiscard]] bool isBroken() const { return broken_; }
+        /** @brief Holds again, as the two are now. */
+        void mend() { broken_ = false; }
+
+    private:
+        friend class Physics;
+        float position_ = 0.0f;
+        bool broken_ = false;
+    };
+
     void registerLibraryComponents(ComponentTypes& types);
 }

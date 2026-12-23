@@ -97,6 +97,12 @@ void Walker::onCollisionEnter(const Collision& hit)
 A collider without a body stays where its transform is. When a behaviour moves it, it carries and pushes bodies; that
 is how a lift is made. Move it in `onFixedUpdate`; `addForce` belongs there too. Two colliders without bodies stop nothing, but both are told.
 
+A `Joint` is steered by its fields: `motorSpeed` opens a door, `position()` tells how far it is, and
+`other = EntityRef{hook}` ties a rope. `isBroken()` says that it tore. `world().setLayersCollide("Ghosts", "Walls",
+false)` changes for this scene what the project says about layers.
+
+A body with `smooth` set is also moved between two fixed steps: `onUpdate` then sees where it is by now.
+
 A `ParticleEmitter` can be made in code as well, and `emit(20)` lets twenty more begin at once; the dust in
 `examples/Crates` is one.
 

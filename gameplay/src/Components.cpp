@@ -284,6 +284,26 @@ namespace CNA::Gameplay
             .tooltip("Moves it between two fixed steps too, for screens that do not show 60 pictures a second. It is then up to one step late.");
     }
 
+    void Joint::describe(ComponentType<Joint>& type)
+    {
+        type.category("Physics");
+        type.enumField("kind", &Joint::kind, {{"Hinge", JointKind::Hinge}, {"Ball", JointKind::Ball}, {"Fixed", JointKind::Fixed}, {"Slider", JointKind::Slider}, {"Distance", JointKind::Distance}})
+            .tooltip("What it lets the entity do: turn about the axis, turn any way, nothing, move along the axis, or keep its distance.");
+        type.field("other", &Joint::other).label("Joined To").tooltip("What it is joined to, which needs a collider or a Rigid Body. Nothing: the place where it is when the game begins.");
+        type.field("anchor", &Joint::anchor).tooltip("Where on this entity, from its position.");
+        type.field("otherAnchor", &Joint::otherAnchor).tooltip("Of a Distance: where on the other, from its position.");
+        type.field("axis", &Joint::axis).tooltip("What a Hinge turns about and a Slider moves along, as the entity is turned. A Hinge in a 2D scene turns in the picture.");
+        type.field("limited", &Joint::limited).tooltip("Not further than from Lowest to Highest. A Distance without limits stays as long as it is.");
+        type.field("lowest", &Joint::lowest).tooltip("Degrees of a Hinge and units of a Slider from where it begins, or the shortest Distance.");
+        type.field("highest", &Joint::highest).tooltip("Degrees of a Hinge and units of a Slider from where it begins, or the longest Distance.");
+        type.field("motorSpeed", &Joint::motorSpeed).tooltip("Degrees or units per second that a Hinge or a Slider is driven at.");
+        type.field("motorForce", &Joint::motorForce).tooltip("How strongly at most. 0 is no motor; with a speed of 0 it brakes.");
+        type.field("spring", &Joint::spring).tooltip("How often a second it swings back from its limits or its length. 0 is hard.");
+        type.field("damping", &Joint::damping).range(0, 1).tooltip("How soon the spring comes to rest: 0 never, 1 without swinging.");
+        type.field("breakForce", &Joint::breakForce).tooltip("It breaks when it has to hold more than this. 0 never does.");
+        type.field("collide", &Joint::collide).tooltip("Whether the two still touch each other.");
+    }
+
     void registerLibraryComponents(ComponentTypes& types)
     {
         types.add<Camera>(Ids::kCamera);
@@ -307,6 +327,7 @@ namespace CNA::Gameplay
         types.add<TilemapCollider>(Ids::kTilemapCollider);
         types.add<ModelCollider>(Ids::kModelCollider);
         types.add<RigidBody>(Ids::kRigidBody);
+        types.add<Joint>(Ids::kJoint);
 
         // Which layers exist is the project's business, so no option list can be written here.
         ComponentTypeInfo layer;

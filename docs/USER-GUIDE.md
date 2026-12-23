@@ -76,6 +76,16 @@ Colliders** shows every one.
 
 A tilemap gets a **Tilemap Collider**: every tile stops things, or those whose numbers are in its list.
 
+A model gets a **Model Collider**: its own triangles, for ground and buildings, or with **Convex** a hull round it. What
+has a Rigid Body always gets the hull.
+
+**Joint** holds an entity to another: a door on its **Hinge**, the links of a chain (**Ball**), a rope or a spring
+(**Distance**), a lift (**Slider**). It is drawn yellow where the entity is selected. A Hinge and a Slider can have
+limits and a motor, and every joint can break.
+
+What collides with what is chosen by layer in Entity > Layers. A body that jerks on a fast screen becomes even with
+**Smooth**.
+
 **Trigger** makes a collider only report what touches it: a coin, a goal. Friction and bounciness belong to the
 collider, mass and drag to the body. **Freeze Rotation** keeps a walking figure upright. How strong gravity is belongs
 to the scene: click where nothing is. In a 2D scene everything stays in the plane of the picture, and a hundred pixels
@@ -151,5 +161,4 @@ The keys of the menu's commands can be changed in Edit > Shortcuts.
 ## What it does not do
 
 No visual scripting, no shader graph, no terrain, no morph targets.
-Physics has boxes, spheres and capsules: no collider of a model's own shape, no joints, and everything
-collides with everything. A sky is a picture of 8 bits a colour: no HDR files.
+No vehicles and no cloth. An animated model collides as it stands without its animation. A sky is a picture of 8 bits a colour: no HDR files.

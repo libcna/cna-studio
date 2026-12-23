@@ -560,3 +560,145 @@ CNA_STUDIO_TEST(ASmoothBodyMovesEvenlyAtAnyRate)
     world.advance(1.0f / 144.0f);
     CNA_STUDIO_EXPECT(car.transform().position.x >= 100.0f && car.transform().position.x < 100.2f);
 }
+
+CNA_STUDIO_TEST(ADoorTurnsAboutItsHingeAndIsDrivenAndLimited)
+{
+    World world{types()};
+    Entity& door = box(world, "Door", {1, 0, 0}, {2, 2, 0.1f}, true);
+    door.get<RigidBody>()->gravityScale = 0;
+    Joint& hinge = door.add<Joint>();
+    hinge.anchor = {-1, 0, 0};
+    hinge.motorSpeed = 90;
+    hinge.motorForce = 100;
+    run(world, 0.5f);
+    CNA_STUDIO_EXPECT(near(hinge.position(), 45.0f, 1.0f));
+    // As a rotation about +Y turns: what was at +X goes to -Z.
+    const Vector3 at = door.transform().position;
+    CNA_STUDIO_EXPECT(near(at.x, std::cos(hinge.position() * kPi / 180.0f), 0.01f) && near(at.z, -std::sin(hinge.position() * kPi / 180.0f), 0.01f) && near(at.y, 0.0f, 0.001f));
+
+    // Limits count from where it began, though the joint is made anew.
+    hinge.limited = true;
+    hinge.lowest = -30;
+    hinge.highest = 60;
+    door.get<RigidBody>()->mass = 3;
+    run(world, 1.0f);
+    CNA_STUDIO_EXPECT(near(hinge.position(), 60.0f, 1.0f));
+    hinge.motorSpeed = -90;
+    run(world, 2.0f);
+    CNA_STUDIO_EXPECT(near(hinge.position(), -30.0f, 1.0f));
+    CNA_STUDIO_EXPECT(near(length(door.transform().position), 1.0f, 0.01f));
+    hinge.motorSpeed = 0;
+    door.get<RigidBody>()->addImpulse({0, 0, -10});
+    run(world, 0.5f);
+    CNA_STUDIO_EXPECT(near(hinge.position(), -25.0f, 3.0f));  // It brakes: 2.5 radians per second within a tenth of one.
+}
+
+CNA_STUDIO_TEST(AChainHangsAndTearsWhereItIsAskedTo)
+{
+    told.clear();
+    World world{types()};
+    Entity& hook = box(world, "Hook", {0, 10, 0}, {0.2f, 0.2f, 0.2f}, false);
+    Entity* above = &hook;
+    std::vector<Entity*> links;
+    for (int i = 0; i < 5; ++i)
+    {
+        Entity& link = box(world, "Link" + std::to_string(i), {0.5f + static_cast<float>(i), 10, 0}, {1.1f, 0.2f, 0.2f}, true);
+        Joint& joint = link.add<Joint>();
+        joint.kind = JointKind::Ball;
+        joint.other = EntityRef{*above};
+        joint.anchor = {-0.5f, 0, 0};
+        link.add<Listener>();
+        links.push_back(&link);
+        above = &link;
+    }
+    for (Entity* link : links) { link->get<RigidBody>()->angularDrag = 2; link->get<RigidBody>()->drag = 1; }
+    run(world, 12.0f);
+    for (std::size_t i = 0; i < links.size(); ++i)
+    {
+        CNA_STUDIO_EXPECT(near(links[i]->transform().position.x, 0.0f, 0.15f));  // It falls asleep on its last swing.
+        CNA_STUDIO_EXPECT(near(links[i]->transform().position.y, 9.5f - static_cast<float>(i), 0.05f));
+    }
+    // They overlap, and those that are joined do not touch.
+    CNA_STUDIO_EXPECT(news().find("Hook") == std::string::npos);
+
+    // Five kilograms pull at the first, one at the last.
+    for (Entity* link : links) { link->get<Joint>()->breakForce = 25; }
+    links[0]->get<Joint>()->breakForce = links[1]->get<Joint>()->breakForce = 0;
+    run(world, 0.1f);
+    CNA_STUDIO_EXPECT(links[2]->get<Joint>()->isBroken() && !links[0]->get<Joint>()->isBroken() && !links[3]->get<Joint>()->isBroken());
+    run(world, 1.0f);
+    CNA_STUDIO_EXPECT(links[2]->transform().position.y < 5.0f && near(links[1]->transform().position.y, 8.5f, 0.05f));
+
+    // What it hangs on goes: everything falls, and nothing is left behind.
+    world.destroy(hook);
+    run(world, 1.0f);
+    CNA_STUDIO_EXPECT(links[0]->transform().position.y < 7.0f);
+    world.destroy(*links[0]);
+    run(world, 0.2f);
+}
+
+CNA_STUDIO_TEST(RopesSpringsSlidersAndWhatIsFixed)
+{
+    World world{types()};
+    Entity& beam = box(world, "Beam", {0, 10, 0}, {10, 0.2f, 0.2f}, false);
+    const auto hang = [&](float x, JointKind kind) -> Entity& {
+        Entity& one = box(world, "One", {x, 8, 0}, {0.5f, 0.5f, 0.5f}, true);
+        one.get<RigidBody>()->drag = 1;
+        Joint& joint = one.add<Joint>();
+        joint.kind = kind;
+        joint.other = EntityRef{beam};
+        joint.otherAnchor = {x, 0, 0};
+        return one;
+    };
+    Entity& rod = hang(-4, JointKind::Distance);
+    Entity& rope = hang(-2, JointKind::Distance);
+    rope.get<Joint>()->limited = true;
+    rope.get<Joint>()->highest = 5;
+    Entity& spring = hang(0, JointKind::Distance);
+    spring.get<Joint>()->spring = 1;
+    Entity& fixed = hang(2, JointKind::Fixed);
+    fixed.get<RigidBody>()->angularVelocity = {5, 5, 5};
+    Entity& lift = hang(4, JointKind::Slider);
+    lift.get<Joint>()->limited = true;
+    lift.get<Joint>()->lowest = -3;
+    lift.get<Joint>()->highest = 1;
+    run(world, 8.0f);
+    CNA_STUDIO_EXPECT(near(rod.transform().position.y, 8.0f) && near(rope.transform().position.y, 5.0f));
+    // A mass on a spring of 1 Hz hangs g / (2 pi)^2 lower.
+    CNA_STUDIO_EXPECT(near(spring.transform().position.y, 8.0f - 9.81f / (4 * kPi * kPi), 0.03f));
+    CNA_STUDIO_EXPECT(near(fixed.transform().position.y, 8.0f) && std::fabs(fixed.transform().rotation.w) > 0.9999f);
+    CNA_STUDIO_EXPECT(near(lift.transform().position.y, 5.0f) && near(lift.get<Joint>()->position(), -3.0f));
+    lift.get<Joint>()->motorSpeed = 2;
+    lift.get<Joint>()->motorForce = 50;
+    run(world, 1.0f);
+    CNA_STUDIO_EXPECT(near(lift.transform().position.y, 7.0f, 0.1f) && near(lift.transform().position.x, 4.0f));
+    run(world, 2.0f);
+    CNA_STUDIO_EXPECT(near(lift.transform().position.y, 9.0f));
+
+    // A wall that a behaviour moves takes them along.
+    beam.add<Listener>().each = [](Listener& one) { one.transform().position.x += 0.01f; };
+    run(world, 2.0f);
+    CNA_STUDIO_EXPECT(near(fixed.transform().position.x, 2.0f + 1.2f, 0.03f) && near(lift.transform().position.x, 5.2f, 0.03f));
+}
+
+CNA_STUDIO_TEST(JointsInAFlatWorldTurnInThePicture)
+{
+    World world{types(), CNA::Studio::SceneCoordinates::YDown};
+    Entity& arm = box(world, "Arm", {150, 100, 0}, {100, 10, 1}, true);
+    arm.add<Joint>().anchor = {-50, 0, 0};
+    arm.get<RigidBody>()->angularDrag = 3;
+    Entity& stuck = box(world, "Stuck", {400, 100, 0}, {40, 40, 1}, true);
+    stuck.add<Joint>().kind = JointKind::Fixed;
+    stuck.get<RigidBody>()->angularVelocity = {0, 0, 8};
+    Entity& lift = box(world, "Lift", {600, 100, 0}, {40, 40, 1}, true);
+    Joint& slider = lift.add<Joint>();
+    slider.kind = JointKind::Slider;
+    slider.motorSpeed = -50;
+    slider.motorForce = 5000;
+    run(world, 1.0f);
+    CNA_STUDIO_EXPECT(near(lift.transform().position.y, 50.0f, 2.0f) && near(lift.transform().position.x, 600.0f, 0.5f));
+    run(world, 9.0f);
+    CNA_STUDIO_EXPECT(near(arm.transform().position.x, 100.0f, 2.0f) && near(arm.transform().position.y, 150.0f, 1.0f));
+    CNA_STUDIO_EXPECT(near(arm.get<Joint>()->position(), 90.0f, 2.0f));
+    CNA_STUDIO_EXPECT(near(stuck.transform().position.y, 100.0f, 0.5f) && std::fabs(stuck.transform().rotation.w) > 0.9999f);
+}

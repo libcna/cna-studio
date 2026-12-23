@@ -23,6 +23,11 @@
 #include <Jolt/Physics/Collision/Shape/ScaledShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
+#include <Jolt/Physics/Constraints/DistanceConstraint.h>
+#include <Jolt/Physics/Constraints/FixedConstraint.h>
+#include <Jolt/Physics/Constraints/HingeConstraint.h>
+#include <Jolt/Physics/Constraints/PointConstraint.h>
+#include <Jolt/Physics/Constraints/SliderConstraint.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/RegisterTypes.h>
 
@@ -252,6 +257,21 @@ namespace CNA::Gameplay
             bool stepped = false;
         };
 
+        /** @brief Where a joint holds a body, from the body's position. */
+        struct Grip { JPH::Vec3 point = JPH::Vec3::sZero(), axis = JPH::Vec3::sAxisY(), normal = JPH::Vec3::sAxisX(); };
+        struct Bond
+        {
+            JPH::Ref<JPH::TwoBodyConstraint> constraint;
+            JPH::BodyID own, other;  ///< The other is invalid for the world itself.
+            std::vector<float> asked;  ///< What the grips were made from; they stay when a body is made anew.
+            std::vector<float> made;
+            Uuid otherEntity;
+            Grip ownGrip, otherGrip;
+            float distance = 0.0f;
+            bool collide = false;
+            std::uint64_t seen = 0;
+        };
+
         explicit Impl(World& of) : world(of), flat(!of.isYUp()), metres(flat ? 1.0f / kPixelsPerMetre : 1.0f), jobs(JPH::cMaxPhysicsJobs)
         {
             system.Init(65536, 0, 65536, 16384, layers, layerTrees, layerPairs);
@@ -263,13 +283,28 @@ namespace CNA::Gameplay
         }
         ~Impl() override
         {
+            for (auto& [id, bond] : bonds) { release(bond); }
             for (auto& [id, record] : records) { remove(*record); }
+        }
+
+        void release(Bond& bond)
+        {
+            if (bond.constraint == nullptr) { return; }
+            system.RemoveConstraint(bond.constraint);
+            bond.constraint = nullptr;
+            for (const JPH::BodyID& body : {bond.own, bond.other})
+            {
+                if (body.IsInvalid()) { continue; }
+                system.GetBodyInterface().InvalidateContactCache(body);
+                if (system.GetBodyInterface().GetMotionType(body) == JPH::EMotionType::Dynamic) { system.GetBodyInterface().ActivateBody(body); }
+            }
         }
 
         void remove(Record& record)
         {
             if (record.body.IsInvalid()) { return; }
             JPH::BodyInterface& bodies = system.GetBodyInterface();
+            for (auto& [id, bond] : bonds) { if (bond.own == record.body || bond.other == record.body) { release(bond); } }
             wakeAround(record.body);
             bodies.RemoveBody(record.body);
             bodies.DestroyBody(record.body);
@@ -482,6 +517,240 @@ namespace CNA::Gameplay
                 remove(*item.second);
                 return true;
             });
+            world.each<Joint>([this](Joint& joint) { if (!joint.broken_) { hold(joint); } });
+            std::erase_if(bonds, [&](auto& item) {
+                if (item.second.seen == pass) { return false; }
+                release(item.second);
+                return true;
+            });
+        }
+
+        void hold(Joint& joint)
+        {
+            const RigidBody* rigid = bodyAbove(joint.entity());
+            const auto own = rigid != nullptr ? records.find(rigid->entity().id()) : records.end();
+            if (own == records.end() || own->second->body.IsInvalid()) { return; }
+            JPH::BodyID otherBody;
+            if (joint.other.isSet())
+            {
+                const Entity* met = joint.other.get();
+                if (met == nullptr) { return; }  // Gone, and nothing holds to it.
+                const RigidBody* its = bodyAbove(*met);
+                const auto there = records.find(its != nullptr ? its->entity().id() : met->id());
+                if (there != records.end()) { otherBody = there->second->body; }
+                if (otherBody == own->second->body) { return; }
+            }
+            Bond& bond = bonds[joint.entity().id()];
+            bond.seen = pass;
+            bond.collide = joint.collide;
+
+            JPH::BodyInterface& bodies = system.GetBodyInterface();
+            const Studio::WorldTransform at = joint.transform().world();
+            const std::vector<float> asked{static_cast<float>(joint.kind), joint.anchor.x, joint.anchor.y, joint.anchor.z, joint.otherAnchor.x, joint.otherAnchor.y, joint.otherAnchor.z,
+                                           joint.axis.x, joint.axis.y, joint.axis.z, at.scale.x, at.scale.y, at.scale.z};
+            if (bond.constraint == nullptr && std::exchange(bond.made, {}).empty()) { bond.asked.clear(); }  // A new one, or a mended one.
+            if (bond.otherEntity != joint.other.id() || !same(bond.asked, asked))
+            {
+                bond.asked = asked;
+                bond.otherEntity = joint.other.id();
+                const Place here = placeOf(at, metres, flat);
+                const auto spot = [&](const Place& place, const Vector3& offset, const Vector3& scale) { return middleOf(Piece{{}, offset}, place, scale, metres, flat).position; };
+                const JPH::Vec3 point = spot(here, joint.anchor, at.scale);
+                JPH::Vec3 axis = (here.rotation * toJolt(joint.axis)).NormalizedOr(JPH::Vec3::sAxisY());
+                if (flat)
+                {
+                    axis.SetZ(0);
+                    axis = joint.kind == JointKind::Hinge ? JPH::Vec3::sAxisZ() : axis.NormalizedOr(JPH::Vec3::sAxisX());
+                }
+                JPH::Vec3 otherPoint = point;
+                if (joint.kind == JointKind::Distance)
+                {
+                    const Entity* met = joint.other.get();
+                    if (met != nullptr)
+                    {
+                        const Studio::WorldTransform there = met->transform().world();
+                        otherPoint = spot(placeOf(there, metres, flat), joint.otherAnchor, there.scale);
+                    }
+                    else { otherPoint = spot(here, joint.otherAnchor, at.scale); }
+                }
+                const auto grip = [&](const JPH::BodyID& body, JPH::Vec3Arg where) {
+                    JPH::Vec3 position = JPH::Vec3::sZero();
+                    JPH::Quat rotation = JPH::Quat::sIdentity();
+                    if (!body.IsInvalid()) { bodies.GetPositionAndRotation(body, position, rotation); }
+                    const JPH::Quat back = rotation.Conjugated();
+                    return Grip{back * (where - position), back * axis, back * axis.GetNormalizedPerpendicular()};
+                };
+                bond.ownGrip = grip(own->second->body, point);
+                bond.otherGrip = grip(otherBody, otherPoint);
+                bond.distance = (point - otherPoint).Length();
+                bond.made.clear();
+            }
+
+            const std::vector<float> wanted{joint.limited ? 1.0f : 0.0f, joint.lowest, joint.highest, joint.spring, joint.damping, joint.collide ? 1.0f : 0.0f};
+            if (bond.constraint == nullptr || bond.own != own->second->body || bond.other != otherBody || bond.made != wanted)
+            {
+                release(bond);
+                bond.own = own->second->body;
+                bond.other = otherBody;
+                bond.made = wanted;
+                bond.constraint = make(joint, bond);
+                if (bond.constraint == nullptr) { return; }
+                system.AddConstraint(bond.constraint);
+                bodies.InvalidateContactCache(bond.own);
+                if (!otherBody.IsInvalid()) { bodies.InvalidateContactCache(otherBody); }
+                bodies.ActivateConstraint(bond.constraint);
+            }
+
+            // The motor may change with every step.
+            const bool driven = joint.motorForce > 0.0f;
+            const auto drive = [&](auto& constraint, float speed) {
+                constraint.SetMotorState(driven ? JPH::EMotorState::Velocity : JPH::EMotorState::Off);
+                if (driven && speed != 0.0f) { bodies.ActivateConstraint(bond.constraint); }
+            };
+            if (joint.kind == JointKind::Hinge)
+            {
+                auto& hinge = *static_cast<JPH::HingeConstraint*>(bond.constraint.GetPtr());
+                hinge.GetMotorSettings().SetTorqueLimit(std::max(0.0f, joint.motorForce) * metres * metres);
+                hinge.SetTargetAngularVelocity(JPH::DegreesToRadians(joint.motorSpeed));
+                drive(hinge, joint.motorSpeed);
+            }
+            else if (joint.kind == JointKind::Slider)
+            {
+                auto& slider = *static_cast<JPH::SliderConstraint*>(bond.constraint.GetPtr());
+                slider.GetMotorSettings().SetForceLimit(std::max(0.0f, joint.motorForce) * metres);
+                slider.SetTargetVelocity(joint.motorSpeed * metres);
+                drive(slider, joint.motorSpeed);
+            }
+        }
+
+        /** @brief The other body is the first of the two, so that angles and ways count as this one goes. */
+        JPH::Ref<JPH::TwoBodyConstraint> make(const Joint& joint, const Bond& bond)
+        {
+            const JPH::BodyLockInterface& access = system.GetBodyLockInterfaceNoLock();
+            JPH::Body* own = access.TryGetBody(bond.own);
+            JPH::Body* other = bond.other.IsInvalid() ? &JPH::Body::sFixedToWorld : access.TryGetBody(bond.other);
+            if (own == nullptr || other == nullptr) { return nullptr; }
+            const JPH::Vec3 first = bond.otherGrip.point - other->GetShape()->GetCenterOfMass();
+            const JPH::Vec3 second = bond.ownGrip.point - own->GetShape()->GetCenterOfMass();
+            const JPH::SpringSettings spring{JPH::ESpringMode::FrequencyAndDamping, std::max(0.0f, joint.spring), std::max(0.0f, joint.damping)};
+            constexpr auto kLocal = JPH::EConstraintSpace::LocalToBodyCOM;
+            const float low = std::min(joint.lowest, joint.highest), high = std::max(joint.lowest, joint.highest);
+            switch (joint.kind)
+            {
+                case JointKind::Hinge:
+                {
+                    JPH::HingeConstraintSettings settings;
+                    settings.mSpace = kLocal;
+                    settings.mPoint1 = first;
+                    settings.mPoint2 = second;
+                    settings.mHingeAxis1 = bond.otherGrip.axis;
+                    settings.mHingeAxis2 = bond.ownGrip.axis;
+                    settings.mNormalAxis1 = bond.otherGrip.normal;
+                    settings.mNormalAxis2 = bond.ownGrip.normal;
+                    settings.mLimitsSpringSettings = spring;
+                    if (joint.limited)
+                    {
+                        settings.mLimitsMin = std::clamp(JPH::DegreesToRadians(low), -JPH::JPH_PI, 0.0f);
+                        settings.mLimitsMax = std::clamp(JPH::DegreesToRadians(high), 0.0f, JPH::JPH_PI);
+                    }
+                    return settings.Create(*other, *own);
+                }
+                case JointKind::Slider:
+                {
+                    JPH::SliderConstraintSettings settings;
+                    settings.mSpace = kLocal;
+                    settings.mPoint1 = first;
+                    settings.mPoint2 = second;
+                    settings.mSliderAxis1 = bond.otherGrip.axis;
+                    settings.mSliderAxis2 = bond.ownGrip.axis;
+                    settings.mNormalAxis1 = bond.otherGrip.normal;
+                    settings.mNormalAxis2 = bond.ownGrip.normal;
+                    settings.mLimitsSpringSettings = spring;
+                    if (joint.limited)
+                    {
+                        settings.mLimitsMin = std::min(low, 0.0f) * metres;
+                        settings.mLimitsMax = std::max(high, 0.0f) * metres;
+                    }
+                    return settings.Create(*other, *own);
+                }
+                case JointKind::Fixed:
+                {
+                    JPH::FixedConstraintSettings settings;
+                    settings.mSpace = kLocal;
+                    settings.mPoint1 = first;
+                    settings.mPoint2 = second;
+                    settings.mAxisX1 = bond.otherGrip.axis;
+                    settings.mAxisX2 = bond.ownGrip.axis;
+                    settings.mAxisY1 = bond.otherGrip.normal;
+                    settings.mAxisY2 = bond.ownGrip.normal;
+                    return settings.Create(*other, *own);
+                }
+                case JointKind::Distance:
+                {
+                    JPH::DistanceConstraintSettings settings;
+                    settings.mSpace = kLocal;
+                    settings.mPoint1 = first;
+                    settings.mPoint2 = second;
+                    settings.mMinDistance = joint.limited ? std::max(0.0f, low) * metres : bond.distance;
+                    settings.mMaxDistance = joint.limited ? std::max(0.0f, high) * metres : bond.distance;
+                    settings.mLimitsSpringSettings = spring;
+                    return settings.Create(*other, *own);
+                }
+                case JointKind::Ball: break;
+            }
+            JPH::PointConstraintSettings settings;
+            settings.mSpace = kLocal;
+            settings.mPoint1 = first;
+            settings.mPoint2 = second;
+            return settings.Create(*other, *own);
+        }
+
+        /** @brief What the last step did to the joints: where they are, and whether they held. */
+        void look(float seconds)
+        {
+            for (auto& [id, bond] : bonds)
+            {
+                const Entity* entity = world.find(id);
+                Joint* joint = entity != nullptr ? entity->get<Joint>() : nullptr;
+                if (joint == nullptr || bond.constraint == nullptr) { continue; }
+                float pull = 0.0f;
+                switch (bond.constraint->GetSubType())
+                {
+                    case JPH::EConstraintSubType::Hinge:
+                    {
+                        const auto& hinge = *static_cast<const JPH::HingeConstraint*>(bond.constraint.GetPtr());
+                        joint->position_ = JPH::RadiansToDegrees(hinge.GetCurrentAngle());
+                        pull = hinge.GetTotalLambdaPosition().Length();
+                        break;
+                    }
+                    case JPH::EConstraintSubType::Slider:
+                    {
+                        const auto& slider = *static_cast<const JPH::SliderConstraint*>(bond.constraint.GetPtr());
+                        joint->position_ = slider.GetCurrentPosition() / metres;
+                        const auto across = slider.GetTotalLambdaPosition();
+                        pull = JPH::Vec3{across[0], across[1], slider.GetTotalLambdaPositionLimits()}.Length();
+                        break;
+                    }
+                    case JPH::EConstraintSubType::Fixed: pull = static_cast<const JPH::FixedConstraint*>(bond.constraint.GetPtr())->GetTotalLambdaPosition().Length(); break;
+                    case JPH::EConstraintSubType::Distance: pull = std::fabs(static_cast<const JPH::DistanceConstraint*>(bond.constraint.GetPtr())->GetTotalLambdaPosition()); break;
+                    case JPH::EConstraintSubType::Point: pull = static_cast<const JPH::PointConstraint*>(bond.constraint.GetPtr())->GetTotalLambdaPosition().Length(); break;
+                    default: break;
+                }
+                if (joint->breakForce > 0.0f && pull / seconds / metres > joint->breakForce)
+                {
+                    joint->broken_ = true;
+                    release(bond);
+                    bond.made.clear();
+                }
+            }
+        }
+
+        [[nodiscard]] bool joined(const JPH::BodyID& a, const JPH::BodyID& b) const
+        {
+            return std::ranges::any_of(bonds, [&](const auto& item) {
+                const Bond& bond = item.second;
+                return bond.constraint != nullptr && !bond.collide && ((bond.own == a && bond.other == b) || (bond.own == b && bond.other == a));
+            });
         }
 
         void step(float seconds)
@@ -513,6 +782,8 @@ namespace CNA::Gameplay
             {
                 world.log(LogLevel::Error, "Too many things touch each other at once; some pass through.");
             }
+
+            look(seconds);
 
             // A body at rest falls asleep and Jolt says no more of it, though it touches what it touched.
             const auto awake = [&](const Record& record) { return bodies.IsActive(record.body); };
@@ -642,6 +913,7 @@ namespace CNA::Gameplay
         JPH::ValidateResult OnContactValidate(const JPH::Body& a, const JPH::Body& b, JPH::RVec3Arg, const JPH::CollideShapeResult& where) override
         {
             if (recordOf(a).surfaces.empty() || recordOf(b).surfaces.empty()) { return JPH::ValidateResult::RejectAllContactsForThisBodyPair; }
+            if (joined(a.GetID(), b.GetID())) { return JPH::ValidateResult::RejectAllContactsForThisBodyPair; }
             if (world.separateLayers_.empty()) { return JPH::ValidateResult::AcceptAllContactsForThisBodyPair; }
             const Surface* one = surfaceOf(a, where.mSubShapeID1);
             const Surface* other = surfaceOf(b, where.mSubShapeID2);
@@ -676,6 +948,7 @@ namespace CNA::Gameplay
         JPH::JobSystemSingleThreaded jobs;
         JPH::PhysicsSystem system;
         std::unordered_map<Uuid, std::unique_ptr<Record>> records;
+        std::map<Uuid, Bond> bonds;  ///< By the entity of the joint, in an order that is the same each time.
         World::Touches touching;
         std::uint64_t pass = 0;
         bool toldFull = false;

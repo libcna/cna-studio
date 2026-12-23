@@ -46,6 +46,7 @@ namespace CNA::Studio
         inline constexpr const char* kModelCollider = "CNA.ModelCollider";
         /** @brief What makes an entity fall, and be pushed by others. */
         inline constexpr const char* kRigidBody = "CNA.RigidBody";
+        inline constexpr const char* kJoint = "CNA.Joint";
     }
 
     /**

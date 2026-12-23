@@ -470,10 +470,10 @@ namespace
 
         hand.click("add-component");
         hand.clickText("Physics");
-        hand.click("add/CNA.RigidBody");
-        hand.until("a body is added with a shape", [&] {
+        hand.click("add/CNA.Joint");
+        hand.until("a joint is added with a body and its shape", [&] {
             const StudioEntity* cube = named(editor, "Cube");
-            return cube->findComponent(BuiltinComponentIds::kRigidBody) != nullptr && cube->findComponent(BuiltinComponentIds::kBoxCollider) != nullptr;
+            return cube->findComponent(BuiltinComponentIds::kJoint) != nullptr && cube->findComponent(BuiltinComponentIds::kRigidBody) != nullptr && cube->findComponent(BuiltinComponentIds::kBoxCollider) != nullptr;
         });
         hand.frames(5);
         hand.shoot("body");

@@ -448,6 +448,37 @@ namespace CNA::Studio
             return descriptor;
         }
 
+        ComponentDescriptor makeJoint()
+        {
+            ComponentDescriptor descriptor;
+            descriptor.typeId = BuiltinComponentIds::kJoint;
+            descriptor.displayName = "Joint";
+            descriptor.category = "Physics";
+            PropertyDescriptor kind = makeProperty("kind", "Kind", PropertyType::Enum, PropertyValue{PropertyValue::EnumValue{"Hinge"}},
+                                                   "What it lets the entity do: turn about the axis, turn any way, nothing, move along the axis, or keep its distance.");
+            kind.enumOptions = {"Hinge", "Ball", "Fixed", "Slider", "Distance"};
+            PropertyDescriptor damping = makeProperty("damping", "Damping", PropertyType::Float, PropertyValue{0.5f}, "How soon the spring comes to rest: 0 never, 1 without swinging.");
+            damping.minimum = 0.0;
+            damping.maximum = 1.0;
+            descriptor.properties = {
+                std::move(kind),
+                makeProperty("other", "Joined To", PropertyType::EntityReference, PropertyValue{PropertyValue::EntityReference{}}, "What it is joined to, which needs a collider or a Rigid Body. Nothing: the place where it is when the game begins."),
+                makeProperty("anchor", "Anchor", PropertyType::Vector3, PropertyValue{StudioVector3{}}, "Where on this entity, from its position."),
+                makeProperty("otherAnchor", "Other Anchor", PropertyType::Vector3, PropertyValue{StudioVector3{}}, "Of a Distance: where on the other, from its position."),
+                makeProperty("axis", "Axis", PropertyType::Vector3, PropertyValue{StudioVector3{0.0f, 1.0f, 0.0f}}, "What a Hinge turns about and a Slider moves along, as the entity is turned. A Hinge in a 2D scene turns in the picture."),
+                makeProperty("limited", "Limited", PropertyType::Boolean, PropertyValue{false}, "Not further than from Lowest to Highest. A Distance without limits stays as long as it is."),
+                makeProperty("lowest", "Lowest", PropertyType::Float, PropertyValue{0.0f}, "Degrees of a Hinge and units of a Slider from where it begins, or the shortest Distance."),
+                makeProperty("highest", "Highest", PropertyType::Float, PropertyValue{90.0f}, "Degrees of a Hinge and units of a Slider from where it begins, or the longest Distance."),
+                makeProperty("motorSpeed", "Motor Speed", PropertyType::Float, PropertyValue{0.0f}, "Degrees or units per second that a Hinge or a Slider is driven at."),
+                makeProperty("motorForce", "Motor Force", PropertyType::Float, PropertyValue{0.0f}, "How strongly at most. 0 is no motor; with a speed of 0 it brakes."),
+                makeProperty("spring", "Spring", PropertyType::Float, PropertyValue{0.0f}, "How often a second it swings back from its limits or its length. 0 is hard."),
+                std::move(damping),
+                makeProperty("breakForce", "Break Force", PropertyType::Float, PropertyValue{0.0f}, "It breaks when it has to hold more than this. 0 never does."),
+                makeProperty("collide", "Collide", PropertyType::Boolean, PropertyValue{false}, "Whether the two still touch each other."),
+            };
+            return descriptor;
+        }
+
         ComponentDescriptor makeLight()
         {
             ComponentDescriptor descriptor;
@@ -703,6 +734,7 @@ namespace CNA::Studio
         registry.registerComponent(makeTilemapCollider());
         registry.registerComponent(makeModelCollider());
         registry.registerComponent(makeRigidBody());
+        registry.registerComponent(makeJoint());
         registry.registerComponent(makeLight());
         registry.registerComponent(makeTags());
         registry.registerComponent(makeTilemap());

@@ -37,6 +37,7 @@ namespace CNA::Studio::Editor
         constexpr Color kBox{92, 176, 168, 255};
         constexpr Color kCollider{120, 230, 110, 255};
         constexpr Color kTrigger{110, 210, 240, 255};
+        constexpr Color kJoint{250, 200, 90, 255};
         constexpr Color kEdge{20, 24, 30, 255};
         constexpr Color kNormal{110, 190, 255, 255};
         constexpr Color kAlsoSelected{200, 130, 40, 255};
@@ -794,6 +795,27 @@ namespace CNA::Studio::Editor
         const bool flat = !world_->isYUp();
         for (const std::unique_ptr<Component>& component : entity.components())
         {
+            if (const auto* joint = dynamic_cast<const Joint*>(component.get()))
+            {
+                const auto spot = [](const Studio::WorldTransform& of, const Vector3& p) { return of.position + rotate(of.rotation, {p.x * of.scale.x, p.y * of.scale.y, p.z * of.scale.z}); };
+                const Vector3 held = spot(at, joint->anchor);
+                const float size = flat ? 24.0f : 0.5f;
+                const auto line = [&](const Vector3& from, const Vector3& to) { lines.push_back({toRender(*world_, from), toRender(*world_, to), kJoint, true}); };
+                const Entity* other = joint->other.get();
+                if (joint->kind == JointKind::Distance)
+                {
+                    line(held, other != nullptr ? spot(other->transform().world(), joint->otherAnchor) : spot(at, joint->otherAnchor));
+                    continue;
+                }
+                if (joint->kind == JointKind::Slider || (joint->kind == JointKind::Hinge && !flat))
+                {
+                    const Vector3 along = normalize(rotate(at.rotation, joint->axis)) * size;
+                    line(held - along, held + along);
+                }
+                for (const Vector3& way : {Vector3{1, 0, 0}, Vector3{0, 1, 0}, Vector3{0, 0, 1}}) { line(held - way * (size * 0.2f), held + way * (size * 0.2f)); }
+                if (other != nullptr) { line(held, other->transform().world().position); }
+                continue;
+            }
             // As gameplay/src/Physics.cpp makes the shapes: what is round stays round.
             const auto* collider = dynamic_cast<const Collider*>(component.get());
             if (collider == nullptr) { continue; }

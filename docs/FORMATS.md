@@ -123,6 +123,11 @@ layer therefore leaves entities holding a name that is no longer offered — and
 way on purpose. Which of the remaining layers the user meant is their decision, not Studio's, so
 the Validation panel reports it (`unknown-enum-value`) instead.
 
+### `separateLayers`
+
+Pairs of layer names, `[["Shots", "Player"]]`, whose colliders pass through each other. Both may be the same. Every
+other pair collides. Written only when there is one; players before it ignore it.
+
 ### `kind`
 
 This field is how CNA avoids becoming a mandatory engine.
