@@ -118,6 +118,21 @@ A `Joint` is steered by its fields: `motorSpeed` opens a door, `position()` tell
 `other = EntityRef{hook}` ties a rope. `isBroken()` says that it tore. `world().setLayersCollide("Ghosts", "Walls",
 false)` changes for this scene what the project says about layers.
 
+A `Vehicle` is driven the same way:
+
+```cpp
+void Driver::onUpdate(float)
+{
+    Vehicle& car = *entity().get<Vehicle>();
+    car.throttle = input().axis("MoveY");   // -1 to 1; it brakes before it goes the other way
+    car.steering = input().axis("MoveX");
+    car.handBrake = input().isDown("Jump") ? 1.0f : 0.0f;
+}
+```
+
+`speed()`, `engine()` and `gear()` tell what its sound should be, and `sliding()` of a `Wheel` when its tyre leaves smoke
+at `groundPoint()`. The game moves the entities of the wheels itself.
+
 A body with `smooth` set is also moved between two fixed steps: `onUpdate` then sees where it is by now.
 
 A `ParticleEmitter` can be made in code as well, and `emit(20)` lets twenty more begin at once; the dust in

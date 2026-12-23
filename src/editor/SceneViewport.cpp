@@ -816,6 +816,21 @@ namespace CNA::Studio::Editor
                 if (other != nullptr) { line(held, other->transform().world().position); }
                 continue;
             }
+            if (const auto* wheel = dynamic_cast<const Wheel*>(component.get()))
+            {
+                const Wheel::Size size = wheel->size();
+                const Vector3 up{0.0f, flat ? -1.0f : 1.0f, 0.0f};
+                const Vector3 ahead = normalize(cross(up, size.axle)), high = normalize(cross(size.axle, ahead));
+                const auto line = [&](const Vector3& from, const Vector3& to) { lines.push_back({toRender(*world_, at.position + from), toRender(*world_, at.position + to), kJoint, true}); };
+                for (const float side : flat ? std::vector<float>{0.0f} : std::vector<float>{-0.5f, 0.5f})
+                {
+                    const auto point = [&](int i) { const float angle = 2.0f * kPi * static_cast<float>(i) / kCircleSegments; return size.axle * (side * size.width) + ahead * (size.radius * std::cos(angle)) + high * (size.radius * std::sin(angle)); };
+                    for (int i = 0; i < kCircleSegments; ++i) { line(point(i), point(i + 1)); }
+                }
+                line(up * -wheel->travel, up * wheel->travel);
+                for (const float end : {-1.0f, 1.0f}) { line(up * (end * wheel->travel) - ahead * (size.radius * 0.2f), up * (end * wheel->travel) + ahead * (size.radius * 0.2f)); }
+                continue;
+            }
             // As gameplay/src/Physics.cpp makes the shapes: what is round stays round.
             const auto* collider = dynamic_cast<const Collider*>(component.get());
             if (collider == nullptr) { continue; }

@@ -949,3 +949,260 @@ CNA_STUDIO_TEST(AWallThatMovesPushesACharacterAndASmoothOneIsShownBetweenSteps)
     }
     CNA_STUDIO_EXPECT(even && near(last - from, 0.5f, 0.02f));
 }
+
+namespace
+{
+    /** @brief A car that looks to -Z, with its wheels on the ground when it stands at a height of 0.8. */
+    Entity& car(World& world, Vector3 at)
+    {
+        Entity& chassis = box(world, "Car", at, {1.6f, 0.5f, 3.6f}, true);
+        chassis.get<RigidBody>()->mass = 1200.0f;
+        Vehicle& vehicle = chassis.add<Vehicle>();
+        vehicle.centerOfMass = {0, -0.3f, 0};
+        for (const auto& [name, x, z] : {std::tuple{"FrontLeft", -0.8f, -1.3f}, {"FrontRight", 0.8f, -1.3f}, {"BackLeft", -0.8f, 1.1f}, {"BackRight", 0.8f, 1.1f}})
+        {
+            Entity& entity = world.createEntity(name, &chassis);
+            entity.transform().position = {x, -0.45f, z};
+            // A cylinder on its side, which stands along Y as it is made.
+            entity.transform().rotation = CNA::Studio::quaternionFromZRotation(1.5707963f);
+            entity.transform().scale = {0.7f, 0.2f, 0.7f};
+            Wheel& wheel = entity.add<Wheel>();
+            wheel.radius = 0.5f;
+            wheel.width = 1.0f;
+            wheel.steer = z < 0.0f ? 30.0f : 0.0f;
+            wheel.handBrake = z > 0.0f;
+        }
+        return chassis;
+    }
+    Entity& road(World& world)
+    {
+        Entity& ground = box(world, "Road", {0, -0.5f, 0}, {2000, 1, 2000}, false);
+        ground.get<BoxCollider>()->friction = 1.0f;
+        return ground;
+    }
+    float heading(const Entity& entity) { const Vector3 to = entity.transform().forward(); return std::atan2(to.x, -to.z) * 57.29578f; }
+}
+
+CNA_STUDIO_TEST(AVehicleStandsAsItWasPutAndRolls)
+{
+    told.clear();
+    World world{types()};
+    road(world);
+    Entity& entity = car(world, {0, 0.8f, 0});
+    entity.add<Listener>();
+    Vehicle& vehicle = *entity.get<Vehicle>();
+    Entity& front = *world.find("FrontLeft");
+    CNA_STUDIO_EXPECT(near(front.get<Wheel>()->size().radius, 0.35f, 0.001f) && near(front.get<Wheel>()->size().width, 0.2f, 0.001f));
+    run(world, 3.0f);
+    // The wheels are not in the middle, and yet it stands level, and still.
+    CNA_STUDIO_EXPECT(near(entity.transform().position.y, 0.8f, 0.01f) && near(entity.transform().position.z, 0.0f, 0.02f) && entity.transform().up().y > 0.9999f);
+    CNA_STUDIO_EXPECT(near(front.transform().position.y, -0.45f, 0.01f) && near(front.transform().position.x, -0.8f, 0.001f));
+    CNA_STUDIO_EXPECT(front.get<Wheel>()->onGround() && near(front.get<Wheel>()->groundPoint().y, 0.0f, 0.02f) && entity.get<RigidBody>()->onGround());
+    CNA_STUDIO_EXPECT(vehicle.gear() == 0 && near(vehicle.speed(), 0.0f));
+    CNA_STUDIO_EXPECT_EQ(news(), std::string{"Car+Road"});
+
+    vehicle.throttle = 1.0f;
+    const Quaternion before = front.transform().rotation;
+    run(world, 1.0f);
+    CNA_STUDIO_EXPECT(vehicle.speed() > 5.0f && vehicle.speed() < 9.0f && vehicle.gear() >= 1 && vehicle.engine() > 0.1f);
+    CNA_STUDIO_EXPECT(near(vehicle.speed(), -entity.get<RigidBody>()->velocity.z, 0.05f) && entity.transform().position.z < -2.0f);
+    CNA_STUDIO_EXPECT(!(front.transform().rotation == before) && near(std::fabs(rotate(front.transform().rotation, {0, 1, 0}).x), 1.0f, 0.001f));
+
+    vehicle.throttle = 0.0f;
+    vehicle.brake = 1.0f;
+    const float speed = vehicle.speed(), from = entity.transform().position.z;
+    run(world, 3.0f);
+    const float way = from - entity.transform().position.z;
+    CNA_STUDIO_EXPECT(near(vehicle.speed(), 0.0f, 0.02f) && near(way, speed * speed / 20.0f, 0.15f * speed));
+}
+
+CNA_STUDIO_TEST(AVehicleReachesItsTopSpeedAndGoesBackwards)
+{
+    World world{types()};
+    road(world);
+    Entity& entity = car(world, {0, 0.8f, 0});
+    Vehicle& vehicle = *entity.get<Vehicle>();
+    vehicle.topSpeed = 15.0f;
+    vehicle.throttle = 1.0f;
+    run(world, 15.0f);
+    CNA_STUDIO_EXPECT(near(vehicle.speed(), 15.0f, 0.8f) && vehicle.gear() == 5);
+    CNA_STUDIO_EXPECT(near(heading(entity), 0.0f, 0.5f) && near(entity.transform().position.x, 0.0f, 0.5f));
+    // It brakes first.
+    vehicle.throttle = -1.0f;
+    run(world, 1.0f);
+    CNA_STUDIO_EXPECT(vehicle.speed() > 2.0f && vehicle.speed() < 9.0f);
+    run(world, 8.0f);
+    CNA_STUDIO_EXPECT(vehicle.speed() < -2.5f && vehicle.speed() > -5.0f && vehicle.gear() == -1);
+}
+
+CNA_STUDIO_TEST(AVehicleTurnsWhereItIsSteeredAndSlidesOnIce)
+{
+    World world{types()};
+    Entity& ground = road(world);
+    Entity& entity = car(world, {0, 0.8f, 0});
+    Vehicle& vehicle = *entity.get<Vehicle>();
+    vehicle.throttle = 0.4f;
+    vehicle.steering = 1.0f;
+    run(world, 1.5f);
+    CNA_STUDIO_EXPECT(heading(entity) > 15.0f && entity.transform().position.x > 0.2f);
+    // Seen from above, the front wheels are turned and the back ones are not.
+    const auto turned = [&](const char* name) { const Vector3 axle = rotate(world.find(name)->transform().rotation, {0, 1, 0}); return std::atan2(axle.z, axle.x) * 57.29578f; };
+    CNA_STUDIO_EXPECT(near(std::fabs(std::remainder(turned("FrontLeft"), 180.0f)), 30.0f, 1.0f) && near(std::fabs(std::remainder(turned("BackLeft"), 180.0f)), 0.0f, 1.0f));
+
+    Entity& other = car(world, {50, 0.8f, 0});
+    Vehicle& skater = *other.get<Vehicle>();
+    run(world, 0.5f);
+    ground.get<BoxCollider>()->friction = 0.0f;
+    skater.throttle = 1.0f;
+    run(world, 1.0f);
+    CNA_STUDIO_EXPECT(near(skater.speed(), 0.0f, 0.1f) && world.entities().size() == 11);
+    float slides = 0.0f;
+    world.each<Wheel>([&](const Wheel& wheel) { if (wheel.entity().parent() == &other) { slides = std::max(slides, wheel.sliding()); } });
+    CNA_STUDIO_EXPECT(slides > 3.0f);
+}
+
+CNA_STUDIO_TEST(TheHandBrakeHoldsAVehicleOnASlope)
+{
+    World world{types()};
+    Entity& slope = box(world, "Slope", {}, {40, 1, 400}, false);
+    slope.transform().rotation = axisAngle({1, 0, 0}, 0.2f);  // Up to where the car looks.
+    slope.get<BoxCollider>()->friction = 1.0f;
+    Entity& entity = car(world, rotate(slope.transform().rotation, {0, 1.3f, 0}));
+    entity.transform().rotation = slope.transform().rotation;
+    entity.get<Vehicle>()->handBrake = 1.0f;
+    const Vector3 at = entity.transform().position;
+    run(world, 3.0f);
+    CNA_STUDIO_EXPECT(length(entity.transform().position - at) < 0.15f);
+    entity.get<Vehicle>()->handBrake = 0.0f;
+    run(world, 2.0f);
+    CNA_STUDIO_EXPECT(length(entity.transform().position - at) > 2.0f && entity.get<Vehicle>()->speed() < -2.0f);
+}
+
+CNA_STUDIO_TEST(WheelsMeetWhatTheirVehicleMeets)
+{
+    World world{types()};
+    world.setLayersCollide("Ghosts", "Cars", false);
+    road(world);
+    Entity& entity = car(world, {0, 0.8f, 0});
+    entity.add<Layer>().layer = "Cars";
+    // What turns with a wheel is no part of the body.
+    Entity& hub = world.createEntity("Hub", world.find("FrontLeft"));
+    hub.add<BoxCollider>().size = {3, 3, 3};
+    Entity& ghost = box(world, "Ghost", {0, 0.1f, -4}, {4, 0.2f, 1}, false);
+    ghost.add<Layer>().layer = "Ghosts";
+    box(world, "Zone", {0, 0.1f, -8}, {4, 0.2f, 1}, false).get<BoxCollider>()->trigger = true;
+    Entity& bump = box(world, "Bump", {0, 0.05f, -20}, {4, 0.1f, 1}, false);
+    float highest = 0.0f, lifted = -1.0f;
+    entity.add<Listener>().each = [&](Listener& self) {
+        const float ahead = self.transform().position.z;
+        if (ahead > -15.0f) { highest = std::max(highest, std::fabs(self.transform().position.y - 0.8f)); }
+        lifted = std::max(lifted, world.find("FrontLeft")->transform().position.y);
+    };
+    entity.get<Vehicle>()->throttle = 0.5f;
+    run(world, 5.0f);
+    CNA_STUDIO_EXPECT(entity.transform().position.z < bump.transform().position.z - 3.0f && highest < 0.06f);
+    CNA_STUDIO_EXPECT(lifted > -0.42f);  // The spring gave way.
+}
+
+CNA_STUDIO_TEST(AVehicleCanRollOverUnlessItMayNot)
+{
+    for (const float lean : {180.0f, 30.0f})
+    {
+        World world{types()};
+        road(world);
+        Entity& entity = car(world, {0, 1.0f, 0});
+        entity.get<Vehicle>()->steepestLean = lean;
+        entity.get<RigidBody>()->angularVelocity = {0, 0, 7.0f};
+        entity.get<RigidBody>()->velocity = {0, 6.0f, 0};
+        float worst = 1.0f;
+        entity.add<Listener>().each = [&](Listener& self) { worst = std::min(worst, self.transform().up().y); };
+        run(world, 4.0f);
+        CNA_STUDIO_EXPECT(lean > 90.0f ? worst < -0.5f : worst > 0.8f && entity.transform().up().y > 0.99f);
+    }
+}
+
+CNA_STUDIO_TEST(WhatChangesAboutAVehicleCountsAtOnceAndASmoothOneIsShownBetweenSteps)
+{
+    World world{types()};
+    road(world);
+    Entity& entity = car(world, {0, 0.8f, 0});
+    Vehicle& vehicle = *entity.get<Vehicle>();
+    vehicle.throttle = 1.0f;
+    run(world, 2.0f);
+    const float speed = vehicle.speed();
+    const int gear = vehicle.gear();
+    world.each<Wheel>([](Wheel& wheel) { wheel.spring = 3.0f; });
+    run(world, kStep);
+    CNA_STUDIO_EXPECT(near(vehicle.speed(), speed, 0.3f) && vehicle.gear() == gear);
+
+    entity.get<RigidBody>()->smooth = true;
+    vehicle.throttle = 0.0f;
+    run(world, 0.5f);
+    Entity& wheel = *world.find("BackLeft");
+    float last = entity.transform().position.z;
+    Quaternion faced = wheel.transform().rotation;
+    bool even = true;
+    for (int i = 0; i < 20; ++i)  // 240 pictures a second.
+    {
+        world.advance(kStep / 4);
+        const float gone = last - entity.transform().position.z;
+        const Quaternion& now = wheel.transform().rotation;
+        const float turned = 2.0f * std::acos(std::min(1.0f, std::fabs(now.x * faced.x + now.y * faced.y + now.z * faced.z + now.w * faced.w)));
+        even = even && gone > 0.0f && near(turned, gone / 0.35f, 0.02f);
+        last = entity.transform().position.z;
+        faced = now;
+    }
+    CNA_STUDIO_EXPECT(even);
+
+    // Without a wheel it lies on its side of the road; a vehicle that is no more is a box.
+    entity.remove(vehicle);
+    run(world, 3.0f);
+    CNA_STUDIO_EXPECT(near(entity.transform().position.y, 0.25f, 0.03f));
+}
+
+CNA_STUDIO_TEST(AVehicleInAFlatWorldDrivesToTheRight)
+{
+    World world{types(), CNA::Studio::SceneCoordinates::YDown};
+    box(world, "Road", {0, 116, 0}, {40000, 32, 1}, false).get<BoxCollider>()->friction = 1.0f;
+    Entity& entity = box(world, "Cart", {0, 70, 5}, {120, 20, 1}, true);
+    entity.get<RigidBody>()->mass = 5.0f;
+    Vehicle& vehicle = entity.add<Vehicle>();
+    vehicle.topSpeed = 600.0f;
+    vehicle.acceleration = 200.0f;
+    vehicle.braking = 300.0f;
+    vehicle.centerOfMass = {0, 10, 0};
+    for (const float x : {-40.0f, 40.0f})
+    {
+        Entity& wheel = world.createEntity(x < 0.0f ? "Back" : "Front", &entity);
+        wheel.transform().position = {x, 14, 0};
+        Wheel& its = wheel.add<Wheel>();
+        its.radius = 16;
+        its.travel = 6;
+    }
+    run(world, 2.0f);
+    CNA_STUDIO_EXPECT(near(entity.transform().position.y, 70.0f, 0.5f) && near(entity.transform().position.x, 0.0f, 1.0f) && near(entity.transform().position.z, 5.0f, 0.001f));
+    vehicle.throttle = 1.0f;
+    run(world, 1.5f);
+    CNA_STUDIO_EXPECT(vehicle.speed() > 120.0f && vehicle.speed() < 320.0f && entity.transform().position.x > 80.0f);
+    CNA_STUDIO_EXPECT(near(world.find("Front")->transform().position.x, 40.0f, 0.5f) && near(world.find("Front")->transform().position.y, 14.0f, 6.0f));
+    const float angle = CNA::Studio::zRotationOf(world.find("Front")->transform().rotation);
+    world.advance(kStep);
+    const float turned = std::remainder(CNA::Studio::zRotationOf(world.find("Front")->transform().rotation) - angle, 6.2831853f);
+    CNA_STUDIO_EXPECT(near(turned, vehicle.speed() * kStep / 16.0f, 0.05f));  // Clockwise as one sees it: to the right.
+    CNA_STUDIO_EXPECT(near(entity.transform().position.z, 5.0f, 0.001f));
+}
+
+CNA_STUDIO_TEST(AWheelWithoutAVehicleSaysSoOnce)
+{
+    World world{types()};
+    std::vector<std::string> said;
+    world.setLogSink([&](LogLevel, const std::string& text) { said.push_back(text); });
+    road(world);
+    box(world, "Crate", {5, 2, 0}, {1, 1, 1}, true);
+    world.createEntity("Loose").add<Wheel>();
+    Entity& hull = world.createEntity("Hull");
+    hull.add<Vehicle>();
+    world.createEntity("Its", &hull).add<Wheel>();
+    run(world, 0.5f);
+    CNA_STUDIO_EXPECT(said.size() == 2 && said[0].find("Hull") != std::string::npos && said[1].find("Loose") != std::string::npos);
+}

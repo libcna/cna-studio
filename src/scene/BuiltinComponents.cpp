@@ -499,6 +499,51 @@ namespace CNA::Studio
             return descriptor;
         }
 
+        ComponentDescriptor makeVehicle()
+        {
+            ComponentDescriptor descriptor;
+            descriptor.typeId = BuiltinComponentIds::kVehicle;
+            descriptor.displayName = "Vehicle";
+            descriptor.category = "Physics";
+            PropertyDescriptor lean = makeProperty("steepestLean", "Steepest Lean", PropertyType::Float, PropertyValue{180.0f}, "Degrees it can lean at most. 180 lets it roll over.");
+            lean.minimum = 0.0;
+            lean.maximum = 180.0;
+            descriptor.properties = {
+                makeProperty("topSpeed", "Top Speed", PropertyType::Float, PropertyValue{30.0f}, "Units per second on level ground. Backwards it reaches a quarter of it."),
+                makeProperty("acceleration", "Acceleration", PropertyType::Float, PropertyValue{8.0f}, "How much faster it gets in a second at the start, whatever its mass. Tyres that slip give less."),
+                makeProperty("braking", "Braking", PropertyType::Float, PropertyValue{10.0f}, "How much slower the brakes make it in a second. Tyres that slip give less."),
+                makeProperty("centerOfMass", "Center Of Mass", PropertyType::Vector3, PropertyValue{StudioVector3{}}, "Where its weight is, from the middle of its colliders. The lower, the harder it is to tip over."),
+                std::move(lean),
+            };
+            return descriptor;
+        }
+
+        ComponentDescriptor makeWheel()
+        {
+            ComponentDescriptor descriptor;
+            descriptor.typeId = BuiltinComponentIds::kWheel;
+            descriptor.displayName = "Wheel";
+            descriptor.category = "Physics";
+            PropertyDescriptor steer = makeProperty("steer", "Steer", PropertyType::Float, PropertyValue{0.0f}, "Degrees it turns to a side at most. 0 does not steer, and less than 0 steers the other way.");
+            steer.minimum = -80.0;
+            steer.maximum = 80.0;
+            PropertyDescriptor damping = makeProperty("damping", "Damping", PropertyType::Float, PropertyValue{0.5f}, "How soon the spring comes to rest: 0 never, 1 without swinging.");
+            damping.minimum = 0.0;
+            damping.maximum = 1.0;
+            descriptor.properties = {
+                makeProperty("radius", "Radius", PropertyType::Float, PropertyValue{0.35f}, "Before the Transform's scale."),
+                makeProperty("width", "Width", PropertyType::Float, PropertyValue{0.2f}, "Before the Transform's scale."),
+                std::move(steer),
+                makeProperty("driven", "Driven", PropertyType::Boolean, PropertyValue{true}, "Whether the engine turns it."),
+                makeProperty("handBrake", "Hand Brake", PropertyType::Boolean, PropertyValue{false}, "Whether the hand brake locks it."),
+                makeProperty("grip", "Grip", PropertyType::Float, PropertyValue{1.0f}, "How well the tyre holds. The friction of the ground's collider counts as well."),
+                makeProperty("travel", "Travel", PropertyType::Float, PropertyValue{0.15f}, "How far it can move up and down from where it stands."),
+                makeProperty("spring", "Spring", PropertyType::Float, PropertyValue{1.8f}, "How often a second the vehicle would swing on it: 1 is soft, 3 is hard."),
+                std::move(damping),
+            };
+            return descriptor;
+        }
+
         ComponentDescriptor makeLight()
         {
             ComponentDescriptor descriptor;
@@ -756,6 +801,8 @@ namespace CNA::Studio
         registry.registerComponent(makeRigidBody());
         registry.registerComponent(makeCharacter());
         registry.registerComponent(makeJoint());
+        registry.registerComponent(makeVehicle());
+        registry.registerComponent(makeWheel());
         registry.registerComponent(makeLight());
         registry.registerComponent(makeTags());
         registry.registerComponent(makeTilemap());

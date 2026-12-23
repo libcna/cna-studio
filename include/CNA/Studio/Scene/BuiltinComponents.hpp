@@ -48,6 +48,8 @@ namespace CNA::Studio
         inline constexpr const char* kRigidBody = "CNA.RigidBody";
         inline constexpr const char* kCharacter = "CNA.Character";
         inline constexpr const char* kJoint = "CNA.Joint";
+        inline constexpr const char* kVehicle = "CNA.Vehicle";
+        inline constexpr const char* kWheel = "CNA.Wheel";
     }
 
     /**

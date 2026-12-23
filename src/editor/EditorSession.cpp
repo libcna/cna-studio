@@ -437,6 +437,44 @@ namespace CNA::Studio::Editor
             while (above != nullptr && above->findComponent(BuiltinComponentIds::kRigidBody) == nullptr) { above = scene().findEntity(above->getParentId()); }
             if (above == nullptr) { (void)planComponent(plan, entity, BuiltinComponentIds::kRigidBody); }
         }
+        if (typeId == BuiltinComponentIds::kVehicle)
+        {
+            if (scene().getCoordinates() == SceneCoordinates::YDown)
+            {
+                // Units are pixels here, and a hundred of them fall like a metre.
+                set("topSpeed", PropertyValue{1200.0f});
+                set("acceleration", PropertyValue{400.0f});
+                set("braking", PropertyValue{600.0f});
+            }
+            if (scene().findEntity(entity)->findComponent(BuiltinComponentIds::kRigidBody) == nullptr)
+            {
+                (void)planComponent(plan, entity, BuiltinComponentIds::kRigidBody);
+                plan.add(std::make_unique<SetPropertyCommand>(studio_.getScene(), entity, BuiltinComponentIds::kRigidBody, "mass", PropertyValue{1000.0f}));
+            }
+        }
+        if (typeId == BuiltinComponentIds::kWheel)
+        {
+            const bool flat = scene().getCoordinates() == SceneCoordinates::YDown;
+            const StudioEntity* found = scene().findEntity(entity);
+            const StudioEntity* above = scene().findEntity(found->getParentId());
+            if (flat) { set("travel", PropertyValue{8.0f}); }
+            else if (above != nullptr && above->findComponent(BuiltinComponentIds::kVehicle) != nullptr)
+            {
+                // Those in front steer.
+                const StudioComponent* stands = found->findComponent(BuiltinComponentIds::kTransform);
+                if (stands != nullptr && stands->getPropertyOrDefault("position", studio_.getComponentRegistry().find(BuiltinComponentIds::kTransform)).get<StudioVector3>().z < 0.0f) { set("steer", PropertyValue{30.0f}); }
+            }
+            if (const auto seen = extentOf ? extentOf(entity) : std::nullopt)
+            {
+                const float x = seen->second.x - seen->first.x, y = seen->second.y - seen->first.y, z = seen->second.z - seen->first.z;
+                // It is as wide as it is along its axle, and as high as it is long across that.
+                const float uneven[3]{std::fabs(y - z), std::fabs(x - z), std::fabs(x - y)};
+                const float least = flat ? uneven[2] : std::min({uneven[0], uneven[1], uneven[2]});
+                const auto [high, wide] = least == uneven[2] ? std::pair{std::max(x, y), z} : least == uneven[0] ? std::pair{std::max(y, z), x} : std::pair{std::max(x, z), y};
+                set("radius", PropertyValue{high * 0.5f});
+                set("width", PropertyValue{wide > 0.001f ? wide : flat ? 1.0f : 0.1f});
+            }
+        }
         if (typeId == BuiltinComponentIds::kParticleEmitter && scene().getCoordinates() == SceneCoordinates::YDown)
         {
             // Units are pixels here.

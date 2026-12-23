@@ -531,5 +531,77 @@ namespace CNA::Gameplay
         bool broken_ = false;
     };
 
+    /**
+     * @brief Makes the `RigidBody` of its entity a vehicle that rolls on the `Wheel`s below it.
+     *
+     * It drives to where the entity looks (`Transform::forward()`), in a flat world to the entity's right.
+     * A behaviour sets the four pedals and wheels of the driver; they stay until they are changed.
+     */
+    class Vehicle final : public Component
+    {
+    public:
+        static void describe(ComponentType<Vehicle>& type);
+        float topSpeed = 30.0f;      ///< Units per second, forwards. Backwards it reaches a quarter.
+        float acceleration = 8.0f;   ///< Units per second squared, in the first gear.
+        float braking = 10.0f;       ///< Units per second squared, if the tyres hold.
+        Vector3 centerOfMass;        ///< From the middle of the colliders, before the Transform's scale.
+        float steepestLean = 180.0f; ///< Degrees.
+
+        float throttle = 0.0f;   ///< -1 backwards to 1 forwards. Against the way it rolls, it brakes first.
+        float steering = 0.0f;   ///< -1 left to 1 right.
+        float brake = 0.0f;      ///< 0 to 1.
+        float handBrake = 0.0f;  ///< 0 to 1, for the wheels that have one.
+
+        /** @brief Forwards, in units per second; negative when it rolls backwards. */
+        [[nodiscard]] float speed() const { return speed_; }
+        /** @brief How fast the engine turns: 0 when idle, 1 at most. For its sound. */
+        [[nodiscard]] float engine() const { return engine_; }
+        /** @brief -1 backwards, 0 none, and up to 5. It shifts by itself. */
+        [[nodiscard]] int gear() const { return gear_; }
+
+    private:
+        friend class Physics;
+        float speed_ = 0.0f, engine_ = 0.0f;
+        int gear_ = 0;
+    };
+
+    /**
+     * @brief A wheel of the `Vehicle` above it, sprung, and with a tyre.
+     *
+     * Where the entity is put is where the wheel is when the vehicle stands on level ground. The game turns,
+     * steers and lifts the entity, and whatever is below it. A wheel needs no collider; those on it and below
+     * it are left out.
+     */
+    class Wheel final : public Component
+    {
+    public:
+        static void describe(ComponentType<Wheel>& type);
+        float radius = 0.35f;  ///< Before the Transform's scale, as the width.
+        float width = 0.2f;
+        float steer = 0.0f;    ///< Degrees at most. Negative turns the other way, as rear wheels do.
+        bool driven = true;
+        bool handBrake = false;
+        float grip = 1.0f;
+        float travel = 0.15f;  ///< Units, up and down.
+        float spring = 1.8f;   ///< Swings per second.
+        float damping = 0.5f;
+
+        [[nodiscard]] bool onGround() const { return onGround_; }
+        /** @brief Where it touches the ground, as long as it does. */
+        [[nodiscard]] const Vector3& groundPoint() const { return groundPoint_; }
+        /** @brief How fast the tyre slides over the ground, in units per second; for smoke and squealing. */
+        [[nodiscard]] float sliding() const { return sliding_; }
+
+        struct Size { float radius, width; Vector3 axle; };
+        /** @brief In the world, with its scale; only as it stands before the game turned it. */
+        [[nodiscard]] Size size() const;
+
+    private:
+        friend class Physics;
+        bool onGround_ = false;
+        Vector3 groundPoint_;
+        float sliding_ = 0.0f;
+    };
+
     void registerLibraryComponents(ComponentTypes& types);
 }

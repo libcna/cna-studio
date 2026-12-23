@@ -87,6 +87,12 @@ A behaviour says where it goes. `examples/Walker` has stairs and a ramp for it.
 (**Distance**), a lift (**Slider**). It is drawn yellow where the entity is selected. A Hinge and a Slider can have
 limits and a motor, and every joint can break.
 
+**Vehicle** makes a Rigid Body drive. It drives towards -Z, away from you in a new scene, and in a 2D scene to the right. Give it
+an entity for each wheel, put where the wheel is when the vehicle stands, with a **Wheel**; its circle and its travel
+are drawn yellow. Studio takes the size from what is seen and lets the front ones steer. A low **Center Of Mass** keeps
+it from tipping over, and the friction of the ground counts as much as the **Grip**. A behaviour is its driver;
+`examples/Buggy` has one.
+
 What collides with what is chosen by layer in Entity > Layers. A body that jerks on a fast screen becomes even with
 **Smooth**.
 

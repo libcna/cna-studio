@@ -28,6 +28,7 @@ menu entry.
 | Bodies that fall, push, roll, bounce and rest, in 2D and 3D; triggers, rays, moving platforms, floors of tiles; the same steps give the same result. 300 crates in a heap take 0.7 ms a step | Tested; from a scene made with Studio to the finished game too | `CnaGameplayTests`, `CnaStudioGameWorkflow` |
 | A figure that walks (`Character`): stairs up and down, slopes, sliding off steep ones, jumping, lifts, pushing bodies, triggers and layers. Walls that move push it; that bodies push it is not tested. `raycast` and `overlapSphere` by layer | Tested in the runtime, in 3D and 2D; in the editor adding it | `CnaGameplayTests`, `EditorSessionTests` |
 | Joints (hinge, ball, fixed, slider, distance) with limits, motors, springs and breaking; the shape of a model; layers that pass through each other; smooth motion between two steps | Tested in the runtime, in 2D and 3D; in the editor adding a joint and choosing layers | `CnaGameplayTests`, `EditorSessionTests`, `CnaStudioEditor_editing` |
+| Vehicles in 3D and 2D: sprung wheels that steer, drive, brake and slide, five gears, no lean beyond a limit | Tested in the runtime; in the editor adding a vehicle and a wheel. `examples/Buggy` was looked at: a jump, a skid with smoke, crates, bumps. No tracks and no motorcycle that keeps its balance; engine sound is the game's | `CnaGameplayTests`, `EditorSessionTests`, `CnaStudioEditor_editing` |
 | Particles in 2D and 3D: rate, burst, colour, size, drag, gravity, light; those of the selected entity fly in the editor | Tested, by both renderers | `CnaGameplayTests`, `CnaGameplayPictures`, `CnaStudioEditor_editing` |
 | Skeletal animation of glTF models: any number of joints, blending, Follow Joint, plays in the editor | Tested, by both renderers; one animation over another on a part of the body; morph targets, played and set from C++, also on a mesh that a skeleton bends | `CnaGameplayTests`, `CnaGameplayPictures`, `CnaStudioTests`, `CnaStudioEditor_assets` |
 | Profiler: each frame's parts, and what each behaviour takes; the source by a double click | Tested; no times of the graphics card | `CnaGameplayTests`, `CnaStudioTests`, `CnaStudioEditor_sprites` |
@@ -150,7 +151,7 @@ cmake --build build --target cna-game-sdk-windows   # the same for Windows, with
 tools/verify-windows-game.sh build/sdk-windows      # a game in Wine; -DCNA_STUDIO_WINEPREFIX=... spares a prefix of 1.4 GB
 ```
 
-Last results, 2026-12-23, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, with web pages, games for Windows, characters and shapes of models:
+Last results, 2026-12-23, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, with web pages, games for Windows, characters, shapes of models and vehicles:
 
 | | |
 |---|---|
@@ -192,4 +193,4 @@ Completion and checking need clangd and the first build, which writes the compil
 1. A game on Windows itself; so far Wine has played it.
 2. The editor on another distribution than Debian 13; the rest of it runs on Ubuntu 22.04.
 3. CI is written for the editor and has run nowhere: there is no remote.
-4. Physics: vehicles.
+4. High-resolution screens (HiDPI), which nobody has tried.

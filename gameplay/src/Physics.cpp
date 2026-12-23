@@ -16,10 +16,13 @@
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/CollisionDispatch.h>
 #include <Jolt/Physics/Collision/RayCast.h>
+#include <Jolt/Physics/Collision/ShapeCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
+#include <Jolt/Physics/Collision/Shape/CylinderShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
+#include <Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/ScaledShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
@@ -30,6 +33,7 @@
 #include <Jolt/Physics/Constraints/PointConstraint.h>
 #include <Jolt/Physics/Constraints/SliderConstraint.h>
 #include <Jolt/Physics/PhysicsSystem.h>
+#include <Jolt/Physics/Vehicle/WheeledVehicleController.h>
 #include <Jolt/RegisterTypes.h>
 
 #include <algorithm>
@@ -215,6 +219,25 @@ namespace CNA::Gameplay
             return nullptr;
         }
 
+        /** @brief Null without a body to drive. */
+        Vehicle* vehicleOn(const Entity& entity)
+        {
+            Vehicle* vehicle = entity.get<Vehicle>();
+            return vehicle != nullptr && vehicle->isActive() && bodyOn(entity) != nullptr ? vehicle : nullptr;
+        }
+        /** @brief Whether the entity turns with a wheel, and so is no part of the body. */
+        bool isOnWheel(const Entity& entity)
+        {
+            bool wheel = false;
+            for (const Entity* at = &entity; at != nullptr; at = at->parent())
+            {
+                if (bodyOn(*at) != nullptr) { return wheel && vehicleOn(*at) != nullptr; }
+                const Wheel* own = at->get<Wheel>();
+                wheel = wheel || (own != nullptr && own->isActive());
+            }
+            return false;
+        }
+
         /** @brief Null too where a body does the moving. */
         Character* characterOn(const Entity& entity)
         {
@@ -248,7 +271,31 @@ namespace CNA::Gameplay
     {
         struct Surface { Uuid entity; bool trigger; float friction; float bounciness; std::string layer; };
         struct Pose { Vector3 position; Quaternion rotation; };
-        struct Record
+        /** @brief What shows an entity between two steps. */
+        struct Motion
+        {
+            Pose before, after, shown;  ///< Round the last step, under its parent; and what the transform has now.
+            bool between = false;       ///< The transform has `shown`.
+            bool stepped = false;
+
+            void settle(Transform& at)
+            {
+                if (!std::exchange(between, false)) { return; }
+                const bool stays = sameVector(at.position, shown.position), faces = at.rotation == shown.rotation;
+                if (stays) { at.position = after.position; }
+                if (faces) { at.rotation = after.rotation; }
+                if (!stays || !faces) { stepped = false; }  // Somebody put it elsewhere, and not by way of anything.
+            }
+            void show(Transform& at, float share)
+            {
+                if (!stepped) { return; }
+                shown = {before.position + (after.position - before.position) * share, Studio::slerp(before.rotation, after.rotation, share)};
+                at.position = shown.position;
+                at.rotation = shown.rotation;
+                between = true;
+            }
+        };
+        struct Record : Motion
         {
             Uuid entity;
             JPH::BodyID body;
@@ -260,9 +307,6 @@ namespace CNA::Gameplay
             Studio::WorldTransform place;  ///< The entity's, as Jolt knows it.
             Vector3 velocity, angularVelocity;
             std::uint64_t seen = 0;
-            Pose before, after, shown;  ///< Round the last step, under its parent; and what the transform has now.
-            bool between = false;       ///< The transform has `shown`.
-            bool stepped = false;
             JPH::Ref<JPH::CharacterVirtual> figure;  ///< Of a `Character`: what walks. The body only shows the others where it is.
             float rising = 0.0f;  ///< Metres per second, of its own.
             JPH::Vec3 drift = JPH::Vec3::sZero();  ///< What carried it when it left the ground.
@@ -283,6 +327,86 @@ namespace CNA::Gameplay
             std::uint64_t seen = 0;
         };
 
+        /** @brief A wheel as its body sees it, in metres. */
+        struct Rest { Place place; float radius = 0.0f, width = 0.0f; };
+        struct Rolling : Motion
+        {
+            Uuid entity;
+            Rest rest;
+            JPH::Ref<JPH::WheelSettingsWV> settings;
+            float holds = 1.0f;  ///< The friction of the tyre with what is below it.
+        };
+        /** @brief How often the engine turns for one turn of the shaft: backwards, and the five gears. */
+        static constexpr float kBackwards = 2.66f;
+        static constexpr std::array<float, 5> kGears{2.66f, 1.78f, 1.3f, 1.0f, 0.74f};
+        struct Drive
+        {
+            JPH::Ref<JPH::VehicleConstraint> constraint;
+            JPH::BodyID body;
+            std::vector<float> made;
+            std::vector<Rolling> wheels;
+            float topSpeed = 0.0f;  ///< In metres, as `braking`: a force for the whole vehicle.
+            float braking = 0.0f;
+            std::array<float, 4> driver{};  ///< Throttle, steering, brake and hand brake of the last step.
+            int gear = 0;
+            float shifting = 0.0f;  ///< Seconds until the clutch holds again.
+            std::uint64_t seen = 0;
+        };
+
+        /** @brief Finds the ground below a wheel, and only what the vehicle would collide with. */
+        class Tyres final : public JPH::VehicleCollisionTester
+        {
+        public:
+            explicit Tyres(const Impl& impl) : JPH::VehicleCollisionTester(kMoving), impl_(impl) {}
+
+            bool Collide(JPH::PhysicsSystem& system, const JPH::VehicleConstraint& vehicle, JPH::uint wheel, JPH::RVec3Arg from, JPH::Vec3Arg down, const JPH::BodyID& own,
+                         JPH::Body*& body, JPH::SubShapeID& part, JPH::RVec3& point, JPH::Vec3& normal, float& length) const override
+            {
+                const JPH::WheelSettings& its = *vehicle.GetWheel(wheel)->GetSettings();
+                const JPH::CylinderShape shape{its.mWidth * 0.5f, its.mRadius, 0.1f * std::min(its.mWidth, its.mRadius)};
+                shape.SetEmbedded();
+                JPH::RMat44 at = vehicle.GetWheelWorldTransform(wheel, JPH::Vec3::sAxisY(), JPH::Vec3::sAxisX());
+                at.SetTranslation(from);
+                const JPH::RShapeCast cast{&shape, JPH::Vec3::sOne(), at, down * its.mSuspensionMaxLength};
+                JPH::ShapeCastSettings how;
+                how.mUseShrunkenShapeAndConvexRadius = true;
+                how.mReturnDeepestPoint = true;
+
+                struct Nearest final : JPH::CastShapeCollector
+                {
+                    const Impl& impl;
+                    const Record& vehicle;
+                    JPH::Vec3 down;
+                    JPH::ShapeCastResult found;
+                    Nearest(const Impl& of, const Record& record, JPH::Vec3Arg way) : impl(of), vehicle(record), down(way) {}
+                    void AddHit(const JPH::ShapeCastResult& hit) override
+                    {
+                        if (hit.GetEarlyOutFraction() >= GetEarlyOutFraction()) { return; }
+                        const JPH::Body* met = impl.system.GetBodyLockInterfaceNoLock().TryGetBody(hit.mBodyID2);
+                        const Surface* surface = met != nullptr ? surfaceOf(*met, hit.mSubShapeID2) : nullptr;
+                        if (surface == nullptr || surface->trigger || impl.joined(vehicle.body, hit.mBodyID2)) { return; }
+                        if (!impl.world.separateLayers_.empty() && !impl.world.layersCollide(impl.world.layerOf(*impl.world.find(vehicle.entity)), surface->layer)) { return; }
+                        if (hit.mPenetrationAxis.Normalized().Dot(down) < 0.17f) { return; }  // A wall is not driven on.
+                        found = hit;
+                        UpdateEarlyOutFraction(hit.GetEarlyOutFraction());
+                    }
+                } nearest{impl_, recordOf(*vehicle.GetVehicleBody()), down};
+                system.GetNarrowPhaseQueryNoLock().CastShape(cast, how, from, nearest, system.GetDefaultBroadPhaseLayerFilter(kMoving), system.GetDefaultLayerFilter(kMoving), JPH::IgnoreSingleBodyFilter{own});
+                if (nearest.found.mBodyID2.IsInvalid()) { return false; }
+                body = system.GetBodyLockInterfaceNoLock().TryGetBody(nearest.found.mBodyID2);
+                part = nearest.found.mSubShapeID2;
+                point = from + nearest.found.mContactPointOn2;
+                normal = -nearest.found.mPenetrationAxis.Normalized();
+                length = its.mSuspensionMaxLength * nearest.found.mFraction;
+                return true;
+            }
+            /** @brief Only for wheels that are not looked at in every step, and all are. */
+            void PredictContactProperties(JPH::PhysicsSystem&, const JPH::VehicleConstraint&, JPH::uint, JPH::RVec3Arg, JPH::Vec3Arg, const JPH::BodyID&, JPH::Body*&, JPH::SubShapeID&, JPH::RVec3&, JPH::Vec3&, float&) const override {}
+
+        private:
+            const Impl& impl_;
+        };
+
         explicit Impl(World& of) : world(of), flat(!of.isYUp()), metres(flat ? 1.0f / kPixelsPerMetre : 1.0f), jobs(JPH::cMaxPhysicsJobs)
         {
             system.Init(65536, 0, 65536, 16384, layers, layerTrees, layerPairs);
@@ -295,6 +419,7 @@ namespace CNA::Gameplay
         ~Impl() override
         {
             for (auto& [id, bond] : bonds) { release(bond); }
+            for (auto& [id, drive] : drives) { release(drive); }
             for (auto& [id, record] : records) { remove(*record); }
         }
 
@@ -311,11 +436,21 @@ namespace CNA::Gameplay
             }
         }
 
+        void release(Drive& drive)
+        {
+            if (drive.constraint == nullptr) { return; }
+            system.RemoveStepListener(drive.constraint);
+            system.RemoveConstraint(drive.constraint);
+            drive.constraint = nullptr;
+            system.GetBodyInterface().ActivateBody(drive.body);
+        }
+
         void remove(Record& record)
         {
             if (record.body.IsInvalid()) { return; }
             JPH::BodyInterface& bodies = system.GetBodyInterface();
             for (auto& [id, bond] : bonds) { if (bond.own == record.body || bond.other == record.body) { release(bond); } }
+            for (auto& [id, drive] : drives) { if (drive.body == record.body) { release(drive); } }
             wakeAround(record.body);
             bodies.RemoveBody(record.body);
             bodies.DestroyBody(record.body);
@@ -370,6 +505,12 @@ namespace CNA::Gameplay
                 return;
             }
 
+            const Vehicle* vehicle = rigid != nullptr ? vehicleOn(rigid->entity()) : nullptr;
+            if (vehicle != nullptr && !sameVector(vehicle->centerOfMass, {}))
+            {
+                whole = new JPH::OffsetCenterOfMassShape{whole, weightOf(*vehicle)};
+            }
+
             JPH::BodyCreationSettings settings{whole, at.position, at.rotation,
                                                rigid != nullptr ? JPH::EMotionType::Dynamic : character != nullptr ? JPH::EMotionType::Kinematic : JPH::EMotionType::Static,
                                                moves ? kMoving : kFixed};
@@ -415,6 +556,13 @@ namespace CNA::Gameplay
             record.figure = new JPH::CharacterVirtual{&figure, at.position, at.rotation, 0, &system};
             record.figure->SetListener(this);
             touchAnew(record);
+        }
+
+        [[nodiscard]] JPH::Vec3 weightOf(const Vehicle& vehicle) const
+        {
+            JPH::Vec3 offset = toJolt(vehicle.centerOfMass) * toJolt(vehicle.transform().world().scale) * metres;
+            if (flat) { offset.SetZ(0); }
+            return offset;
         }
 
         [[nodiscard]] JPH::Vec3 upwards() const { return {0.0f, flat ? -1.0f : 1.0f, 0.0f}; }
@@ -465,6 +613,7 @@ namespace CNA::Gameplay
             {
                 made.insert(made.end(), {rigid->mass, rigid->gravityScale, rigid->drag, rigid->angularDrag,
                                          rigid->freezeRotation ? 1.0f : 0.0f, rigid->continuous ? 1.0f : 0.0f, 1.0f});
+                if (const Vehicle* vehicle = vehicleOn(rigid->entity())) { put(weightOf(*vehicle)); }
             }
             if (character != nullptr) { made.push_back(2.0f); }
             return made;
@@ -482,9 +631,12 @@ namespace CNA::Gameplay
                 if (isNew) { owners.push_back({&entity, rigid, {}}); }
                 return owners[at->second];
             };
+            bool vehicles = false;
+            world.each<Vehicle>([&](Vehicle&) { vehicles = true; });
             for (Entity* entity : world.entities())
             {
                 if (!entity->isActive()) { continue; }
+                if (vehicles && isOnWheel(*entity)) { continue; }
                 if (RigidBody* own = bodyOn(*entity)) { (void)ownerOf(*entity, own); }
                 else if (characterOn(*entity) != nullptr) { (void)ownerOf(*entity, nullptr); }
                 for (const std::unique_ptr<Component>& component : entity->components())
@@ -563,12 +715,308 @@ namespace CNA::Gameplay
                 remove(*item.second);
                 return true;
             });
+            world.each<Vehicle>([this](Vehicle& vehicle) { if (vehicleOn(vehicle.entity()) == &vehicle) { roll(vehicle); } });
+            std::erase_if(drives, [&](auto& item) {
+                if (item.second.seen == pass) { return false; }
+                release(item.second);
+                return true;
+            });
+            warnAboutWheels();
+            std::erase_if(rests, [&](const auto& item) { return world.find(item.first) == nullptr; });
             world.each<Joint>([this](Joint& joint) { if (!joint.broken_) { hold(joint); } });
             std::erase_if(bonds, [&](auto& item) {
                 if (item.second.seen == pass) { return false; }
                 release(item.second);
                 return true;
             });
+        }
+
+        /** @brief What was put together wrongly does nothing, and says so once. */
+        void warnAboutWheels()
+        {
+            world.each<Vehicle>([this](const Vehicle& vehicle) {
+                if (vehicle.entity().get<RigidBody>() != nullptr || !toldWheels.insert(vehicle.entity().id()).second) { return; }
+                world.log(LogLevel::Warning, "The Vehicle '" + vehicle.entity().name() + "' has no Rigid Body and stays where it is.");
+            });
+            world.each<Wheel>([this](const Wheel& wheel) {
+                for (const Entity* at = &wheel.entity(); at != nullptr; at = at->parent()) { if (at->get<Vehicle>() != nullptr) { return; } }
+                if (toldWheels.insert(wheel.entity().id()).second) { world.log(LogLevel::Warning, "The Wheel '" + wheel.entity().name() + "' is below no Vehicle and does not turn."); }
+            });
+        }
+
+        /** @brief Gives a vehicle its wheels, and anew when something about them changed. */
+        void roll(Vehicle& vehicle)
+        {
+            const auto at = records.find(vehicle.entity().id());
+            if (at == records.end() || at->second->body.IsInvalid()) { return; }
+            const RigidBody& rigid = *bodyOn(vehicle.entity());
+            const Place chassis = placeOf(vehicle.transform().world(), metres, flat);
+            const JPH::Quat back = chassis.rotation.Conjugated();
+            std::vector<std::pair<const Wheel*, Rest>> wheels;
+            world.each<Wheel>([&](Wheel& wheel) {
+                if (bodyAbove(wheel.entity()) != &rigid) { return; }
+                const auto [rest, isNew] = rests.try_emplace(wheel.entity().id());
+                const Wheel::Size size = isNew ? wheel.size() : Wheel::Size{};
+                if (isNew)
+                {
+                    const Studio::WorldTransform stands = wheel.transform().world();
+                    rest->second.place = {back * (toJolt(stands.position) * metres - chassis.position), (back * toJolt(stands.rotation)).Normalized()};
+                    if (flat) { rest->second.place.position.SetZ(0); }
+                    // What the scale does to the two; the fields may change while it is turned.
+                    rest->second.radius = wheel.radius != 0.0f ? size.radius / std::fabs(wheel.radius) : 1.0f;
+                    rest->second.width = wheel.width != 0.0f ? size.width / std::fabs(wheel.width) : 1.0f;
+                }
+                wheels.emplace_back(&wheel, rest->second);
+            });
+
+            Drive& drive = drives[vehicle.entity().id()];
+            drive.seen = pass;
+            const float gravity = length(world.gravity()) * metres * std::fabs(rigid.gravityScale);
+            std::vector<float> made{vehicle.topSpeed, vehicle.acceleration, vehicle.braking, vehicle.steepestLean, gravity};
+            for (const auto& [wheel, rest] : wheels)
+            {
+                made.insert(made.end(), {static_cast<float>(std::hash<Uuid>{}(wheel->entity().id()) % 1000003), wheel->radius, wheel->width, wheel->steer, wheel->driven ? 1.0f : 0.0f, wheel->handBrake ? 1.0f : 0.0f,
+                                         wheel->travel, wheel->spring, wheel->damping});
+            }
+            if (drive.constraint != nullptr && drive.body == at->second->body && same(drive.made, made)) { return; }
+            const JPH::Ref<JPH::VehicleConstraint> old = drive.constraint;
+            const std::vector<Rolling> oldWheels = std::exchange(drive.wheels, {});
+            release(drive);
+            drive.body = at->second->body;
+            drive.made = std::move(made);
+            JPH::Body* body = system.GetBodyLockInterfaceNoLock().TryGetBody(drive.body);
+            if (body == nullptr || wheels.empty()) { return; }
+
+            const JPH::Vec3 up = upwards(), forward = flat ? JPH::Vec3::sAxisX() : -JPH::Vec3::sAxisZ(), right = forward.Cross(up);
+            const JPH::Vec3 weight = body->GetShape()->GetCenterOfMass();
+            // Each wheel carries what it has to for the vehicle to stand level: the evenest shares that
+            // balance about its weight, share = a + b * ahead + c * beside.
+            double sums[3][3]{};
+            for (const auto& [wheel, rest] : wheels)
+            {
+                const double at3[3]{1.0, (rest.place.position - weight).Dot(forward), (rest.place.position - weight).Dot(right)};
+                for (int i = 0; i < 3; ++i) { for (int k = 0; k < 3; ++k) { sums[i][k] += at3[i] * at3[k]; } }
+            }
+            // A row of wheels, as of a motorcycle, says nothing about one of the ways.
+            const double little = 1.0e-6 * (sums[1][1] + sums[2][2]) + 1.0e-12;
+            sums[1][1] += little;
+            sums[2][2] += little;
+            const auto minor = [&](int i, int k) { return sums[(i + 1) % 3][(k + 1) % 3] * sums[(i + 2) % 3][(k + 2) % 3] - sums[(i + 1) % 3][(k + 2) % 3] * sums[(i + 2) % 3][(k + 1) % 3]; };
+            const double whole = sums[0][0] * minor(0, 0) + sums[0][1] * minor(0, 1) + sums[0][2] * minor(0, 2);
+
+            const float mass = std::max(kSmallest, rigid.mass);
+            // The highest gear reaches a little more than the top speed; steer() sees to the rest.
+            constexpr float kIdle = 1000.0f, kMost = 6000.0f, kFirst = kGears.front(), kLast = kGears.back();
+            const float turns = kMost / JPH::VehicleEngine::cAngularVelocityToRPM;
+            drive.topSpeed = std::max(0.01f, std::fabs(vehicle.topSpeed) * metres);
+            drive.braking = mass * std::fabs(vehicle.braking) * metres;
+            const float geared = 1.1f * drive.topSpeed;
+            JPH::Ref<JPH::WheeledVehicleControllerSettings> engine = new JPH::WheeledVehicleControllerSettings;
+            // A quarter goes into the wheels and the engine, or is not there when it turns slowly.
+            const float torque = std::max(1.0e-6f, 1.25f * mass * std::fabs(vehicle.acceleration) * metres * kLast * geared / (kFirst * turns));
+            engine->mEngine.mMaxTorque = torque;
+            engine->mEngine.mMinRPM = kIdle;
+            engine->mEngine.mMaxRPM = kMost;
+            engine->mEngine.mInertia = torque / 4000.0f;
+            engine->mDifferentialLimitedSlipRatio = 4.0f;  // Of single wheels. Less would throw the force from one to the other.
+            engine->mTransmission.mMode = JPH::ETransmissionMode::Manual;
+            engine->mTransmission.mGearRatios.assign(kGears.begin(), kGears.end());
+            engine->mTransmission.mReverseGearRatios = {-kBackwards};
+            engine->mTransmission.mClutchStrength = torque / 50.0f;
+
+            JPH::VehicleConstraintSettings settings;
+            settings.mUp = up;
+            settings.mForward = forward;
+            settings.mMaxPitchRollAngle = JPH::DegreesToRadians(std::clamp(vehicle.steepestLean, 0.0f, 180.0f));
+            settings.mController = engine;
+            const auto driven = static_cast<float>(std::ranges::count_if(wheels, [](const auto& item) { return item.first->driven; }));
+            for (const auto& [wheel, rest] : wheels)
+            {
+                const JPH::Vec3 from = rest.place.position - weight;
+                const double carried = (minor(0, 0) + minor(0, 1) * from.Dot(forward) + minor(0, 2) * from.Dot(right)) / whole;
+                const float share = std::clamp(static_cast<float>(carried), 0.1f / static_cast<float>(wheels.size()), 1.0f);
+                JPH::Ref<JPH::WheelSettingsWV> its = new JPH::WheelSettingsWV;
+                its->mRadius = std::max(kSmallest, std::fabs(wheel->radius) * rest.radius * metres);
+                its->mWidth = std::max(kSmallest, std::fabs(wheel->width) * rest.width * metres);
+                const float travel = std::max(kSmallest, wheel->travel * metres);
+                const float swing = 2.0f * JPH::JPH_PI * std::max(0.1f, wheel->spring);
+                // So far the weight presses the spring. It hangs down no further than the spring reaches.
+                const float pressed = gravity / (swing * swing), hangs = std::min(travel, pressed);
+                const float above = travel + 0.5f * its->mRadius;
+                its->mPosition = rest.place.position + up * above;
+                its->mSuspensionDirection = -up;
+                its->mSteeringAxis = up;
+                its->mWheelUp = up;
+                its->mWheelForward = forward;
+                its->mSuspensionMinLength = above - travel;
+                its->mSuspensionMaxLength = above + hangs;
+                its->mSuspensionPreloadLength = pressed - hangs;
+                its->mSuspensionSpring = {JPH::ESpringMode::StiffnessAndDamping, share * mass * swing * swing, 2.0f * std::max(0.0f, wheel->damping) * swing * share * mass};
+                // A tyre that rolls holds as well; from nothing it would spin and catch in turns.
+                its->mLongitudinalFriction.Clear();
+                for (const auto& [slip, friction] : {std::pair{0.0f, 1.1f}, {0.06f, 1.2f}, {0.2f, 1.0f}}) { its->mLongitudinalFriction.AddPoint(slip, friction); }
+                its->mInertia = 0.5f * 0.04f * mass * its->mRadius * its->mRadius;
+                its->mMaxSteerAngle = JPH::DegreesToRadians(std::clamp(wheel->steer, -80.0f, 80.0f));
+                const float stops = share * mass * its->mRadius;
+                its->mMaxHandBrakeTorque = wheel->handBrake ? stops * std::max(3.0f * gravity, std::fabs(vehicle.braking) * metres) : 0.0f;
+                if (wheel->driven)
+                {
+                    JPH::VehicleDifferentialSettings shaft;
+                    shaft.mLeftWheel = static_cast<int>(settings.mWheels.size());
+                    shaft.mDifferentialRatio = turns * its->mRadius / (kLast * geared);
+                    shaft.mEngineTorqueRatio = 1.0f / driven;
+                    engine->mDifferentials.push_back(shaft);
+                }
+                settings.mWheels.push_back(its.GetPtr());
+                Rolling rolling;
+                rolling.entity = wheel->entity().id();
+                rolling.rest = rest;
+                rolling.settings = its;
+                rolling.before = rolling.after = {wheel->transform().position, wheel->transform().rotation};
+                drive.wheels.push_back(rolling);
+            }
+            drive.constraint = new JPH::VehicleConstraint{*body, settings};
+            drive.constraint->SetVehicleCollisionTester(new Tyres{*this});
+            drive.constraint->SetCombineFriction([this, id = vehicle.entity().id()](JPH::uint number, float& along, float& across, const JPH::Body& ground, const JPH::SubShapeID& part) {
+                Rolling& rolling = drives.at(id).wheels[number];
+                const Entity* entity = world.find(rolling.entity);
+                const Wheel* wheel = entity != nullptr ? entity->get<Wheel>() : nullptr;
+                const Surface* surface = surfaceOf(ground, part);
+                const float holds = std::sqrt(std::max(0.0f, wheel != nullptr ? wheel->grip : 1.0f) * (surface != nullptr ? surface->friction : 0.0f));
+                rolling.holds = holds;
+                along *= holds;
+                across *= holds;
+            });
+            // What rolled goes on rolling.
+            if (old != nullptr)
+            {
+                const auto& was = *static_cast<const JPH::WheeledVehicleController*>(old->GetController());
+                auto& is = *static_cast<JPH::WheeledVehicleController*>(drive.constraint->GetController());
+                is.GetEngine().SetCurrentRPM(was.GetEngine().GetCurrentRPM());
+                for (JPH::uint i = 0; i < drive.wheels.size(); ++i)
+                {
+                    const auto same = std::ranges::find(oldWheels, drive.wheels[i].entity, &Rolling::entity);
+                    if (same == oldWheels.end()) { continue; }
+                    const JPH::Wheel& from = *old->GetWheel(static_cast<JPH::uint>(same - oldWheels.begin()));
+                    drive.constraint->GetWheel(i)->SetAngularVelocity(from.GetAngularVelocity());
+                    drive.constraint->GetWheel(i)->SetRotationAngle(from.GetRotationAngle());
+                }
+            }
+            system.AddConstraint(drive.constraint);
+            system.AddStepListener(drive.constraint);
+            system.GetBodyInterface().ActivateBody(drive.body);
+        }
+
+        /** @brief Chooses the gear for a speed. @return How much the clutch holds. */
+        static float shift(Drive& drive, float throttle, float speed, float seconds)
+        {
+            constexpr float kShift = 0.1f, kCatch = 0.15f;  // Seconds without the engine, and until all of it is back.
+            // The speed at which the engine turns fastest.
+            const auto most = [&](int gear) { return 1.1f * drive.topSpeed * kGears.back() / (gear > 0 ? kGears[static_cast<std::size_t>(gear) - 1] : kBackwards); };
+            const int before = drive.gear;
+            if (throttle != 0.0f && throttle * static_cast<float>(before) <= 0.0f) { drive.gear = throttle > 0.0f ? 1 : -1; }
+            // An idling engine would push it on.
+            else if (throttle == 0.0f && speed < 0.2f * most(1)) { drive.gear = 0; }
+            else if (before > 0 && before < static_cast<int>(kGears.size()) && speed > 0.85f * most(before)) { ++drive.gear; }
+            else if (before > 1 && speed < 0.65f * most(before - 1)) { --drive.gear; }
+            if (drive.gear != before) { drive.shifting = before == 0 ? kCatch : kShift + kCatch; }
+            else { drive.shifting = std::max(0.0f, drive.shifting - seconds); }
+            return std::clamp(1.0f - drive.shifting / kCatch, 0.0f, 1.0f);
+        }
+
+        /** @brief Tells the vehicles what their drivers do. */
+        void steer(float seconds)
+        {
+            for (auto& [id, drive] : drives)
+            {
+                const Vehicle* vehicle = drive.constraint != nullptr ? vehicleOn(*world.find(id)) : nullptr;
+                if (vehicle == nullptr) { continue; }
+                float throttle = std::clamp(vehicle->throttle, -1.0f, 1.0f), brake = std::clamp(vehicle->brake, 0.0f, 1.0f);
+                const float steering = std::clamp(vehicle->steering, -1.0f, 1.0f);
+                const JPH::Body& body = *drive.constraint->GetVehicleBody();
+                const float rolls = body.GetLinearVelocity().Dot(body.GetRotation() * drive.constraint->GetLocalForward());
+                if (throttle * rolls < 0.0f && std::fabs(rolls) > 0.5f)
+                {
+                    brake = std::max(brake, std::fabs(throttle));
+                    throttle = 0.0f;
+                }
+                // No gas for more than the top speed, which backwards is a quarter.
+                const float most = throttle < 0.0f ? 0.25f * drive.topSpeed : drive.topSpeed;
+                throttle *= std::clamp((most - std::fabs(rolls)) / (0.04f * most), 0.0f, 1.0f);
+                // The brakes work where the weight is, and never harder than a sliding tyre holds: a locked wheel could not be steered.
+                float loads = 0.0f;
+                for (const JPH::Wheel* wheel : drive.constraint->GetWheels()) { loads += wheel->GetSuspensionLambda() / seconds; }
+                for (JPH::uint i = 0; i < drive.wheels.size(); ++i)
+                {
+                    const float load = drive.constraint->GetWheel(i)->GetSuspensionLambda() / seconds;
+                    const float force = loads > 0.0f ? std::min(drive.braking * load / loads, 0.95f * drive.wheels[i].holds * load) : drive.braking / static_cast<float>(drive.wheels.size());
+                    drive.wheels[i].settings->mMaxBrakeTorque = std::max(0.0f, force) * drive.wheels[i].settings->mRadius;
+                }
+                const std::array<float, 4> driver{throttle, steering, brake, std::clamp(vehicle->handBrake, 0.0f, 1.0f)};
+                // Who brakes takes the engine off, which would push against it.
+                const float holds = shift(drive, throttle, std::fabs(rolls), seconds) * (brake > 0.0f || driver[3] > 0.0f ? 0.0f : 1.0f);
+                auto& engine = *static_cast<JPH::WheeledVehicleController*>(drive.constraint->GetController());
+                engine.GetTransmission().Set(drive.gear, holds);
+                engine.GetEngine().mAngularDamping = throttle * holds != 0.0f ? 0.2f : 3.0f;  // Without gas it soon turns slowly.
+                engine.SetDriverInput(throttle * holds, steering, brake, driver[3]);
+                if (throttle != 0.0f || driver != drive.driver) { system.GetBodyInterface().ActivateBody(drive.body); }
+                drive.driver = driver;
+                for (Rolling& rolling : drive.wheels)
+                {
+                    if (const Entity* wheel = world.find(rolling.entity)) { rolling.before = {wheel->transform().position, wheel->transform().rotation}; }
+                }
+            }
+        }
+
+        /** @brief Puts the wheels where the last step left them, after their vehicles. */
+        void turnWheels()
+        {
+            for (auto& [id, drive] : drives)
+            {
+                Entity* entity = world.find(id);
+                Vehicle* vehicle = drive.constraint != nullptr && entity != nullptr ? vehicleOn(*entity) : nullptr;
+                if (vehicle == nullptr) { continue; }
+                const JPH::VehicleConstraint& constraint = *drive.constraint;
+                const JPH::Body& body = *constraint.GetVehicleBody();
+                const auto& engine = *static_cast<const JPH::WheeledVehicleController*>(constraint.GetController());
+                vehicle->speed_ = body.GetLinearVelocity().Dot(body.GetRotation() * constraint.GetLocalForward()) / metres;
+                vehicle->gear_ = engine.GetTransmission().GetCurrentGear();
+                vehicle->engine_ = (engine.GetEngine().GetCurrentRPM() - engine.GetEngine().mMinRPM) / (engine.GetEngine().mMaxRPM - engine.GetEngine().mMinRPM);
+                const Studio::WorldTransform chassis = vehicle->transform().world();
+                const JPH::Vec3 up = constraint.GetLocalUp(), right = constraint.GetLocalForward().Cross(up);
+                for (JPH::uint i = 0; i < drive.wheels.size(); ++i)
+                {
+                    Rolling& rolling = drive.wheels[i];
+                    Entity* turned = world.find(rolling.entity);
+                    Wheel* wheel = turned != nullptr ? turned->get<Wheel>() : nullptr;
+                    if (wheel == nullptr) { continue; }
+                    const JPH::Quat own = rolling.rest.place.rotation.Conjugated();
+                    const JPH::Mat44 now = constraint.GetWheelLocalTransform(i, own * right, own * up);
+                    Transform& transform = turned->transform();
+                    Studio::WorldTransform to = transform.world();
+                    const float depth = to.position.z;
+                    to.position = chassis.position + rotate(chassis.rotation, fromJolt(now.GetTranslation() / metres));
+                    to.rotation = normalizeRotation(Studio::multiply(chassis.rotation, fromJolt(now.GetQuaternion().Normalized())));
+                    if (flat) { to.position.z = depth; }
+                    if (const Entity* parent = turned->parent()) { to = Studio::localTransformUnder(to, parent->transform().world()); }
+                    transform.position = to.position;
+                    transform.rotation = normalizeRotation(to.rotation);
+                    rolling.after = {transform.position, transform.rotation};
+                    rolling.stepped = true;
+
+                    const JPH::Wheel& state = *constraint.GetWheel(i);
+                    wheel->onGround_ = state.HasContact();
+                    wheel->sliding_ = 0.0f;
+                    if (!state.HasContact()) { continue; }
+                    wheel->groundPoint_ = fromJolt(state.GetContactPosition() / metres);
+                    const JPH::Vec3 over = body.GetPointVelocity(state.GetContactPosition()) - state.GetContactPointVelocity();
+                    wheel->sliding_ = std::hypot(over.Dot(state.GetContactLongitudinal()) - state.GetAngularVelocity() * state.GetSettings()->mRadius, over.Dot(state.GetContactLateral())) / metres;
+                    if (const JPH::Body* met = system.GetBodyLockInterfaceNoLock().TryGetBody(state.GetContactBodyID()))
+                    {
+                        add(touching, id, recordOf(*met).entity, {wheel->groundPoint_, fromJolt(state.GetContactNormal()), false});
+                    }
+                }
+            }
         }
 
         void hold(Joint& joint)
@@ -951,6 +1399,7 @@ namespace CNA::Gameplay
 
             const World::Touches before = std::exchange(touching, {});
             walkAll(seconds, gravity);
+            steer(seconds);
             const JPH::EPhysicsUpdateError wrong = system.Update(seconds, std::max(1, static_cast<int>(std::ceil(seconds * 60.0f - 0.01f))), &memory, &jobs);
             if (wrong != JPH::EPhysicsUpdateError::None && !std::exchange(toldFull, true))
             {
@@ -997,6 +1446,8 @@ namespace CNA::Gameplay
                 record->stepped = true;
             }
 
+            turnWheels();
+
             const Vector3 up{0.0f, flat ? -1.0f : 1.0f, 0.0f};
             for (const auto& [record, rigid] : moving) { rigid->onGround_ = false; }
             for (const auto& [pair, touch] : touching)
@@ -1013,14 +1464,11 @@ namespace CNA::Gameplay
         {
             for (auto& [id, record] : records)
             {
-                if (!std::exchange(record->between, false)) { continue; }
-                Entity* entity = world.find(id);
-                if (entity == nullptr) { continue; }
-                Transform& at = entity->transform();
-                const bool stays = sameVector(at.position, record->shown.position), faces = at.rotation == record->shown.rotation;
-                if (stays) { at.position = record->after.position; }
-                if (faces) { at.rotation = record->after.rotation; }
-                if (!stays || !faces) { record->stepped = false; }  // Somebody put it elsewhere, and not by way of anything.
+                if (Entity* entity = record->between ? world.find(id) : nullptr) { record->settle(entity->transform()); }
+            }
+            for (auto& [id, drive] : drives)
+            {
+                for (Rolling& wheel : drive.wheels) { if (Entity* entity = wheel.between ? world.find(wheel.entity) : nullptr) { wheel.settle(entity->transform()); } }
             }
         }
 
@@ -1034,11 +1482,14 @@ namespace CNA::Gameplay
                 const RigidBody* rigid = bodyOn(*entity);
                 const Character* character = rigid == nullptr ? characterOn(*entity) : nullptr;
                 if (rigid != nullptr ? !rigid->smooth : character == nullptr || !character->smooth) { continue; }
-                Transform& at = entity->transform();
-                record->shown = {record->before.position + (record->after.position - record->before.position) * share, Studio::slerp(record->before.rotation, record->after.rotation, share)};
-                at.position = record->shown.position;
-                at.rotation = record->shown.rotation;
-                record->between = true;
+                record->show(entity->transform(), share);
+            }
+            for (auto& [id, drive] : drives)
+            {
+                const Entity* vehicle = world.find(id);
+                const RigidBody* rigid = vehicle != nullptr ? bodyOn(*vehicle) : nullptr;
+                if (rigid == nullptr || !rigid->smooth) { continue; }
+                for (Rolling& wheel : drive.wheels) { if (Entity* entity = world.find(wheel.entity)) { wheel.show(entity->transform(), share); } }
             }
         }
 
@@ -1104,10 +1555,12 @@ namespace CNA::Gameplay
         /** @brief Null for the shape of a body that has none. */
         static const Surface* surfaceOf(const JPH::Body& body, const JPH::SubShapeID& part)
         {
-            JPH::uint64 number = body.GetShape()->GetUserData();
-            if (body.GetShape()->GetSubType() == JPH::EShapeSubType::StaticCompound)
+            const JPH::Shape* shape = body.GetShape();
+            if (shape->GetSubType() == JPH::EShapeSubType::OffsetCenterOfMass) { shape = static_cast<const JPH::OffsetCenterOfMassShape*>(shape)->GetInnerShape(); }
+            JPH::uint64 number = shape->GetUserData();
+            if (shape->GetSubType() == JPH::EShapeSubType::StaticCompound)
             {
-                const auto& parts = *static_cast<const JPH::StaticCompoundShape*>(body.GetShape());
+                const auto& parts = *static_cast<const JPH::StaticCompoundShape*>(shape);
                 JPH::SubShapeID within;
                 number = parts.GetCompoundUserData(parts.GetSubShapeIndexFromID(part, within));
             }
@@ -1153,10 +1606,13 @@ namespace CNA::Gameplay
         JPH::JobSystemSingleThreaded jobs;
         JPH::PhysicsSystem system;
         std::unordered_map<Uuid, std::unique_ptr<Record>> records;
+        std::map<Uuid, Drive> drives;  ///< By the entity of the vehicle.
+        std::unordered_map<Uuid, Rest> rests;  ///< Of every wheel, as it stood when it was first seen.
         std::map<Uuid, Bond> bonds;  ///< By the entity of the joint, in an order that is the same each time.
         World::Touches touching;
         std::uint64_t pass = 0;
         bool toldFull = false;
+        std::set<Uuid> toldWheels;
     };
 
     Physics::Physics(World& world)

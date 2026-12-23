@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MS-PL
 #include "CNA/Gameplay/Components.hpp"
+#include "CNA/Gameplay/World.hpp"
 
 #include "CNA/Studio/Scene/BuiltinComponents.hpp"
 
@@ -316,6 +317,44 @@ namespace CNA::Gameplay
         type.field("collide", &Joint::collide).tooltip("Whether the two still touch each other.");
     }
 
+    void Vehicle::describe(ComponentType<Vehicle>& type)
+    {
+        type.category("Physics");
+        type.field("topSpeed", &Vehicle::topSpeed).tooltip("Units per second on level ground. Backwards it reaches a quarter of it.");
+        type.field("acceleration", &Vehicle::acceleration).tooltip("How much faster it gets in a second at the start, whatever its mass. Tyres that slip give less.");
+        type.field("braking", &Vehicle::braking).tooltip("How much slower the brakes make it in a second. Tyres that slip give less.");
+        type.field("centerOfMass", &Vehicle::centerOfMass).tooltip("Where its weight is, from the middle of its colliders. The lower, the harder it is to tip over.");
+        type.field("steepestLean", &Vehicle::steepestLean).range(0.0f, 180.0f).tooltip("Degrees it can lean at most. 180 lets it roll over.");
+    }
+
+    void Wheel::describe(ComponentType<Wheel>& type)
+    {
+        type.category("Physics");
+        type.field("radius", &Wheel::radius).tooltip("Before the Transform's scale.");
+        type.field("width", &Wheel::width).tooltip("Before the Transform's scale.");
+        type.field("steer", &Wheel::steer).range(-80.0f, 80.0f).tooltip("Degrees it turns to a side at most. 0 does not steer, and less than 0 steers the other way.");
+        type.field("driven", &Wheel::driven).tooltip("Whether the engine turns it.");
+        type.field("handBrake", &Wheel::handBrake).tooltip("Whether the hand brake locks it.");
+        type.field("grip", &Wheel::grip).tooltip("How well the tyre holds. The friction of the ground's collider counts as well.");
+        type.field("travel", &Wheel::travel).tooltip("How far it can move up and down from where it stands.");
+        type.field("spring", &Wheel::spring).tooltip("How often a second the vehicle would swing on it: 1 is soft, 3 is hard.");
+        type.field("damping", &Wheel::damping).range(0.0f, 1.0f).tooltip("How soon the spring comes to rest: 0 never, 1 without swinging.");
+    }
+
+    Wheel::Size Wheel::size() const
+    {
+        const Entity* above = &entity();
+        while (above->parent() != nullptr && above->get<Vehicle>() == nullptr) { above = above->parent(); }
+        const Studio::WorldTransform at = entity().transform().world();
+        const Vector3 axle = rotate(above->transform().world().rotation, entity().world().isYUp() ? Vector3{1, 0, 0} : Vector3{0, 0, 1});
+        // Which axis of its own that is, a cylinder on its side having it along Y.
+        const Vector3 own = rotate(Quaternion{-at.rotation.x, -at.rotation.y, -at.rotation.z, at.rotation.w}, axle);
+        const float x = std::fabs(at.scale.x), y = std::fabs(at.scale.y), z = std::fabs(at.scale.z);
+        const float along = std::max({std::fabs(own.x), std::fabs(own.y), std::fabs(own.z)});
+        const auto [across, wide] = along == std::fabs(own.x) ? std::pair{std::max(y, z), x} : along == std::fabs(own.y) ? std::pair{std::max(x, z), y} : std::pair{std::max(x, y), z};
+        return {std::fabs(radius) * across, std::fabs(width) * wide, axle};
+    }
+
     void registerLibraryComponents(ComponentTypes& types)
     {
         types.add<Camera>(Ids::kCamera);
@@ -341,6 +380,8 @@ namespace CNA::Gameplay
         types.add<RigidBody>(Ids::kRigidBody);
         types.add<Character>(Ids::kCharacter);
         types.add<Joint>(Ids::kJoint);
+        types.add<Vehicle>(Ids::kVehicle);
+        types.add<Wheel>(Ids::kWheel);
 
         // Which layers exist is the project's business, so no option list can be written here.
         ComponentTypeInfo layer;

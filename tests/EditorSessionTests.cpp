@@ -759,6 +759,42 @@ CNA_STUDIO_TEST(ACharacterComesWithACapsuleInOneStep)
     }
 }
 
+CNA_STUDIO_TEST(AVehicleComesWithABodyAndItsWheelsAreAsLargeAsTheyLook)
+{
+    for (const SceneCoordinates coordinates : {SceneCoordinates::YUp, SceneCoordinates::YDown})
+    {
+        const bool flat = coordinates == SceneCoordinates::YDown;
+        Editing edit{coordinates};
+        edit.session.extentOf = [&](const Uuid& entity) { return edit.view.extentOf(entity); };
+        const auto value = [&](const Uuid& id, const char* type, const char* property) {
+            const StudioComponent* found = edit.session.scene().findEntity(id)->findComponent(type);
+            return found != nullptr ? found->getPropertyOrDefault(property, edit.session.studio().getComponentRegistry().find(type)).get<float>() : -1.0f;
+        };
+        const Uuid cart = edit.add("mesh.box", {0, 0, 0}), front = edit.add("mesh.cylinder", {1, 0, -2}), back = edit.add("mesh.cylinder", {1, 0, 2});
+        for (const Uuid& wheel : {front, back}) { CNA_STUDIO_EXPECT(edit.session.reparent(wheel, cart)); }
+        edit.view.refresh();
+        CNA_STUDIO_EXPECT(edit.session.addComponent(cart, BuiltinComponentIds::kVehicle));
+        CNA_STUDIO_EXPECT(edit.session.scene().findEntity(cart)->findComponent(BuiltinComponentIds::kBoxCollider) != nullptr);
+        CNA_STUDIO_EXPECT(near(value(cart, BuiltinComponentIds::kRigidBody, "mass"), 1000.0f, 0.1f) && near(value(cart, BuiltinComponentIds::kVehicle, "topSpeed"), flat ? 1200.0f : 30.0f, 0.1f));
+        edit.session.undo();
+        CNA_STUDIO_EXPECT(edit.session.scene().findEntity(cart)->findComponent(BuiltinComponentIds::kRigidBody) == nullptr);
+        edit.session.redo();
+        for (const Uuid& wheel : {front, back})
+        {
+            CNA_STUDIO_EXPECT(edit.session.addComponent(wheel, BuiltinComponentIds::kWheel));
+            CNA_STUDIO_EXPECT(near(value(wheel, BuiltinComponentIds::kWheel, "radius"), 0.5f, 0.01f) && near(value(wheel, BuiltinComponentIds::kWheel, "width"), 1.0f, 0.01f));
+        }
+        CNA_STUDIO_EXPECT(near(value(front, BuiltinComponentIds::kWheel, "steer"), flat ? 0.0f : 30.0f, 0.01f) && near(value(back, BuiltinComponentIds::kWheel, "steer"), 0.0f, 0.01f));
+        // It is drawn where it is selected.
+        edit.session.select(back);
+        edit.view.refresh();
+        const std::size_t with = edit.view.guides().size();
+        CNA_STUDIO_EXPECT(edit.session.removeComponent(back, BuiltinComponentIds::kWheel));
+        edit.view.refresh();
+        CNA_STUDIO_EXPECT(edit.view.guides().size() < with);
+    }
+}
+
 CNA_STUDIO_TEST(ACollidersSizeIsThatOfWhatIsSeen)
 {
     Editing edit{SceneCoordinates::YUp};

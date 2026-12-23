@@ -480,6 +480,22 @@ namespace
         hand.shoot("body");
         hand.click("undo");
         hand.click("add-component");
+        hand.clickText("Physics");
+        hand.click("add/CNA.Vehicle");
+        hand.until("a vehicle is added with a heavy body", [&] {
+            const StudioComponent* body = named(editor, "Cube")->findComponent(BuiltinComponentIds::kRigidBody);
+            return named(editor, "Cube")->findComponent(BuiltinComponentIds::kVehicle) != nullptr && body != nullptr
+                && body->getPropertyOrDefault("mass", editor.session().studio().getComponentRegistry().find(BuiltinComponentIds::kRigidBody)).get<float>() == 1000.0f;
+        });
+        hand.click("undo");
+        hand.click("add-component");
+        hand.clickText("Physics");
+        hand.click("add/CNA.Wheel");
+        hand.until("a wheel is added", [&] { return named(editor, "Cube")->findComponent(BuiltinComponentIds::kWheel) != nullptr; });
+        hand.frames(5);
+        hand.shoot("wheel");
+        hand.click("undo");
+        hand.click("add-component");
         hand.clickText("Rendering");
         hand.click("add/CNA.ParticleEmitter");
         hand.until("the particles of what is selected fly in the scene view", [&] {

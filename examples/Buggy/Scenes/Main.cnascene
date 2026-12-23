@@ -1,0 +1,2180 @@
+{
+  "formatVersion": 2,
+  "sceneId": "10bfd94f-c30e-5139-9d73-55a1fc0d0b16",
+  "name": "Main",
+  "coordinates": "yUp",
+  "entities": [
+    {
+      "id": "a00d34f4-8f34-5379-abf5-7b2719094bb8",
+      "name": "Main Camera",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0,
+            3.6,
+            8
+          ],
+          "rotation": [
+            -0.1218693,
+            -0.0,
+            -0.0,
+            0.9925462
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.Camera": {
+          "clearColor": [
+            150,
+            184,
+            214,
+            255
+          ],
+          "farPlane": 300,
+          "fieldOfView": 50,
+          "isPrimary": true,
+          "nearPlane": 0.1,
+          "orthographicSize": 600,
+          "projection": "Perspective"
+        },
+        "Buggy.Chase": {
+          "target": "30a1ab45-2902-5cf2-90b4-7b5246d7427c",
+          "$refs": {
+            "target": "entity"
+          }
+        }
+      }
+    },
+    {
+      "id": "4bc7cf8c-74ab-5b8b-8a9d-8498e8b59354",
+      "name": "Sun",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            4,
+            8,
+            4
+          ],
+          "rotation": [
+            -0.4030583,
+            0.272532,
+            0.1270838,
+            0.8643612
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.Light": {
+          "color": [
+            255,
+            244,
+            229,
+            255
+          ],
+          "intensity": 2.5,
+          "kind": "Directional"
+        }
+      }
+    },
+    {
+      "id": "089478b8-a18f-59f7-bb64-34296f89b221",
+      "name": "Ground",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            300,
+            1,
+            300
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": false,
+          "color": [
+            126,
+            140,
+            104,
+            255
+          ],
+          "shape": "Plane"
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1,
+            1,
+            1
+          ],
+          "center": [
+            0,
+            -0.5,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.8,
+          "bounciness": 0
+        }
+      }
+    },
+    {
+      "id": "30a1ab45-2902-5cf2-90b4-7b5246d7427c",
+      "name": "Buggy",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0,
+            0.8,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.RigidBody": {
+          "mass": 900,
+          "smooth": true
+        },
+        "CNA.Vehicle": {
+          "topSpeed": 28,
+          "acceleration": 8,
+          "centerOfMass": [
+            0,
+            -0.35,
+            0
+          ]
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1.3,
+            0.45,
+            3.0
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.3,
+          "bounciness": 0
+        },
+        "Buggy.Driver": {}
+      }
+    },
+    {
+      "id": "861f34e8-28c5-5bd1-8143-9696de295bec",
+      "name": "Body",
+      "parent": "30a1ab45-2902-5cf2-90b4-7b5246d7427c",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1.25,
+            0.4,
+            2.9
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            206,
+            84,
+            48,
+            255
+          ],
+          "shape": "Box"
+        }
+      }
+    },
+    {
+      "id": "a4cbb627-5107-5552-8abd-ab98d50c9049",
+      "name": "Seat",
+      "parent": "30a1ab45-2902-5cf2-90b4-7b5246d7427c",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0,
+            0.42,
+            0.25
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1.0,
+            0.5,
+            1.1
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            60,
+            66,
+            76,
+            255
+          ],
+          "shape": "Box"
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1,
+            1,
+            1
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.3,
+          "bounciness": 0
+        }
+      }
+    },
+    {
+      "id": "a551fb39-e8b1-5c94-aa00-65ee1bf65162",
+      "name": "Nose",
+      "parent": "30a1ab45-2902-5cf2-90b4-7b5246d7427c",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0,
+            0.28,
+            -1.0
+          ],
+          "rotation": [
+            -0.0697565,
+            -0.0,
+            -0.0,
+            0.9975641
+          ],
+          "scale": [
+            1.0,
+            0.22,
+            0.9
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            226,
+            110,
+            60,
+            255
+          ],
+          "shape": "Box"
+        }
+      }
+    },
+    {
+      "id": "5bd122cc-cd9c-5a6c-8bc9-af348709b3a4",
+      "name": "Wheel Front Left",
+      "parent": "30a1ab45-2902-5cf2-90b4-7b5246d7427c",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            -0.85,
+            -0.42,
+            -1.1
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.Wheel": {
+          "radius": 0.38,
+          "width": 0.28,
+          "steer": 32,
+          "driven": false,
+          "handBrake": false,
+          "grip": 1.1,
+          "travel": 0.2,
+          "spring": 1.7,
+          "damping": 0.45
+        },
+        "CNA.ParticleEmitter": {
+          "rate": 0,
+          "lifetime": 0.8,
+          "speed": 0.6,
+          "angle": 60,
+          "startSize": 0.3,
+          "endSize": 1.1,
+          "startColor": [
+            225,
+            220,
+            210,
+            110
+          ],
+          "endColor": [
+            225,
+            220,
+            210,
+            0
+          ],
+          "gravityScale": -0.05
+        }
+      }
+    },
+    {
+      "id": "d0a10939-180a-517e-b53b-bb88f09adb84",
+      "name": "Wheel Front Left Tyre",
+      "parent": "5bd122cc-cd9c-5a6c-8bc9-af348709b3a4",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.7071068,
+            0.7071068
+          ],
+          "scale": [
+            0.76,
+            0.28,
+            0.76
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            40,
+            40,
+            44,
+            255
+          ],
+          "shape": "Cylinder"
+        }
+      }
+    },
+    {
+      "id": "ab4add69-e9fe-520b-b7d0-845d3fe86fcd",
+      "name": "Wheel Front Left Rim",
+      "parent": "5bd122cc-cd9c-5a6c-8bc9-af348709b3a4",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.7071068,
+            0.7071068
+          ],
+          "scale": [
+            0.4,
+            0.3,
+            0.4
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            200,
+            200,
+            190,
+            255
+          ],
+          "shape": "Cylinder"
+        }
+      }
+    },
+    {
+      "id": "33f8e61d-0f0d-5e46-a3ba-757727620e60",
+      "name": "Wheel Front Left Spoke",
+      "parent": "5bd122cc-cd9c-5a6c-8bc9-af348709b3a4",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            0.31,
+            0.6,
+            0.1
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            120,
+            120,
+            124,
+            255
+          ],
+          "shape": "Box"
+        }
+      }
+    },
+    {
+      "id": "a0ad9637-98c1-54da-a7cf-baba90dd6cf8",
+      "name": "Wheel Front Right",
+      "parent": "30a1ab45-2902-5cf2-90b4-7b5246d7427c",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0.85,
+            -0.42,
+            -1.1
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.Wheel": {
+          "radius": 0.38,
+          "width": 0.28,
+          "steer": 32,
+          "driven": false,
+          "handBrake": false,
+          "grip": 1.1,
+          "travel": 0.2,
+          "spring": 1.7,
+          "damping": 0.45
+        },
+        "CNA.ParticleEmitter": {
+          "rate": 0,
+          "lifetime": 0.8,
+          "speed": 0.6,
+          "angle": 60,
+          "startSize": 0.3,
+          "endSize": 1.1,
+          "startColor": [
+            225,
+            220,
+            210,
+            110
+          ],
+          "endColor": [
+            225,
+            220,
+            210,
+            0
+          ],
+          "gravityScale": -0.05
+        }
+      }
+    },
+    {
+      "id": "336560cc-6a91-54db-a0d9-f1b2454b9cf4",
+      "name": "Wheel Front Right Tyre",
+      "parent": "a0ad9637-98c1-54da-a7cf-baba90dd6cf8",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.7071068,
+            0.7071068
+          ],
+          "scale": [
+            0.76,
+            0.28,
+            0.76
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            40,
+            40,
+            44,
+            255
+          ],
+          "shape": "Cylinder"
+        }
+      }
+    },
+    {
+      "id": "3e32691b-83b4-5b62-baf7-a5d97c3987b0",
+      "name": "Wheel Front Right Rim",
+      "parent": "a0ad9637-98c1-54da-a7cf-baba90dd6cf8",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.7071068,
+            0.7071068
+          ],
+          "scale": [
+            0.4,
+            0.3,
+            0.4
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            200,
+            200,
+            190,
+            255
+          ],
+          "shape": "Cylinder"
+        }
+      }
+    },
+    {
+      "id": "0ebcb836-6534-5af2-b50c-fee2d678089b",
+      "name": "Wheel Front Right Spoke",
+      "parent": "a0ad9637-98c1-54da-a7cf-baba90dd6cf8",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            0.31,
+            0.6,
+            0.1
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            120,
+            120,
+            124,
+            255
+          ],
+          "shape": "Box"
+        }
+      }
+    },
+    {
+      "id": "950cb3b8-9f7f-5fc8-a5b5-40b2b3ae1fef",
+      "name": "Wheel Back Left",
+      "parent": "30a1ab45-2902-5cf2-90b4-7b5246d7427c",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            -0.85,
+            -0.42,
+            1.05
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.Wheel": {
+          "radius": 0.38,
+          "width": 0.28,
+          "steer": 0,
+          "driven": true,
+          "handBrake": true,
+          "grip": 1.1,
+          "travel": 0.2,
+          "spring": 1.7,
+          "damping": 0.45
+        },
+        "CNA.ParticleEmitter": {
+          "rate": 0,
+          "lifetime": 0.8,
+          "speed": 0.6,
+          "angle": 60,
+          "startSize": 0.3,
+          "endSize": 1.1,
+          "startColor": [
+            225,
+            220,
+            210,
+            110
+          ],
+          "endColor": [
+            225,
+            220,
+            210,
+            0
+          ],
+          "gravityScale": -0.05
+        }
+      }
+    },
+    {
+      "id": "0ae45d42-b12c-5f40-96c7-a7949a410950",
+      "name": "Wheel Back Left Tyre",
+      "parent": "950cb3b8-9f7f-5fc8-a5b5-40b2b3ae1fef",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.7071068,
+            0.7071068
+          ],
+          "scale": [
+            0.76,
+            0.28,
+            0.76
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            40,
+            40,
+            44,
+            255
+          ],
+          "shape": "Cylinder"
+        }
+      }
+    },
+    {
+      "id": "b5eceb3c-0391-553b-a3a2-666cae1e58d0",
+      "name": "Wheel Back Left Rim",
+      "parent": "950cb3b8-9f7f-5fc8-a5b5-40b2b3ae1fef",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.7071068,
+            0.7071068
+          ],
+          "scale": [
+            0.4,
+            0.3,
+            0.4
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            200,
+            200,
+            190,
+            255
+          ],
+          "shape": "Cylinder"
+        }
+      }
+    },
+    {
+      "id": "89f1042d-d0ad-5e0e-b651-d9f968217900",
+      "name": "Wheel Back Left Spoke",
+      "parent": "950cb3b8-9f7f-5fc8-a5b5-40b2b3ae1fef",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            0.31,
+            0.6,
+            0.1
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            120,
+            120,
+            124,
+            255
+          ],
+          "shape": "Box"
+        }
+      }
+    },
+    {
+      "id": "2f20b74c-fe55-5bbb-abc1-590936e4143f",
+      "name": "Wheel Back Right",
+      "parent": "30a1ab45-2902-5cf2-90b4-7b5246d7427c",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0.85,
+            -0.42,
+            1.05
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.Wheel": {
+          "radius": 0.38,
+          "width": 0.28,
+          "steer": 0,
+          "driven": true,
+          "handBrake": true,
+          "grip": 1.1,
+          "travel": 0.2,
+          "spring": 1.7,
+          "damping": 0.45
+        },
+        "CNA.ParticleEmitter": {
+          "rate": 0,
+          "lifetime": 0.8,
+          "speed": 0.6,
+          "angle": 60,
+          "startSize": 0.3,
+          "endSize": 1.1,
+          "startColor": [
+            225,
+            220,
+            210,
+            110
+          ],
+          "endColor": [
+            225,
+            220,
+            210,
+            0
+          ],
+          "gravityScale": -0.05
+        }
+      }
+    },
+    {
+      "id": "ffdbe62a-22ed-5eef-8f97-d05e5286dd1d",
+      "name": "Wheel Back Right Tyre",
+      "parent": "2f20b74c-fe55-5bbb-abc1-590936e4143f",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.7071068,
+            0.7071068
+          ],
+          "scale": [
+            0.76,
+            0.28,
+            0.76
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            40,
+            40,
+            44,
+            255
+          ],
+          "shape": "Cylinder"
+        }
+      }
+    },
+    {
+      "id": "2cba1244-0157-5d35-8af5-5ea401b3964a",
+      "name": "Wheel Back Right Rim",
+      "parent": "2f20b74c-fe55-5bbb-abc1-590936e4143f",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.7071068,
+            0.7071068
+          ],
+          "scale": [
+            0.4,
+            0.3,
+            0.4
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            200,
+            200,
+            190,
+            255
+          ],
+          "shape": "Cylinder"
+        }
+      }
+    },
+    {
+      "id": "967deeab-3e84-5295-bd47-61a573f3d220",
+      "name": "Wheel Back Right Spoke",
+      "parent": "2f20b74c-fe55-5bbb-abc1-590936e4143f",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            0.31,
+            0.6,
+            0.1
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            120,
+            120,
+            124,
+            255
+          ],
+          "shape": "Box"
+        }
+      }
+    },
+    {
+      "id": "cbb6e4a0-25d3-5617-b7a9-a64c2b14093a",
+      "name": "Ramp",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0,
+            0.8706580097710712,
+            -26
+          ],
+          "rotation": [
+            0.1218693,
+            0.0,
+            0.0,
+            0.9925462
+          ],
+          "scale": [
+            5,
+            0.2,
+            8
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            176,
+            148,
+            112,
+            255
+          ],
+          "shape": "Box"
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1,
+            1,
+            1
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.8,
+          "bounciness": 0
+        }
+      }
+    },
+    {
+      "id": "169746ff-e271-5808-be60-0624174fa5c4",
+      "name": "Ramp Down",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            0,
+            -1.0647171550262706,
+            -44
+          ],
+          "rotation": [
+            -0.1218693,
+            0.0,
+            0.0,
+            0.9925462
+          ],
+          "scale": [
+            5,
+            0.2,
+            8
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            176,
+            148,
+            112,
+            255
+          ],
+          "shape": "Box"
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1,
+            1,
+            1
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.8,
+          "bounciness": 0
+        }
+      }
+    },
+    {
+      "id": "865eab33-47c1-5dcd-b033-b1a337b5cc0d",
+      "name": "Bump 1",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            8.1,
+            0,
+            -14.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.7071068,
+            0.7071068
+          ],
+          "scale": [
+            0.36,
+            1.6,
+            0.36
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            150,
+            150,
+            158,
+            255
+          ],
+          "shape": "Cylinder"
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            0.7,
+            1,
+            0.7
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.8,
+          "bounciness": 0
+        }
+      }
+    },
+    {
+      "id": "c621d256-7bd5-5907-bdba-15efdd384f96",
+      "name": "Bump 2",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            9.9,
+            0,
+            -16.2
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.7071068,
+            0.7071068
+          ],
+          "scale": [
+            0.36,
+            1.6,
+            0.36
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            150,
+            150,
+            158,
+            255
+          ],
+          "shape": "Cylinder"
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            0.7,
+            1,
+            0.7
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.8,
+          "bounciness": 0
+        }
+      }
+    },
+    {
+      "id": "fa35eea4-4351-58fd-b3fa-37d5853f986a",
+      "name": "Bump 3",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            8.1,
+            0,
+            -18.4
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.7071068,
+            0.7071068
+          ],
+          "scale": [
+            0.36,
+            1.6,
+            0.36
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            150,
+            150,
+            158,
+            255
+          ],
+          "shape": "Cylinder"
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            0.7,
+            1,
+            0.7
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.8,
+          "bounciness": 0
+        }
+      }
+    },
+    {
+      "id": "9c1565b8-a80c-57a3-9cfe-d59eb62a6de7",
+      "name": "Bump 4",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            9.9,
+            0,
+            -20.6
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.7071068,
+            0.7071068
+          ],
+          "scale": [
+            0.36,
+            1.6,
+            0.36
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            150,
+            150,
+            158,
+            255
+          ],
+          "shape": "Cylinder"
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            0.7,
+            1,
+            0.7
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.8,
+          "bounciness": 0
+        }
+      }
+    },
+    {
+      "id": "fdde8cab-2696-55ea-9694-9b4974294ea3",
+      "name": "Bump 5",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            8.1,
+            0,
+            -22.8
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.7071068,
+            0.7071068
+          ],
+          "scale": [
+            0.36,
+            1.6,
+            0.36
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            150,
+            150,
+            158,
+            255
+          ],
+          "shape": "Cylinder"
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            0.7,
+            1,
+            0.7
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.8,
+          "bounciness": 0
+        }
+      }
+    },
+    {
+      "id": "c97ce2ab-26fb-5161-a82a-cd6caafdb6d5",
+      "name": "Bump 6",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            9.9,
+            0,
+            -25.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.7071068,
+            0.7071068
+          ],
+          "scale": [
+            0.36,
+            1.6,
+            0.36
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            150,
+            150,
+            158,
+            255
+          ],
+          "shape": "Cylinder"
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            0.7,
+            1,
+            0.7
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.8,
+          "bounciness": 0
+        }
+      }
+    },
+    {
+      "id": "41d424c5-69cc-5b48-bd41-7ec41c820ecd",
+      "name": "Crate 1",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            -11.05,
+            0.5,
+            -24
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            186,
+            140,
+            84,
+            255
+          ],
+          "shape": "Box"
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1,
+            1,
+            1
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.6,
+          "bounciness": 0
+        },
+        "CNA.RigidBody": {
+          "mass": 20
+        }
+      }
+    },
+    {
+      "id": "1ce22e85-4784-51b3-b71a-8cded2e27fef",
+      "name": "Crate 2",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            -10.0,
+            0.5,
+            -24
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            186,
+            140,
+            84,
+            255
+          ],
+          "shape": "Box"
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1,
+            1,
+            1
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.6,
+          "bounciness": 0
+        },
+        "CNA.RigidBody": {
+          "mass": 20
+        }
+      }
+    },
+    {
+      "id": "b237090c-268c-58b4-be75-197e0736793b",
+      "name": "Crate 3",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            -8.95,
+            0.5,
+            -24
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            186,
+            140,
+            84,
+            255
+          ],
+          "shape": "Box"
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1,
+            1,
+            1
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.6,
+          "bounciness": 0
+        },
+        "CNA.RigidBody": {
+          "mass": 20
+        }
+      }
+    },
+    {
+      "id": "38822322-639d-5890-a75b-0a4ed5af200c",
+      "name": "Crate 4",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            -10.525,
+            1.5,
+            -24
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            186,
+            140,
+            84,
+            255
+          ],
+          "shape": "Box"
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1,
+            1,
+            1
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.6,
+          "bounciness": 0
+        },
+        "CNA.RigidBody": {
+          "mass": 20
+        }
+      }
+    },
+    {
+      "id": "9b653f3e-c8bf-5c95-bfda-28bbace92de2",
+      "name": "Crate 5",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            -9.475,
+            1.5,
+            -24
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            186,
+            140,
+            84,
+            255
+          ],
+          "shape": "Box"
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1,
+            1,
+            1
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.6,
+          "bounciness": 0
+        },
+        "CNA.RigidBody": {
+          "mass": 20
+        }
+      }
+    },
+    {
+      "id": "3c35dab3-8e0d-5143-8e46-a77fdd25ff04",
+      "name": "Crate 6",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            -10.0,
+            2.5,
+            -24
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            186,
+            140,
+            84,
+            255
+          ],
+          "shape": "Box"
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            1,
+            1,
+            1
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.6,
+          "bounciness": 0
+        },
+        "CNA.RigidBody": {
+          "mass": 20
+        }
+      }
+    },
+    {
+      "id": "e12d8618-4f0f-55c5-8faf-c80e5ce7d404",
+      "name": "Post 1",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            -18.0,
+            0.6,
+            0.0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            0.35,
+            1.2,
+            0.35
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            200,
+            60,
+            50,
+            255
+          ],
+          "shape": "Cylinder"
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            0.8,
+            1,
+            0.8
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.8,
+          "bounciness": 0
+        },
+        "CNA.RigidBody": {
+          "mass": 8
+        }
+      }
+    },
+    {
+      "id": "ca66c161-d91a-558b-bd09-cca1c9a01f95",
+      "name": "Post 2",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            -20.292,
+            0.6,
+            7.053
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            0.35,
+            1.2,
+            0.35
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            230,
+            226,
+            214,
+            255
+          ],
+          "shape": "Cylinder"
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            0.8,
+            1,
+            0.8
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.8,
+          "bounciness": 0
+        },
+        "CNA.RigidBody": {
+          "mass": 8
+        }
+      }
+    },
+    {
+      "id": "c790a381-f17f-523f-ba9e-25dca79d5334",
+      "name": "Post 3",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            -26.292,
+            0.6,
+            11.413
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            0.35,
+            1.2,
+            0.35
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            200,
+            60,
+            50,
+            255
+          ],
+          "shape": "Cylinder"
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            0.8,
+            1,
+            0.8
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.8,
+          "bounciness": 0
+        },
+        "CNA.RigidBody": {
+          "mass": 8
+        }
+      }
+    },
+    {
+      "id": "1a3533a8-bccc-5e6a-b7ec-7ecdfb3115cc",
+      "name": "Post 4",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            -33.708,
+            0.6,
+            11.413
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            0.35,
+            1.2,
+            0.35
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            230,
+            226,
+            214,
+            255
+          ],
+          "shape": "Cylinder"
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            0.8,
+            1,
+            0.8
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.8,
+          "bounciness": 0
+        },
+        "CNA.RigidBody": {
+          "mass": 8
+        }
+      }
+    },
+    {
+      "id": "6c6844e1-fa5b-5d89-acad-16f5d35b192b",
+      "name": "Post 5",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            -39.708,
+            0.6,
+            7.053
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            0.35,
+            1.2,
+            0.35
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            200,
+            60,
+            50,
+            255
+          ],
+          "shape": "Cylinder"
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            0.8,
+            1,
+            0.8
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.8,
+          "bounciness": 0
+        },
+        "CNA.RigidBody": {
+          "mass": 8
+        }
+      }
+    },
+    {
+      "id": "320864e4-931e-5c90-bc7d-59eb44f47a37",
+      "name": "Post 6",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            -42.0,
+            0.6,
+            0.0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            0.35,
+            1.2,
+            0.35
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            230,
+            226,
+            214,
+            255
+          ],
+          "shape": "Cylinder"
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            0.8,
+            1,
+            0.8
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.8,
+          "bounciness": 0
+        },
+        "CNA.RigidBody": {
+          "mass": 8
+        }
+      }
+    },
+    {
+      "id": "bea9ab41-197a-5533-945b-bdb39dccbe7b",
+      "name": "Post 7",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            -39.708,
+            0.6,
+            -7.053
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            0.35,
+            1.2,
+            0.35
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            200,
+            60,
+            50,
+            255
+          ],
+          "shape": "Cylinder"
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            0.8,
+            1,
+            0.8
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.8,
+          "bounciness": 0
+        },
+        "CNA.RigidBody": {
+          "mass": 8
+        }
+      }
+    },
+    {
+      "id": "bb4cb12e-ffa5-566b-8e50-e87bbc6d5053",
+      "name": "Post 8",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            -33.708,
+            0.6,
+            -11.413
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            0.35,
+            1.2,
+            0.35
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            230,
+            226,
+            214,
+            255
+          ],
+          "shape": "Cylinder"
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            0.8,
+            1,
+            0.8
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.8,
+          "bounciness": 0
+        },
+        "CNA.RigidBody": {
+          "mass": 8
+        }
+      }
+    },
+    {
+      "id": "90f7b15f-0103-5677-bdb9-bc11d6e97ea3",
+      "name": "Post 9",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            -26.292,
+            0.6,
+            -11.413
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            0.35,
+            1.2,
+            0.35
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            200,
+            60,
+            50,
+            255
+          ],
+          "shape": "Cylinder"
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            0.8,
+            1,
+            0.8
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.8,
+          "bounciness": 0
+        },
+        "CNA.RigidBody": {
+          "mass": 8
+        }
+      }
+    },
+    {
+      "id": "1d941355-8beb-5c27-a73f-549ae2174ea5",
+      "name": "Post 10",
+      "components": {
+        "CNA.Transform": {
+          "position": [
+            -20.292,
+            0.6,
+            -7.053
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            0.35,
+            1.2,
+            0.35
+          ]
+        },
+        "CNA.MeshRenderer": {
+          "castShadows": true,
+          "color": [
+            230,
+            226,
+            214,
+            255
+          ],
+          "shape": "Cylinder"
+        },
+        "CNA.BoxCollider": {
+          "size": [
+            0.8,
+            1,
+            0.8
+          ],
+          "center": [
+            0,
+            0,
+            0
+          ],
+          "trigger": false,
+          "friction": 0.8,
+          "bounciness": 0
+        },
+        "CNA.RigidBody": {
+          "mass": 8
+        }
+      }
+    }
+  ]
+}
