@@ -59,11 +59,13 @@ submodule() { # <name> <path>
 }
 
 # CNA looks for these beside its own directory, so .deps/ gets a link to each sibling.
-sibling() { # <name>
+sibling() { # <name> <revision to clone when there is no sibling>
     if [[ -d "$root/../$1" ]]; then
         ln -sfn "../../$1" "$deps/$1"
     elif [[ ! -d "$deps/$1" ]]; then
-        git clone --quiet "https://github.com/libcna/$1.git" "$deps/$1"
+        git clone --quiet --no-checkout "https://github.com/libcna/$1.git" "$deps/$1"
+        git -C "$deps/$1" checkout --quiet --detach "$2"
+        echo "$1: cloned at ${2:0:12}"
     fi
 }
 
@@ -89,10 +91,10 @@ jolt() {
 
 jolt
 [[ "${1:-}" == "jolt" ]] && exit 0
-sibling sharp-runtime
-sibling easy-gl
-sibling meta-gl
-sibling cna-engine
+sibling sharp-runtime "$(pin CNA_STUDIO_TESTED_SHARP_RUNTIME)"
+sibling easy-gl "$(pin CNA_STUDIO_TESTED_EASY_GL)"
+sibling meta-gl "$(pin CNA_STUDIO_TESTED_META_GL)"
+sibling cna-engine "$(pin CNA_STUDIO_TESTED_CNA_ENGINE)"
 checkout cna "$(pin CNA_STUDIO_PIN_CNA)"
 submodule cna third_party/SDL
 submodule cna third_party/SDL_mixer

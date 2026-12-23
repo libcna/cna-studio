@@ -75,12 +75,6 @@
 
 using namespace CNA::Studio;
 
-namespace
-{
-    const UiRect kBody{100.0f, 80.0f, 640.0f, 480.0f};
-
-}
-
 CNA_STUDIO_TEST(AnIdenticalSnapshotIsNotSentTwiceButAWheelNotchAlwaysIs)
 {
     // The player answers every snapshot, so sixty identical ones a second would be sixty round

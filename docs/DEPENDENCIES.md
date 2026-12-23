@@ -1,7 +1,7 @@
 # Dependencies and their revisions
 
 `tools/fetch-dependencies.sh` prepares `.deps/` (not versioned). The pins are in
-`cmake/StudioDependencyPins.cmake`.
+`cmake/StudioDependencyPins.cmake`. "Last tested" is what gets cloned where there is no sibling checkout.
 
 | Dependency | Licence | Used by | Revision |
 |---|---|---|---|

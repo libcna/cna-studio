@@ -133,6 +133,8 @@ namespace CNA::Studio
         using Handler = std::function<void(bool, const JsonValue&)>;
 
         void next();
+        void launch();
+        void sendAll();
         void request(const std::string& command, JsonValue arguments, Handler handler = {});
         void whileHalted(const std::string& command, JsonValue arguments, Handler handler);
         void received(const JsonValue& message);
@@ -144,6 +146,9 @@ namespace CNA::Studio
         /** @brief Halts the program for as long as it takes to tell the debugger something; nobody sees it. */
         void interrupt();
         void sendLater();
+        /** @brief The debugger has said that the program goes on; gone() follows when it does. */
+        void going();
+        void gone();
         void noteBreakpoint(const JsonValue& breakpoint);
         void go(const char* command);
         void fail(std::string why);
@@ -160,9 +165,13 @@ namespace CNA::Studio
         std::map<std::string, Breakpoints::Lines> wanted_;
         std::map<std::int64_t, Sent> known_;  ///< By the debugger's number.
         bool configured_ = false, launched_ = false, pausing_ = false, stopAtExceptions_ = false;
-        bool going_ = false;           ///< Told to go on, and has not said yes.
-        std::set<std::string> later_;  ///< Files whose breakpoints wait for that, or for a halt.
+        bool going_ = false;           ///< Told to go on, and not known to run yet.
+        std::set<std::string> later_;  ///< Files whose breakpoints wait for a halt.
         bool exceptionsLater_ = false;
+        bool pauseLater_ = false;
+        bool gdb_ = false;             ///< And not LLDB.
+        std::optional<std::chrono::steady_clock::time_point> goneAt_;  ///< From when on to look whether it runs.
+        std::chrono::steady_clock::time_point interruptAt_;  ///< Not before.
         bool interrupting_ = false;    ///< The pause that was asked for is not the user's.
         std::chrono::steady_clock::time_point launchedAt_;
         std::string exceptionFilter_;

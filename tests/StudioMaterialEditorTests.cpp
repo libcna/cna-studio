@@ -105,20 +105,6 @@ namespace
         static int& counter() { static int value = 0; return value; }
         std::filesystem::path path_;
     };
-
-    // name, path, type, id, a gap, the Material heading, then the fields. Parent sits second,
-    // with the identity it belongs to (`plan.md` STUDIO-19005).
-    constexpr std::size_t kNameRow = 6;
-    constexpr std::size_t kParentRow = 7;
-    constexpr std::size_t kBaseColourRow = 8;
-    constexpr std::size_t kRoughnessRow = 11;
-
-    // The alpha mode follows the six values (`plan.md` STUDIO-19004), and the texture slots follow
-    // that. The Mask-only cutoff row sits between them and is absent in every other mode, which is
-    // why these are the Opaque-mode positions.
-    constexpr std::size_t kAlphaModeRow = 13;
-    constexpr std::size_t kBaseColourMapRow = 14;
-    constexpr std::size_t kOcclusionMapRow = 18;
 }
 
 // ------------------------------------------------------------------------------------------------

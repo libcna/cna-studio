@@ -90,8 +90,6 @@ using namespace CNA::Studio;
 
 namespace
 {
-    constexpr float kWidth = 1280.0f;
-    constexpr float kHeight = 720.0f;
 
     /** @brief Adds an entity to @p scene and returns its id. */
     Uuid addEntity(SceneDocument& scene, const std::string& name, const Uuid& parent = {})

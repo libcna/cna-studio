@@ -130,16 +130,6 @@ CNA_STUDIO_TEST(TheFolderCountsAreMaintainedRatherThanDerived)
 // A deeply nested scene, outlined (`plan.md` STUDIO-13011)
 // ---------------------------------------------------------------------------------------------
 
-namespace
-{
-    /** @brief How many entities the outliner stress cases use. */
-    constexpr std::size_t kEntities = 20000;
-
-    /** @brief How deep each chain of them runs. Under the walk's depth limit, deliberately. */
-    constexpr std::size_t kChainDepth = 50;
-
-}
-
 // ------------------------------------------------------------------------------------------------
 // `plan.md` CORE-05 — finding one asset, and one entity, in a project that has a lot of both
 // ------------------------------------------------------------------------------------------------

@@ -80,8 +80,6 @@ using namespace CNA::Studio;
 
 namespace
 {
-    constexpr float kWidth = 1280.0f;
-    constexpr float kHeight = 720.0f;
 
     /** @brief A project on disk with a scene beside it, removed on the way out. */
     class ScopedProject

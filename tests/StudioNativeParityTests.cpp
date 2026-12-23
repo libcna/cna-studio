@@ -86,13 +86,6 @@
 
 using namespace CNA::Studio;
 
-namespace
-{
-    constexpr float kWidth = 800.0f;
-    constexpr float kHeight = 600.0f;
-
-}
-
 // ------------------------------------------------------------------------------------------------
 // The gizmo, driven through the native viewport panel
 // ------------------------------------------------------------------------------------------------

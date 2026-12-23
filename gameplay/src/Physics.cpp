@@ -1577,6 +1577,9 @@ namespace CNA::Gameplay
             const Surface* other = surfaceOf(b, where.mSubShapeID2);
             return one != nullptr && other != nullptr && world.layersCollide(one->layer, other->layer) ? JPH::ValidateResult::AcceptContact : JPH::ValidateResult::RejectContact;
         }
+        // Of what a figure touches, walk() asks the figure itself.
+        using JPH::CharacterContactListener::OnContactAdded;
+        using JPH::CharacterContactListener::OnContactPersisted;
         void OnContactAdded(const JPH::Body& a, const JPH::Body& b, const JPH::ContactManifold& manifold, JPH::ContactSettings& settings) override
         {
             const Surface* one = surfaceOf(a, manifold.mSubShapeID1);

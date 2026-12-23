@@ -36,8 +36,6 @@ using namespace CNA::Studio;
 
 namespace
 {
-    constexpr float kWidth = 1280.0f;
-    constexpr float kHeight = 720.0f;
 
     /** @brief A workspace file in a temporary directory, removed on the way out. */
     class ScopedWorkspace

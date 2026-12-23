@@ -87,7 +87,7 @@ menu entry.
 | Leaving with unsaved work, by the menu, the keys or the close button of the window, asks first | Tested; a window manager's button is imitated by its message | `CnaStudioEditor_leaving` |
 | Text of a source file: byte-exact files, undo, UTF-8 and UTF-16 positions, tabs, search | Tested | `CodeEditingTests` |
 | clangd: completion, diagnostics, go to definition, hover | Tested against clangd 19 | `CodeEditingTests` |
-| Debugging with GDB 15 and 16 and LLDB 19: breakpoints that follow the text, steps, calls, variables, halting a running game, crashes, thrown exceptions | Tested with both | `DebugAdapterTests` |
+| Debugging with GDB 15 and 16 and LLDB 19: breakpoints that follow the text, steps, calls, variables, halting a running game, crashes, thrown exceptions | Tested with all three, also with 16 runs at once on three cores. A breakpoint changed while the game runs halts it for a moment | `DebugAdapterTests` |
 | The same in the window: the Debugger panel, values under the pointer, watched expressions, breakpoints kept from run to run | Tested with GDB only. Only the thread that stopped is shown. The editor asks to come to the front when the game stops; no desktop was there to see it obeyed. A game that holds the pointer when it stops may keep it | `CnaStudioEditor_debugging`, `CodeWorkspaceTests` |
 | The game without Studio, SDK and checkout | Tested on Linux x86-64 | `CnaGameRunsWithoutStudio` |
 | Prefabs in the runtime | Instantiation and references tested; overrides use 1.0's own code | `SceneInstanceTests` |
@@ -197,5 +197,6 @@ Completion and checking need clangd and the first build, which writes the compil
 
 1. A game on Windows itself; so far Wine has played it.
 2. The editor built on another distribution than Debian 13; what Debian made runs on Ubuntu 24.04.
-3. CI is written for the editor and has run nowhere: there is no remote.
+3. CI has run nowhere: there is no remote. The steps of its job `linux` pass by hand on Ubuntu 24.04 (GCC 13.3 Debug,
+   Clang 18 Release, warnings as errors; 897 tests each), those of `sanitizers` on Debian 13. The job `editor` is untried.
 4. The editor on a real screen of high resolution, and used by hand under Wayland; tests have no mouse there.
