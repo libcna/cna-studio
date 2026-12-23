@@ -176,7 +176,8 @@ never comes back: **Stop** ends it, and **Debug**, then **Halt**, shows the line
 | Q W E R T, F | The tools, go to the selection |
 | Ctrl+Shift+F, Ctrl+Shift+E | Find in files, open in your own editor |
 
-The keys of the menu's commands can be changed in Edit > Shortcuts.
+The keys of the menu's commands can be changed in Edit > Shortcuts. Held, they work once; Undo, Redo, Step Over and
+Step Into go on.
 
 ## What it does not do
 

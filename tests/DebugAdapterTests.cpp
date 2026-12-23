@@ -33,7 +33,7 @@ namespace
     struct Session
     {
         explicit Session(std::vector<std::string> debugger) : debugger_(std::move(debugger)) { adapter.onOutput = [this](const std::string& text) { said += text; }; }
-        bool start(const std::string& argument) { return adapter.start({debugger_}, {CNA_STUDIO_TEST_DEBUGGED, {argument}, fs::temp_directory_path().string()}, breakpoints); }
+        bool start(const std::string& argument, const std::string& program = CNA_STUDIO_TEST_DEBUGGED) { return adapter.start({debugger_}, {program, {argument}, fs::temp_directory_path().string()}, breakpoints); }
         bool until(const std::function<bool()>& done)
         {
             const auto end = std::chrono::steady_clock::now() + std::chrono::seconds{30};
@@ -222,6 +222,19 @@ CNA_STUDIO_TEST(ARunningProgramIsPausedAndGivenABreakpointAndStopped)
         it.adapter.stop();
         CNA_STUDIO_EXPECT(it.adapter.state() == State::Idle && it.adapter.frames().empty());
     }, true);
+}
+
+CNA_STUDIO_TEST(AProgramWhosePathHasSpacesIsDebugged)
+{
+    const fs::path folder = fs::temp_directory_path() / "a debugged 'game'";
+    fs::create_directories(folder);
+    fs::copy_file(CNA_STUDIO_TEST_DEBUGGED, folder / "My Game", fs::copy_options::overwrite_existing);
+    withEach([&](Session& it) {
+        CNA_STUDIO_EXPECT(it.start("two words", (folder / "My Game").string()));
+        CNA_STUDIO_EXPECT(it.until([&] { return !it.adapter.isActive(); }) && it.adapter.state() == State::Ended);
+        CNA_STUDIO_EXPECT(it.said.find("told: two words") != std::string::npos);
+    });
+    fs::remove_all(folder);
 }
 
 CNA_STUDIO_TEST(ACrashIsShownWhereItHappens)

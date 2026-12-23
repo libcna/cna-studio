@@ -4,9 +4,16 @@ From a clone to a cube that walks, and to a game that runs without Studio.
 
 ## 1. Build Studio
 
-You need Linux, CMake 3.25 or newer, Ninja and a C++23 compiler (GCC 13 or Clang 16). SDL needs the usual
-development packages for windows; on Debian and Ubuntu: `libx11-dev libxext-dev libxrandr-dev libxcursor-dev
-libxi-dev libxfixes-dev libxss-dev libxkbcommon-dev libwayland-dev libegl1-mesa-dev libfreetype-dev`.
+You need Linux, CMake 3.30 or newer (Ubuntu 24.04 has an older one), Ninja and a C++23 compiler (GCC 13 or Clang 16).
+On Debian 13 and Ubuntu 24.04 these packages have the rest:
+
+```bash
+apt install g++ git ninja-build pkg-config zlib1g-dev libzstd-dev libfreetype-dev libharfbuzz-dev \
+    libgl1-mesa-dev libegl1-mesa-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev \
+    libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols libasound2-dev libpulse-dev
+```
+
+`clangd` completes and checks code in the editor, and `gdb` debugs the game; both can come later.
 
 ```bash
 tools/fetch-dependencies.sh

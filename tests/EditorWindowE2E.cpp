@@ -824,6 +824,24 @@ namespace
         hand.until("Ctrl+H hides the unlocked cube", [&] { return !isEntityLockedItself(*named(editor, "Cube")) && !named(editor, "Cube")->isEnabled(); });
         hand.press("ctrl+h");
         hand.until("and shows it", [&] { return named(editor, "Cube")->isEnabled(); });
+        // What a key does again while it is held, and what it does not.
+        const auto copies = [&] { return editor.session().scene().getEntities().size(); };
+        const std::size_t single = hand.ask(copies);
+        hand.hold(XK_Control_L, true);
+        hand.hold(XK_d, true);
+        for (const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds{1200}; std::chrono::steady_clock::now() < end;) { hand.frames(1); }
+        hand.hold(XK_d, false);
+        hand.until("a held Ctrl+D makes one copy", [&] { return copies() == single + 1; });
+        hand.hold(XK_Control_L, false);
+        hand.press("ctrl+h");
+        hand.press("ctrl+h");
+        hand.hold(XK_Control_L, true);
+        hand.hold(XK_z, true);
+        hand.until("a held Ctrl+Z undoes more than one step", [&] { return copies() == single; });
+        hand.hold(XK_z, false);
+        hand.hold(XK_Control_L, false);
+        hand.frames(2);
+        hand.click(hand.find("Cube", Hand::text("Cube")));
 
         // A value goes from one entity to another.
         hand.fill("CNA.Transform/position/X", "1.25");
@@ -2012,6 +2030,7 @@ void leaving(Hand& hand, const fs::path& work)
     hand.clickText("Cancel");
     hand.frames(5);
     hand.until("the close button asks once, and Cancel stays", [&] { return !left && editor.session().isModified() && Hand::search(Hand::text("Cancel")) == nullptr; });
+    if (geteuid() == 0) { std::cout << "root may write anywhere: a scene that cannot be saved is not tested\n"; return; }
     // Where nothing can be written, nothing is lost: neither the work nor what the file had.
     const fs::path scenes = work / "MovingCube/Scenes", file = scenes / "Main.cnascene";
     const std::string kept = read(file);

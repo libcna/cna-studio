@@ -39,6 +39,7 @@
 #include "CNA/Studio/Scene/SceneLock.hpp"
 #include "Style.hpp"
 #include "Widgets.hpp"
+#include "WindowEvents.hpp"
 
 namespace CNA::Studio::Editor
 {
@@ -188,6 +189,13 @@ namespace CNA::Studio::Editor
         root_->setCenter(start_);
         root_->setBottom(foot);
         scene_ = std::make_shared<scene::Scene>(root_);
+        // A shortcut that is held does its work once, or a held Ctrl+D would fill the scene. Undo and steps go on.
+        (void)scene_->addEventFilter(KeyEvent::KEY_PRESSED, [this](KeyEvent& event) {
+            const std::pair now{event.getCode(), WindowEvents::keyPresses()};
+            if (std::exchange(pressed_, now) != now) { return; }
+            static const std::set<std::string> kRepeat{"undo-item", "redo-item", "debug-over-item", "debug-into-item"};
+            if (std::ranges::any_of(commands_, [&](const Command& command) { return !kRepeat.contains(command.id) && command.item->getAccelerator().match(event); })) { event.consume(); }
+        });
         applyTheme();
     }
 

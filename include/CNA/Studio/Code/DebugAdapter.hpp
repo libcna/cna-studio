@@ -133,7 +133,7 @@ namespace CNA::Studio
         using Handler = std::function<void(bool, const JsonValue&)>;
 
         void next();
-        void launch();
+        void launch(bool quoted = false);
         void sendAll();
         void request(const std::string& command, JsonValue arguments, Handler handler = {});
         void whileHalted(const std::string& command, JsonValue arguments, Handler handler);

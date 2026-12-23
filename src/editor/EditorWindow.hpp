@@ -2,6 +2,7 @@
 #pragma once
 
 #include <chrono>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -21,6 +22,7 @@
 #include <CNAUI/scene/control/ToggleButton.hpp>
 #include <CNAUI/scene/control/TreeView.hpp>
 #include <CNAUI/scene/control/Menu.hpp>
+#include <CNAUI/scene/input/KeyCode.hpp>
 #include <CNAUI/scene/layout/BorderPane.hpp>
 #include <CNAUI/scene/layout/Pane.hpp>
 #include <CNAUI/scene/layout/StackPane.hpp>
@@ -224,6 +226,7 @@ namespace CNA::Studio::Editor
         std::optional<GameWorkflow::State> seenGame_;
         struct Command { std::string id, name, keys; cnaui::scene::control::MenuItemPtr item; };  ///< With the keys it came with.
         std::vector<Command> commands_;
+        std::pair<cnaui::scene::input::KeyCode, std::uint64_t> pressed_{cnaui::scene::input::KeyCode::UNDEFINED, 0};  ///< The last key, and how many had gone down with it.
         std::vector<std::pair<std::string, std::unique_ptr<PluginPane>>> pluginPanes_;  ///< With the ids of their panels.
         std::optional<bool> light_;
         std::vector<SceneIssue> issues_;

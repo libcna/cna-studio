@@ -136,11 +136,13 @@ namespace CNA::Studio
         state_ = State::Failed;
     }
 
-    void DebugAdapter::launch()
+    void DebugAdapter::launch(bool quoted)
     {
+        std::string program = program_.executable;
+        if (quoted) { for (std::size_t at = 0; (at = program.find_first_of(" \t\\'\"", at)) != std::string::npos; at += 2) { program.insert(at, 1, '\\'); } }
         JsonValue::Array arguments;
         for (const std::string& argument : program_.arguments) { arguments.emplace_back(argument); }
-        request("launch", object({{"program", program_.executable}, {"args", JsonValue{std::move(arguments)}}, {"cwd", program_.directory}}),
+        request("launch", object({{"program", program}, {"args", JsonValue{std::move(arguments)}}, {"cwd", program_.directory}}),
                 [this](bool started, const JsonValue& result) {
                     if (!started) { fail("The debugger could not start the game: " + result["message"].asString("no reason given")); return; }
                     launched_ = true;
@@ -238,7 +240,7 @@ namespace CNA::Studio
                 // GDB 16 waits for "configurationDone", and refuses it as long as there is nothing to launch.
                 request("configurationDone", JsonValue::makeObject(), [this](bool older, const JsonValue&) {
                     configured_ = going_ = true;
-                    launch();
+                    launch(older);  // Those split the path at its spaces.
                     if (older) { going(); }
                     else { request("configurationDone", JsonValue::makeObject(), [this](bool, const JsonValue&) { going(); }); }
                 });

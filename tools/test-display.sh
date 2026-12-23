@@ -10,17 +10,23 @@ action=$1 number=$2 state=$3
 pid_file="$state/test-display.pid"
 
 running() {
-    [ -s "$pid_file" ] && tr '\0' ' ' < "/proc/$(cat "$pid_file")/cmdline" 2>/dev/null | grep -q "Xvfb :$number "
+    # The number may be another program's by now, even that of a grep for "Xvfb".
+    [ -s "$pid_file" ] || return 1
+    case "$(tr '\0' ' ' 2>/dev/null < "/proc/$(cat "$pid_file")/cmdline")" in "Xvfb :$number "*) return 0 ;; esac
+    return 1
 }
 
 case $action in
 start)
     if running; then exit 0; fi  # Left over from a run that was interrupted.
     mkdir -p "$state"
-    setsid Xvfb ":$number" -screen 0 1920x1200x24 -nolisten tcp < /dev/null > "$state/test-display.log" 2>&1 &
+    # It says its number when it can be used. A socket can be there from one that was killed.
+    ready="$state/test-display.ready"
+    : > "$ready"
+    setsid Xvfb ":$number" -displayfd 3 -screen 0 1920x1200x24 -nolisten tcp < /dev/null > "$state/test-display.log" 2>&1 3> "$ready" &
     echo $! > "$pid_file"
     for _ in $(seq 100); do
-        if [ -S "/tmp/.X11-unix/X$number" ] && running; then exit 0; fi
+        if [ -s "$ready" ] && running; then exit 0; fi
         sleep 0.1
     done
     echo "Xvfb did not start:" >&2

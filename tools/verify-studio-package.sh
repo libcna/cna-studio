@@ -16,6 +16,13 @@ package="$build/package/cna-studio"; work="$root/build-consumer/studio-package"
 rm -rf "$work"; mkdir -p "$work/home"
 cp -r "$root/examples/MovingCube" "$work/MovingCube"
 
+# A system's own CMake can be too old for a game. The one in use comes along when it is somewhere else.
+cmake="$(realpath "$(command -v cmake)")"; own_cmake=()
+if [[ "$cmake" != /usr/bin/* ]]; then
+    own_cmake=(--ro-bind "$cmake" /opt/cmake/bin/cmake)
+    for part in "${cmake%/bin/*}"/share/cmake-*; do own_cmake+=(--ro-bind "$part" "/opt/cmake/share/${part##*/}"); done
+fi
+
 inside() {
     timeout 200 bwrap --unshare-all --die-with-parent --ro-bind /usr /usr --tmpfs /usr/local \
         --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/bin /bin --ro-bind /etc /etc \
@@ -25,7 +32,7 @@ inside() {
         --ro-bind "$package/bin/cna-scene-player" /opt/cna-studio/bin/cna-scene-player \
         --ro-bind "$build/tests/cna-studio-editor-e2e" /opt/cna-studio/bin/window-test \
         --dir "$root/tests" --ro-bind "$root/examples/HelloSprites/Assets/Textures" "$root/examples/HelloSprites/Assets/Textures" \
-        --clearenv --setenv PATH /usr/bin:/bin --setenv HOME /work/home --setenv CCACHE_DISABLE 1 --setenv CMAKE_BUILD_PARALLEL_LEVEL 3 \
+        "${own_cmake[@]}" --clearenv --setenv PATH /opt/cmake/bin:/usr/bin:/bin --setenv HOME /work/home --setenv CCACHE_DISABLE 1 --setenv CMAKE_BUILD_PARALLEL_LEVEL 3 \
         --setenv SDL_VIDEODRIVER x11 --setenv SDL_AUDIODRIVER dummy --chdir / \
         xvfb-run -a -s "-screen 0 1440x900x24" "$@"
 }

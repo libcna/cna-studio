@@ -92,6 +92,7 @@ menu entry.
 | The game without Studio, SDK and checkout | Tested on Linux x86-64 | `CnaGameRunsWithoutStudio` |
 | Prefabs in the runtime | Instantiation and references tested; overrides use 1.0's own code | `SceneInstanceTests` |
 | Ubuntu 22.04 with GCC 13.4: the runtime, the SDK, the players and the command line | Tested there on 2026-12-23: every test of `-LE slow`, the windowed one on a display from outside. The editor was not built there. A package made on Debian 13 needs a newer C library than Ubuntu 22.04 has: make it on the oldest system it is for | |
+| Ubuntu 24.04 with GCC 13.3, HarfBuzz 8.3 and a CMake that is not its own: CNA, the editor, the SDK and the package built there, with the packages the CI job `editor` installs | Tested there on 2026-12-23: every test, also the slow ones, those in the window and those alone in bubblewrap | `ctest` in a build made there |
 | Ubuntu 24.04 with the package made on Debian 13: the editor, and in its window a 2D game made, built, played and shipped, a behaviour with a compile error, clangd 18, a crash, and debugging with GDB 15 | Tested there on 2026-12-23 with GCC 13.3. CMake has to be newer than its own 3.28 | `tools/verify-studio-package-elsewhere.sh` |
 | Game > Make Web Page writes `dist-web`, the game as a page (Emscripten 6.0.9, WebGL 2). MovingCube is 8.4 MB before a server compresses it | Tested in headless Chrome 155: the picture, a key that is held, the page made from Studio, from the menu too. Walker, Crates and Buggy (skeleton, shapes, physics, vehicles, particles, shadows) were looked at once: right, and Walker and Crates 60 pictures a second at 960x540 on a Radeon 780M. Sound, gamepads, touch, other browsers and telephones not tried | `CnaGameRunsInABrowser`, `CnaStudioGameWorkflow` |
 | Game > Make Game for Windows writes `dist-windows`, made on Linux with MinGW-w64 14, drawn with Direct3D 9 | Tested in Wine 10 with its own Direct3D: movement, the picture, a directory with letters of several languages in its name, the menu item. Walker and Crates (skeleton, physics, particles, shadows) were looked at once: right. **Not tried on Windows itself**; sound and gamepads not tried | `CnaGameRunsInWine`, `CnaStudioGameWorkflow`, `CnaStudioEditor_sprites` |
@@ -196,7 +197,7 @@ Completion and checking need clangd and the first build, which writes the compil
 ## Next
 
 1. A game on Windows itself; so far Wine has played it.
-2. The editor built on another distribution than Debian 13; what Debian made runs on Ubuntu 24.04.
-3. CI has run nowhere: there is no remote. The steps of its job `linux` pass by hand on Ubuntu 24.04 (GCC 13.3 Debug,
-   Clang 18 Release, warnings as errors; 897 tests each), those of `sanitizers` on Debian 13. The job `editor` is untried.
-4. The editor on a real screen of high resolution, and used by hand under Wayland; tests have no mouse there.
+2. CI has run nowhere: there is no remote. Its steps pass by hand on Ubuntu 24.04: the job `linux` (GCC 13.3 Debug,
+   Clang 18 Release, warnings as errors) and `editor` (as a Release); those of `sanitizers` on Debian 13. What GitHub's
+   own machines differ in is unknown.
+3. The editor on a real screen of high resolution, and used by hand under Wayland; tests have no mouse there.

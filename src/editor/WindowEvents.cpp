@@ -18,6 +18,7 @@ namespace CNA::Studio::Editor
         std::mutex mutex;
         bool closing = false;
         std::optional<std::pair<int, int>> dropped;
+        std::uint64_t presses = 0;
 
         SDL_Window* editorWindow()
         {
@@ -33,6 +34,7 @@ namespace CNA::Studio::Editor
         {
             const std::lock_guard lock{mutex};
             if (event->type == SDL_EVENT_DROP_FILE) { dropped = {static_cast<int>(event->drop.x), static_cast<int>(event->drop.y)}; }
+            if (event->type == SDL_EVENT_KEY_DOWN && !event->key.repeat) { ++presses; }
             if (event->type != SDL_EVENT_WINDOW_CLOSE_REQUESTED) { return true; }
             closing = true;
             return false;
@@ -61,6 +63,12 @@ namespace CNA::Studio::Editor
     {
         const std::lock_guard lock{mutex};
         return std::exchange(dropped, std::nullopt);
+    }
+
+    std::uint64_t WindowEvents::keyPresses()
+    {
+        const std::lock_guard lock{mutex};
+        return presses;
     }
 
     double WindowEvents::screenScale()

@@ -1821,7 +1821,7 @@ CNA_STUDIO_TEST(ABuildPlanIsTwoCommandsWithTheOptionsTheStudioActuallyKnows)
     const std::string build = steps.back().toCommandLine();
     CNA_STUDIO_EXPECT(build.find("--build") != std::string::npos);
     CNA_STUDIO_EXPECT(build.find("--config RelWithDebInfo") != std::string::npos);
-    CNA_STUDIO_EXPECT(build.find("--parallel") != std::string::npos);
+    if (std::getenv("CMAKE_BUILD_PARALLEL_LEVEL") == nullptr) { CNA_STUDIO_EXPECT(build.find("--parallel") != std::string::npos); }
 
     std::filesystem::remove_all(directory);
 }

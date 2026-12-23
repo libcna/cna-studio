@@ -127,9 +127,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            ninja-build zlib1g-dev libzstd-dev xvfb bubblewrap clangd gdb libgl1-mesa-dri libgl1-mesa-dev libegl1-mesa-dev libfreetype-dev \
+            ninja-build zlib1g-dev libzstd-dev xvfb bubblewrap clangd gdb libgl1-mesa-dri libgl1-mesa-dev libegl1-mesa-dev \
+            libfreetype-dev libharfbuzz-dev \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxss-dev libxtst-dev \
             libxkbcommon-dev libwayland-dev wayland-protocols libasound2-dev libpulse-dev
+
+      - name: Let bubblewrap make namespaces
+        # Ubuntu 24.04 keeps that from programs without a profile. The tests run what is shipped where nothing else is.
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Pinned dependencies
         run: tools/fetch-dependencies.sh

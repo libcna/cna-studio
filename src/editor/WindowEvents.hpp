@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MS-PL
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <utility>
 
@@ -28,6 +29,8 @@ namespace CNA::Studio::Editor
         [[nodiscard]] bool takeClose();
         /** @return Where in the window something was dropped since the last call. */
         [[nodiscard]] std::optional<std::pair<int, int>> takeDrop();
+        /** @return How often a key went down, not counting what a held key repeats. CNAUI does not tell the two apart. */
+        [[nodiscard]] static std::uint64_t keyPresses();
         /**
          * @brief How much larger than its pixels say everything has to be, as the screen's settings have it.
          *
