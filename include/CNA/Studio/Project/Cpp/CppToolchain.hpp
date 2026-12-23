@@ -77,6 +77,10 @@ namespace CNA::Studio
         /** @brief Where that SDK is. */
         std::string gameplaySdk;
 
+        /** @brief For StudioBuildKind::Web: the SDK for the browser, and Emscripten's toolchain file. */
+        std::string webSdk;
+        std::string webToolchain;
+
         /** @brief How many files are compiled at once; 0 leaves it to the environment, or else to Studio. */
         int jobs = 0;
     };
@@ -106,6 +110,9 @@ namespace CNA::Studio
      */
     [[nodiscard]] std::vector<BuildStep> planBuild(
         const BuildRequest& request, StudioBuildKind kind = StudioBuildKind::Incremental);
+
+    /** @brief What StudioBuildKind::Web lacks, or an empty string. */
+    [[nodiscard]] std::string describeWebBuildProblem(const BuildRequest& request);
 
     /**
      * @brief Returns why @p request cannot be built, or an empty string when it can.

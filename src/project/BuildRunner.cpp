@@ -51,6 +51,7 @@ namespace CNA::Studio
             case StudioBuildKind::Clean: return "clean";
             case StudioBuildKind::Package: return "package";
             case StudioBuildKind::Debug: return "debug";
+            case StudioBuildKind::Web: return "web";
         }
         return "incremental";
     }

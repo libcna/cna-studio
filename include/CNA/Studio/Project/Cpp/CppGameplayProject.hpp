@@ -27,6 +27,12 @@ namespace CNA::Studio
      */
     [[nodiscard]] std::string findGameplaySdk();
 
+    /** @brief The SDK for the browser: `CNA_GAMEPLAY_WEB_SDK`, then `sdk-web` beside @p sdk. Empty when there is none. */
+    [[nodiscard]] std::string findGameplayWebSdk(const std::string& sdk);
+
+    /** @brief Emscripten's toolchain file: by `EMSDK`, by `emcc` on the PATH, or in `~/emsdk`. Empty when there is none. */
+    [[nodiscard]] std::string findEmscriptenToolchain();
+
     /** @brief Writes a behaviour's two files; see StudioLanguageAdapter::createBehaviour. */
     [[nodiscard]] StudioNewBehaviourResult createCppBehaviour(const Project& project, const StudioNewBehaviour& request);
 

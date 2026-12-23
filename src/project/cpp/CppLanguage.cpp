@@ -82,6 +82,8 @@ namespace CNA::Studio
 
                 report.available = true;
                 report.gameplaySdk = findGameplaySdk();
+                report.webSdk = findGameplayWebSdk(report.gameplaySdk);
+                report.webToolchain = findEmscriptenToolchain();
                 return report;
             }
 
@@ -100,6 +102,12 @@ namespace CNA::Studio
                 if (kind == StudioBuildKind::Debug) { makeDebuggable(request); }
 
                 StudioBuildJob job;
+                if (kind == StudioBuildKind::Web)
+                {
+                    job.problem = describeWebBuildProblem(request);
+                    request.targetPlatform = "web";
+                    request.buildDirectory = getDefaultBuildDirectory(request);
+                }
                 job.buildDirectory = request.buildDirectory.empty()
                                          ? getDefaultBuildDirectory(request)
                                          : request.buildDirectory;
@@ -180,6 +188,8 @@ namespace CNA::Studio
                 request.cmakePath = toolchain.toolchainPath;
                 request.gameplay = project.getKind() == ProjectKind::CnaGameplay;
                 request.gameplaySdk = toolchain.gameplaySdk;
+                request.webSdk = toolchain.webSdk;
+                request.webToolchain = toolchain.webToolchain;
                 return request;
             }
 

@@ -173,6 +173,10 @@ namespace CNA::Studio
 
         /** @brief Where the gameplay runtime's SDK is. Empty when none was found; only its projects need it. */
         std::string gameplaySdk;
+
+        /** @brief The same runtime for the browser, and the file that tells the toolchain to build for it. Either may be empty. */
+        std::string webSdk;
+        std::string webToolchain;
     };
 
     /** @brief A behaviour to write. */

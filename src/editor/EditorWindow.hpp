@@ -145,7 +145,7 @@ namespace CNA::Studio::Editor
         void fillLayerMenu();
         Gameplay::MeshView surfaces_ = Gameplay::MeshView::Picture;
         void openExternally();
-        void makePackage();
+        void makePackage(bool web = false);
         /** @brief Writes what the view shows to the project's `Captures`. */
         void savePicture();
         /** @brief Builds the game, then has every renderer draw the same moment of it. */

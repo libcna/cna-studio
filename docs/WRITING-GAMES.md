@@ -148,3 +148,20 @@ cmake --install build --prefix dist --strip
 
 `dist` runs on its own. `./MyGame --help` lists the options for automated tests: `--headless`,
 `--lockstep`, `--frames`, `--input-script`, `--dump-world`, `--screenshot`.
+
+### For the browser
+
+The same project, with Emscripten's toolchain and the SDK for the web. That one is made beside the other with
+`cmake --build build --target cna-game-sdk-web`, in Studio's own checkout.
+
+```
+cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=<emsdk>/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake \
+      -DCMAKE_FIND_ROOT_PATH=<web SDK> -DCMAKE_PREFIX_PATH=<web SDK>
+cmake --build build/web
+cmake --install build/web --prefix dist-web
+python3 -m http.server -d dist-web
+```
+
+`dist-web` holds `index.html` and what it loads. A browser does not open it from the disk; it has to come from a
+server. The assets are in one file that is loaded before the game begins. What the game writes to files is gone
+when the page is closed. Options go into the address: `?arg=--frames&arg=600`.

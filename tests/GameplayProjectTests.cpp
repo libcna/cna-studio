@@ -220,6 +220,46 @@ CNA_STUDIO_TEST(AGameplayBuildFindsItsSdkAndKeepsToAFewCores)
     CNA_STUDIO_EXPECT(planBuild(request, StudioBuildKind::Incremental).back().arguments.back() == "7");
 }
 
+CNA_STUDIO_TEST(AWebBuildUsesTheOtherSdkAndADirectoryOfItsOwn)
+{
+    const GameProject project;
+    BuildRequest request = makeBuildRequestFromActiveProfile(project.studio.getProject());
+    CNA_STUDIO_EXPECT(!describeWebBuildProblem(request).empty());
+    request.gameplay = true;
+    request.gameplaySdk = "/opt/sdk";
+    // What is missing is named, the first thing to get first.
+    CNA_STUDIO_EXPECT(describeWebBuildProblem(request).find("Emscripten") != std::string::npos);
+    request.webToolchain = "/opt/Emscripten.cmake";
+    CNA_STUDIO_EXPECT(describeWebBuildProblem(request).find("SDK for the web") != std::string::npos);
+    CNA_STUDIO_EXPECT(planBuild(request, StudioBuildKind::Web).empty());
+    request.webSdk = "/opt/sdk-web";
+    CNA_STUDIO_EXPECT(describeWebBuildProblem(request).empty());
+
+    const std::vector<BuildStep> steps = planBuild(request, StudioBuildKind::Web);
+    CNA_STUDIO_EXPECT(steps.size() == 3);
+    const std::string configure = steps.front().toCommandLine(), install = steps.back().toCommandLine();
+    CNA_STUDIO_EXPECT(configure.find("-DCMAKE_TOOLCHAIN_FILE=/opt/Emscripten.cmake") != std::string::npos);
+    CNA_STUDIO_EXPECT(configure.find("-DCMAKE_FIND_ROOT_PATH=/opt/sdk-web") != std::string::npos);
+    CNA_STUDIO_EXPECT(configure.find("-DCMAKE_PREFIX_PATH=/opt/sdk-web") != std::string::npos);
+    CNA_STUDIO_EXPECT(install.find("dist-web") != std::string::npos && install.find("--strip") == std::string::npos);
+    // Without a web SDK the ordinary game builds as ever.
+    request.webSdk.clear();
+    CNA_STUDIO_EXPECT(planBuild(request).size() == 2);
+
+    // The adapter keeps it apart from the build that Play uses, and says what is missing in its own words.
+    StudioToolchainReport tools;
+    tools.available = true;
+    tools.toolchainPath = "/bin/sh";  // Only has to exist: nothing is run.
+    tools.gameplaySdk = "/opt/sdk";
+    const StudioLanguageAdapter& language = *project.studio.getLanguage();
+    CNA_STUDIO_EXPECT(!language.planBuild(project.studio.getProject(), tools, StudioBuildKind::Web, 0).problem.empty());
+    tools.webSdk = "/opt/sdk-web";
+    tools.webToolchain = "/opt/Emscripten.cmake";
+    const StudioBuildJob web = language.planBuild(project.studio.getProject(), tools, StudioBuildKind::Web, 0);
+    const StudioBuildJob play = language.planBuild(project.studio.getProject(), tools, StudioBuildKind::Incremental, 0);
+    CNA_STUDIO_EXPECT(web.problem.empty() && web.steps.size() == 3 && web.buildDirectory != play.buildDirectory);
+}
+
 CNA_STUDIO_TEST(ExportingAGameplayProjectCopiesWhatIsTheUsers)
 {
     GameProject project;
@@ -228,6 +268,7 @@ CNA_STUDIO_TEST(ExportingAGameplayProjectCopiesWhatIsTheUsers)
     project.pretendBuilt(kMover);
     StudioExportRequest request;
     request.outputDirectory = (project.root / "Exported").string();
+    project.write("dist-web/index.html", "made");
     const StudioExportResult result = project.studio.getLanguage()->exportStandalone(project.studio.getProject(), request);
     CNA_STUDIO_EXPECT(result.succeeded());
     const fs::path out = project.root / "Exported";
@@ -235,7 +276,7 @@ CNA_STUDIO_TEST(ExportingAGameplayProjectCopiesWhatIsTheUsers)
     {
         CNA_STUDIO_EXPECT(project.read(out / file) == project.read(project.root / file) && fs::exists(out / file));
     }
-    CNA_STUDIO_EXPECT(!fs::exists(out / "build") && !fs::exists(out / "Exported"));
+    CNA_STUDIO_EXPECT(!fs::exists(out / "build") && !fs::exists(out / "Exported") && !fs::exists(out / "dist-web"));
 }
 
 CNA_STUDIO_TEST(AProjectOfStudio1BecomesAGameWithBehavioursAndLosesNothing)

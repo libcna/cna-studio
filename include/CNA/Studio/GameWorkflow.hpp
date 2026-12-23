@@ -80,8 +80,11 @@ namespace CNA::Studio
         /** @brief The same under a debugger, with a build made for one. */
         bool debug();
         [[nodiscard]] bool canDebug() const { return canPlay() && !isScenesOnly(); }
-        /** @brief Saves the scene, builds, and writes a game that runs without Studio to the project's `dist`. */
-        bool package();
+        /**
+         * @brief Saves the scene, builds, and writes a game that runs without Studio to the project's `dist`;
+         * for the @p web a page to `dist-web`.
+         */
+        bool package(bool web = false);
         /** @brief Ends whatever runs: the build or the game. The scene in the editor is untouched. */
         void stop();
         bool setPaused(bool paused);
@@ -155,6 +158,7 @@ namespace CNA::Studio
         State state_ = State::Idle;
         bool playAfterBuild_ = false;
         bool packaging_ = false;
+        bool web_ = false;  ///< What is packaged is a page.
         std::string buildDirectory_;
         int buildJobs_ = 0;
         BuildDiagnostics diagnostics_;

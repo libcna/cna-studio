@@ -413,6 +413,12 @@ if(CNA_STUDIO_WITH_CNA AND UNIX)
         FIXTURES_REQUIRED cna-game-sdk RESOURCE_LOCK cna-studio-heavy-build TIMEOUT 900
         ENVIRONMENT "CNA_GAMEPLAY_SDK=${CNA_STUDIO_SDK_DIR}")
 
+    # Where the SDK for the web was made. Making it takes as long as CNA does, which no test should.
+    if(CNA_STUDIO_EMSCRIPTEN_TOOLCHAIN AND EXISTS "${CMAKE_BINARY_DIR}/sdk-web/lib/cmake/CnaGameplay/CnaGameplayConfig.cmake")
+        add_test(NAME CnaGameRunsInABrowser COMMAND "${CMAKE_SOURCE_DIR}/tools/verify-web-game.sh" "${CMAKE_BINARY_DIR}/sdk-web")
+        set_tests_properties(CnaGameRunsInABrowser PROPERTIES RESOURCE_LOCK cna-studio-heavy-build TIMEOUT 600)
+    endif()
+
     find_program(CNA_STUDIO_BWRAP bwrap)
     find_program(CNA_STUDIO_XVFB_RUN xvfb-run)
     if(CNA_STUDIO_BWRAP AND CNA_STUDIO_XVFB_RUN)

@@ -132,6 +132,8 @@ It needs GDB 14 or newer, or LLDB with `lldb-dap`. Breakpoints are kept for each
 - **Game > Built For…** chooses the system, renderer, configuration, and keeps several such choices. Its last
   button copies the commands of the build for a terminal.
 - **Game > Make Finished Game** writes `dist/`.
+- **Game > Make Web Page** writes `dist-web/`, the game as a page for any web server. It needs
+  [Emscripten](https://emscripten.org) and the SDK for the web; without them it says what is missing.
 - **Game > Compare Renderers** draws the same step of the game with each renderer.
 
 ## When something goes wrong

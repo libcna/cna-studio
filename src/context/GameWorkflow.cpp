@@ -176,7 +176,9 @@ namespace CNA::Studio
         const StudioToolchainReport toolchain = language.probeToolchain({});
         problem = toolchain.available ? language.describeBuildProblem(context_.getProject(), toolchain) : toolchain.problem;
         if (!problem.empty()) { return {}; }
-        return language.planBuild(context_.getProject(), toolchain, kind, buildJobs_);
+        StudioBuildJob job = language.planBuild(context_.getProject(), toolchain, kind, buildJobs_);
+        problem = job.problem;
+        return job;
     }
 
     std::string GameWorkflow::buildCommands() const
@@ -257,7 +259,7 @@ namespace CNA::Studio
         return playAfterBuild_;
     }
 
-    bool GameWorkflow::package()
+    bool GameWorkflow::package(bool web)
     {
         if (state_ == State::Building) { return false; }
         if (!isAvailable())
@@ -267,7 +269,8 @@ namespace CNA::Studio
             return false;
         }
         if (context_.getHistory().isDirty() && !context_.saveScene()) { return false; }
-        packaging_ = build(StudioBuildKind::Package);
+        packaging_ = build(web ? StudioBuildKind::Web : StudioBuildKind::Package);
+        web_ = web;
         return packaging_;
     }
 
@@ -373,6 +376,12 @@ namespace CNA::Studio
             return;
         }
         context_.log(LogSeverity::Info, "The build succeeded.");
+        if (packaged && web_)
+        {
+            const std::string page = (std::filesystem::path{context_.getProject().getRootPath()} / "dist-web").string();
+            context_.log(LogSeverity::Info, "The page is in " + page + ". Any web server can give it out; a browser does not open it from the disk. To try it: python3 -m http.server -d \"" + page + "\"");
+            return;  // Its build says nothing of components.
+        }
         if (packaged) { context_.log(LogSeverity::Info, "The game is in " + (std::filesystem::path{context_.getProject().getRootPath()} / "dist").string() + ". It runs without CNA Studio."); }
         context_.refreshGameComponents();
         if (std::exchange(playAfterBuild_, false)) { (void)launch(context_.getLanguage()->builtGame(context_.getProject(), debugging_ ? StudioBuildKind::Debug : StudioBuildKind::Incremental).executable); }

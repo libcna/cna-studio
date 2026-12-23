@@ -156,8 +156,37 @@ if(CNA_STUDIO_WITH_CNA)
         DEPENDS cna_cpp_sdk cna-gameplay cna_engine_core cna_engine_graphics cna_engine_app cna_engine_audio cna_engine_ui cna_engine_enhanced
         COMMENT "Installing the game SDK into ${CNA_STUDIO_SDK_DIR}"
         VERBATIM)
+
+    # The same for the browser, by a build of its own inside this one:
+    #
+    #   cmake --build build --target cna-game-sdk-web        # writes build/sdk-web
+    #
+    # The target exists where Emscripten was found.
+    if(NOT CMAKE_CROSSCOMPILING)
+        find_file(CNA_STUDIO_EMSCRIPTEN_TOOLCHAIN Emscripten.cmake
+            HINTS "$ENV{EMSDK}/upstream/emscripten/cmake/Modules/Platform" "$ENV{HOME}/emsdk/upstream/emscripten/cmake/Modules/Platform"
+            NO_DEFAULT_PATH DOC "Emscripten's toolchain file, for cna-game-sdk-web")
+    endif()
+    if(CNA_STUDIO_EMSCRIPTEN_TOOLCHAIN AND NOT CMAKE_CROSSCOMPILING)
+        set(_launchers)
+        foreach(_language C CXX)
+            if(CMAKE_${_language}_COMPILER_LAUNCHER)
+                # The program alone: CNA puts `cmake -E env ...` before it, and will again.
+                list(GET CMAKE_${_language}_COMPILER_LAUNCHER -1 _launcher)
+                list(APPEND _launchers "-DCMAKE_${_language}_COMPILER_LAUNCHER=${_launcher}")
+            endif()
+        endforeach()
+        add_custom_target(cna-game-sdk-web
+            COMMAND "${CMAKE_COMMAND}" -S "${CMAKE_SOURCE_DIR}" -B "${CMAKE_BINARY_DIR}/web" -G Ninja
+                "-DCMAKE_TOOLCHAIN_FILE=${CNA_STUDIO_EMSCRIPTEN_TOOLCHAIN}" -DCMAKE_BUILD_TYPE=Release ${_launchers}
+                -DCNA_STUDIO_WITH_CNA=ON "-DCNA_STUDIO_CNA_ROOT=${CNA_STUDIO_CNA_ROOT}" "-DCNA_STUDIO_ENGINE_ROOT=${CNA_STUDIO_ENGINE_ROOT}"
+                "-DCNA_STUDIO_JOLT_ROOT=${CNA_STUDIO_JOLT_ROOT}" "-DCNA_STUDIO_SDK_DIR=${CMAKE_BINARY_DIR}/sdk-web"
+            COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}/web" --parallel 3 --target cna-game-sdk
+            USES_TERMINAL
+            VERBATIM)
+    endif()
 endif()
 
-if(CNA_STUDIO_BUILD_TESTS)
+if(CNA_STUDIO_BUILD_TESTS AND NOT CNA_STUDIO_GAME_SDK_ONLY)
     add_subdirectory(tests)
 endif()

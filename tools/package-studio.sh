@@ -6,7 +6,8 @@
 #   tools/package-studio.sh <build directory>
 #
 # writes <build directory>/package/cna-studio: bin with the editor, sdk with what games are built
-# against, share with the project templates. Needs an up-to-date SDK (target cna-game-sdk).
+# against, share with the project templates. Needs an up-to-date SDK (target cna-game-sdk). The SDK for web
+# pages (target cna-game-sdk-web) goes along as sdk-web when it was built.
 set -euo pipefail
 
 build="$(cd "$1" && pwd)"
@@ -19,4 +20,5 @@ cp -a "$sdk" "$out/sdk"
 # Without what only a debugger inside the engine would read.
 find "$out/sdk/lib" -name '*.a' -exec strip --strip-debug {} +
 find "$out/sdk/lib" -name '*.so*' -type f -exec strip --strip-unneeded {} +
-du -sh "$out" "$out/bin" "$out/sdk"
+if [[ -f "$build/sdk-web/lib/cmake/CnaGameplay/CnaGameplayConfig.cmake" ]]; then cp -a "$build/sdk-web" "$out/sdk-web"; fi
+du -sh "$out" "$out"/*

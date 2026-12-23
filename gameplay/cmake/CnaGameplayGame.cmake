@@ -18,8 +18,68 @@
 # A program with a main() of its own does not need this function: link
 # CnaGameplay::Gameplay and call CNA::Gameplay::runGame.
 
+# Configured with the SDK for the web and Emscripten's toolchain the same call makes a page: `index.html` and
+# what it loads, for any web server. Installing copies those files.
+
 include_guard(GLOBAL)
 include(GNUInstallDirs)
+
+# The directory of the project that <key> names, or <default>.
+function(_cna_gameplay_directory out project key default)
+    file(READ "${project}" _json)
+    string(JSON _directory ERROR_VARIABLE _none GET "${_json}" ${key})
+    if(_none)
+        set(_directory "${default}")
+    endif()
+    set(${out} "${_directory}" PARENT_SCOPE)
+endfunction()
+
+function(_cna_gameplay_web target project root)
+    file(READ "${project}" _json)
+    string(JSON CNA_ENGINE_GAME_TITLE ERROR_VARIABLE _none GET "${_json}" name)
+    if(_none)
+        set(CNA_ENGINE_GAME_TITLE "${target}")
+    endif()
+    set(CNA_ENGINE_GAME_HINT "")
+    get_property(_engine GLOBAL PROPERTY CNA_ENGINE_GAME_CMAKE_DIR)
+    set(_shell "${CMAKE_CURRENT_BINARY_DIR}/cna-generated/${target}/shell.html")
+    configure_file("${_engine}/web/shell.html" "${_shell}" @ONLY)
+
+    # In the browser the program is at the root of a file system of its own, and so is the project.
+    get_filename_component(_name "${project}" NAME)
+    set(_carried "${project}@/${_name}")
+    set(_depends "${project}")
+    _cna_gameplay_directory(_scenes "${project}" sceneDirectory "Scenes")
+    _cna_gameplay_directory(_assets "${project}" assetDirectory "Assets")
+    foreach(_directory IN ITEMS "${_scenes}" "${_assets}")
+        if(IS_DIRECTORY "${root}/${_directory}")
+            list(APPEND _carried "${root}/${_directory}@/${_directory}")
+            file(GLOB_RECURSE _files CONFIGURE_DEPENDS "${root}/${_directory}/*")
+            list(APPEND _depends ${_files})
+        endif()
+    endforeach()
+    if(EXISTS "${root}/Settings/Input.json")
+        list(APPEND _carried "${root}/Settings/Input.json@/Settings/Input.json")
+        list(APPEND _depends "${root}/Settings/Input.json")
+    endif()
+    foreach(_one IN LISTS _carried)
+        target_link_options(${target} PRIVATE "SHELL:--preload-file \"${_one}\"")
+    endforeach()
+
+    target_link_libraries(${target} PRIVATE CNA::EmscriptenExceptionAbi CNA::EmscriptenAsyncify)
+    target_link_options(${target} PRIVATE
+        -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576 -sINITIAL_MEMORY=134217728 -sFORCE_FILESYSTEM=1 -sEXIT_RUNTIME=1
+        -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2
+        "SHELL:--shell-file \"${_shell}\"")
+    set_target_properties(${target} PROPERTIES OUTPUT_NAME index SUFFIX .html LINK_DEPENDS "${_depends};${_shell}")
+
+    file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/cna-game.json" CONTENT "{\"target\": \"${target}\", \"executable\": \"$<TARGET_FILE:${target}>\"}\n")
+    foreach(_part IN ITEMS html js wasm data)
+        install(FILES "$<TARGET_FILE_DIR:${target}>/index.${_part}" DESTINATION .)
+    endforeach()
+    install(DIRECTORY "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../../share/licenses/" DESTINATION Licenses
+        PATTERN "stb" EXCLUDE)  # In the public domain.
+endfunction()
 
 function(cna_gameplay_add_game target)
     cmake_parse_arguments(PARSE_ARGV 1 GAME "" "PROJECT;SOURCE_DIR" "LIBRARIES")
@@ -69,6 +129,11 @@ int main(int argc, char** argv)
         cna_deploy_runtime(${target})
     endif()
 
+    if(EMSCRIPTEN)
+        _cna_gameplay_web(${target} "${_project}" "${_root}")
+        return()
+    endif()
+
     # Written to a second name first: a program that fails must not leave half a file for Studio.
     add_custom_command(TARGET ${target} POST_BUILD
         COMMAND "$<TARGET_FILE:${target}>" "--describe-components=${_generated}/components.json.new"
@@ -82,16 +147,9 @@ int main(int argc, char** argv)
     # --- What is shipped --------------------------------------------------------------------------
     install(TARGETS ${target} RUNTIME DESTINATION .)
     install(FILES "${_project}" DESTINATION .)
-    file(READ "${_project}" _json)
-    foreach(_key IN ITEMS sceneDirectory assetDirectory)
-        string(JSON _directory ERROR_VARIABLE _none GET "${_json}" ${_key})
-        if(_none)
-            if(_key STREQUAL "sceneDirectory")
-                set(_directory "Scenes")
-            else()
-                set(_directory "Assets")
-            endif()
-        endif()
+    _cna_gameplay_directory(_scenes "${_project}" sceneDirectory "Scenes")
+    _cna_gameplay_directory(_assets "${_project}" assetDirectory "Assets")
+    foreach(_directory IN ITEMS "${_scenes}" "${_assets}")
         if(IS_DIRECTORY "${_root}/${_directory}")
             install(DIRECTORY "${_root}/${_directory}/" DESTINATION "${_directory}")
         endif()

@@ -87,7 +87,8 @@ menu entry.
 | The game without Studio, SDK and checkout | Tested on Linux x86-64 | `CnaGameRunsWithoutStudio` |
 | Prefabs in the runtime | Instantiation and references tested; overrides use 1.0's own code | `SceneInstanceTests` |
 | Ubuntu 22.04 with GCC 13.4: the runtime, the SDK, the players and the command line | Tested there on 2026-12-23: every test of `-LE slow`, the windowed one on a display from outside. The editor was not built there. A package made on Debian 13 needs a newer C library than Ubuntu 22.04 has: make it on the oldest system it is for | |
-| Windows, macOS, web | **Never built** | |
+| Game > Make Web Page writes `dist-web`, the game as a page (Emscripten 6.0.9, WebGL 2). MovingCube is 8.4 MB before a server compresses it | Tested in headless Chrome 155: the picture, a key that is held, the page made from Studio; the menu item itself not. Walker and Crates (skeleton, physics, particles, shadows) were looked at once: right, and 60 pictures a second at 960x540 on a Radeon 780M. Sound, gamepads, touch, other browsers and telephones not tried | `CnaGameRunsInABrowser`, `CnaStudioGameWorkflow` |
+| Windows, macOS | **Never built** | |
 
 ## What 1.0 had and the editor has not
 
@@ -141,6 +142,8 @@ cd build && ctest -j 4 -LE slow            # `slow` compiles CNA several times, 
 tools/verify-standalone-game.sh build/sdk  # the shipped game, in a sandbox
 cmake --build build --target cna-game-sdk && cmake --build build --target cna-studio-package
 tools/verify-studio-package.sh build       # the packaged Studio, in a sandbox
+cmake --build build --target cna-game-sdk-web   # for web pages; the first time as long as CNA takes
+tools/verify-web-game.sh build/sdk-web     # a game in headless Chrome; CTest runs it after the next configure
 ```
 
 Last results, 2026-12-23, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, with physics, particles, profiler and skeletons:

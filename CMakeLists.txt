@@ -103,7 +103,7 @@ if(CNA_STUDIO_WITH_CNA)
     add_subdirectory("${CNA_STUDIO_ENGINE_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/cna-engine")
 
     # CNAUI, which draws the editor. Only its library: its tests and examples are its own business.
-    if(CNA_STUDIO_BUILD_EDITOR)
+    if(CNA_STUDIO_BUILD_EDITOR AND NOT CNA_STUDIO_GAME_SDK_ONLY)
         if(NOT EXISTS "${CNA_STUDIO_CNAUI_ROOT}/CMakeLists.txt")
             message(FATAL_ERROR "CNAUI was not found at '${CNA_STUDIO_CNAUI_ROOT}'. Run tools/fetch-dependencies.sh, or configure with -DCNA_STUDIO_BUILD_EDITOR=OFF.")
         endif()

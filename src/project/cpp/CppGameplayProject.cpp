@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MS-PL
 #include "CNA/Studio/Project/Cpp/CppGameplayProject.hpp"
+#include "CNA/Studio/Project/Cpp/CppToolchain.hpp"
 
 #include <algorithm>
 #include <array>
@@ -161,10 +162,49 @@ void @CLASS@::onUpdate(float elapsed)
         return {
             {"CMakeLists.txt", filled(kGameCMakeLists, {{"@TARGET@", target}})},
             {"README.md", filled(kGameReadme, {{"@TARGET@", target}, {"@NAME@", scaffold.projectName}})},
-            {".gitignore", "/build/\n/dist/\n/Captures/\n"},
+            {".gitignore", "/build/\n/dist/\n/dist-web/\n/Captures/\n"},
             // The directory has to exist for the first behaviour and for version control to keep it.
             {"Source/.gitkeep", ""},
         };
+    }
+
+    namespace
+    {
+        bool isSdk(const fs::path& directory)
+        {
+            std::error_code ignored;
+            return fs::is_regular_file(directory / "lib/cmake/CnaGameplay/CnaGameplayConfig.cmake", ignored)
+                   || fs::is_regular_file(directory / "lib64/cmake/CnaGameplay/CnaGameplayConfig.cmake", ignored);
+        }
+        std::string fromEnvironment(const char* name)
+        {
+            const char* value = std::getenv(name);
+            return value != nullptr ? value : std::string{};
+        }
+    }
+
+    std::string findGameplayWebSdk(const std::string& sdk)
+    {
+        for (const fs::path& candidate : {fs::path{fromEnvironment("CNA_GAMEPLAY_WEB_SDK")}, sdk.empty() ? fs::path{} : fs::path{sdk}.parent_path() / "sdk-web"})
+        {
+            if (!candidate.empty() && isSdk(candidate)) { return candidate.lexically_normal().generic_string(); }
+        }
+        return {};
+    }
+
+    std::string findEmscriptenToolchain()
+    {
+        std::vector<fs::path> places;
+        if (const std::string named = fromEnvironment("EMSDK"); !named.empty()) { places.push_back(fs::path{named} / "upstream/emscripten"); }
+        std::error_code ignored;
+        if (const std::string compiler = findProgram("emcc"); !compiler.empty()) { places.push_back(fs::weakly_canonical(compiler, ignored).parent_path()); }
+        if (const std::string home = fromEnvironment("HOME"); !home.empty()) { places.push_back(fs::path{home} / "emsdk/upstream/emscripten"); }
+        for (const fs::path& place : places)
+        {
+            const fs::path file = place / "cmake/Modules/Platform/Emscripten.cmake";
+            if (fs::is_regular_file(file, ignored)) { return file.lexically_normal().generic_string(); }
+        }
+        return {};
     }
 
     std::string findGameplaySdk()
@@ -181,14 +221,7 @@ void @CLASS@::onUpdate(float elapsed)
 #endif
         for (const fs::path& candidate : candidates)
         {
-            std::error_code ignored;
-            for (const char* library : {"lib", "lib64"})
-            {
-                if (fs::is_regular_file(candidate / library / "cmake/CnaGameplay/CnaGameplayConfig.cmake", ignored))
-                {
-                    return candidate.lexically_normal().generic_string();
-                }
-            }
+            if (isSdk(candidate)) { return candidate.lexically_normal().generic_string(); }
         }
         return {};
     }
@@ -266,7 +299,7 @@ void @CLASS@::onUpdate(float elapsed)
             {
                 const std::string name = it->path().filename().generic_string();
                 const bool top = it.depth() == 0;
-                if (fs::equivalent(it->path(), to, code) || (top && (name.front() == '.' || name == "build" || name == "dist" || name == "Exported" || name == "Captures")))
+                if (fs::equivalent(it->path(), to, code) || (top && (name.front() == '.' || name == "build" || name == "dist" || name == "dist-web" || name == "Exported" || name == "Captures")))
                 {
                     it.disable_recursion_pending();
                 }

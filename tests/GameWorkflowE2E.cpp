@@ -217,6 +217,21 @@ int main(int argc, char** argv)
     expect(game.state() == GameWorkflow::State::Idle && !game.player().isRunning(), "Stop ends it");
     expect(read(studio.getScenePath()) == sceneBefore && speedNow() == 2.0f, "and discards what happened in the game");
 
+    // --- The game as a web page, where there is what it takes ----------------------------------------
+    if (!findGameplayWebSdk(findGameplaySdk()).empty() && !findEmscriptenToolchain().empty())
+    {
+        const std::string played = studio.getLanguage()->builtGame(studio.getProject()).executable;
+        expect(game.package(true) && waitFor(game, 300, [&] { return game.state() != GameWorkflow::State::Building; }) && game.lastBuildSucceeded() == true,
+               "Studio makes a web page of it");
+        for (const char* part : {"index.html", "index.js", "index.wasm", "index.data", "Licenses"}) { expect(fs::exists(fs::path{root} / "dist-web" / part), std::string{"the page has its "} + part); }
+        expect(read(fs::path{root} / "dist-web/index.html").find("Walking Cube") != std::string::npos, "and the name of the project");
+        expect(read(fs::path{root} / "dist-web/index.data").find("Main.cnascene") != std::string::npos
+                   || read(fs::path{root} / "dist-web/index.js").find("/Scenes/Main.cnascene") != std::string::npos, "and its scene");
+        expect(studio.getComponentRegistry().contains(behaviour.componentId) && studio.getLanguage()->builtGame(studio.getProject()).executable == played,
+               "what Play uses is left as it was");
+    }
+    else { std::cout << "no SDK for the web or no Emscripten: the web page was not tried\n"; }
+
     // --- A game that crashes -----------------------------------------------------------------------
     write(source, replaced(good, "    const Vector3 direction", "    std::abort();\n    const Vector3 direction"));
     write(source, "#include <cstdlib>\n" + read(source));

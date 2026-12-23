@@ -55,7 +55,9 @@ namespace CNA::Studio
         /** @brief Build, then write the finished game to the project's `dist` directory. Gameplay projects only. */
         Package,
         /** @brief Build what has changed, for a debugger: into a directory of its own, so that neither build undoes the other. */
-        Debug
+        Debug,
+        /** @brief Build for the browser and write the page to the project's `dist-web`. Gameplay projects only. */
+        Web
     };
 
     /** @brief Returns the stable lower-case name of a build kind. */
@@ -92,6 +94,9 @@ namespace CNA::Studio
 
         /** @brief Which gesture planned it, so a caller can say which one is running. */
         StudioBuildKind kind = StudioBuildKind::Incremental;
+
+        /** @brief Why this kind of build cannot be made here, though another could. */
+        std::string problem;
 
         /** @brief Whether there is anything to run. */
         [[nodiscard]] bool empty() const { return steps.empty(); }

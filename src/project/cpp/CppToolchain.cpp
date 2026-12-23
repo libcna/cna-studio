@@ -156,8 +156,25 @@ namespace CNA::Studio
         return {};
     }
 
+    std::string describeWebBuildProblem(const BuildRequest& request)
+    {
+        if (!request.gameplay) { return "only a game with C++ behaviours can become a web page"; }
+        if (request.webToolchain.empty())
+        {
+            return "Emscripten was not found. Get it from https://emscripten.org, then set EMSDK to its directory or put emcc on the PATH";
+        }
+        if (request.webSdk.empty())
+        {
+            return "the CnaGameplay SDK for the web was not found. It belongs beside the other, in 'sdk-web'; or name it in "
+                   "CNA_GAMEPLAY_WEB_SDK";
+        }
+        return {};
+    }
+
     std::vector<BuildStep> planBuild(const BuildRequest& request, StudioBuildKind kind)
     {
+        const bool web = kind == StudioBuildKind::Web;
+        if (web && !describeWebBuildProblem(request).empty()) { return {}; }
         if (!describeBuildProblem(request).empty()) { return {}; }
 
         const std::string cmake = request.cmakePath.empty() ? findCMake() : request.cmakePath;
@@ -180,7 +197,13 @@ namespace CNA::Studio
         // chose -- and the build *succeeded*, which is exactly what made it survive this long.
         if (request.gameplay)
         {
-            configure.arguments.push_back("-DCMAKE_PREFIX_PATH=" + request.gameplaySdk);
+            if (web)
+            {
+                configure.arguments.push_back("-DCMAKE_TOOLCHAIN_FILE=" + request.webToolchain);
+                // Emscripten's file looks for packages nowhere else.
+                configure.arguments.push_back("-DCMAKE_FIND_ROOT_PATH=" + request.webSdk);
+            }
+            configure.arguments.push_back("-DCMAKE_PREFIX_PATH=" + (web ? request.webSdk : request.gameplaySdk));
             configure.arguments.push_back("-DCMAKE_EXPORT_COMPILE_COMMANDS=ON");
             // A generator cannot be changed once a directory has one.
             std::error_code code;
@@ -229,14 +252,15 @@ namespace CNA::Studio
         {
             return {std::move(configure), std::move(build)};
         }
-        if (kind == StudioBuildKind::Package)
+        if (kind == StudioBuildKind::Package || web)
         {
             if (!request.gameplay) { return {}; }  // Other projects are packaged by StandaloneExport.
             BuildStep install;
             install.description = "Package";
             install.executable = cmake;
             install.arguments = {"--install", buildDirectory, "--config", configuration, "--prefix",
-                                 (std::filesystem::path{request.projectRoot} / "dist").generic_string(), "--strip"};
+                                 (std::filesystem::path{request.projectRoot} / (web ? "dist-web" : "dist")).generic_string()};
+            if (!web) { install.arguments.emplace_back("--strip"); }
             return {std::move(configure), std::move(build), std::move(install)};
         }
 
