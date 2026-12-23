@@ -69,7 +69,7 @@ menu entry.
 | Mouse as in Maya or Blender, speed of flying, direction of the wheel | Tested; the speed only by use | `EditorSessionTests` |
 | Light colours | Tested, looked at | `CnaStudioEditor_layout` |
 | Play of a 1.0 project without building it, by `cna-scene-player`. Unlike 1.0's player it also draws the models of a 2D scene | Tested in the window. Two pictures compared with 1.0's by eye | `CnaStudioEditor_old` |
-| Build and Play of a project with a `CMakeLists.txt` of its own (`XnaCompatible`): the program it makes is run. It cannot be paused or stepped. The template builds with the SDK, without a checkout of CNA | Tested, with builds | `CnaStudioGameWorkflow` |
+| Build and Play of a project with a `CMakeLists.txt` of its own (`XnaCompatible`): the program it makes is run, or debugged. It cannot be paused or stepped as a scene. The template builds with the SDK, without a checkout of CNA | Tested, with builds | `CnaStudioGameWorkflow` |
 | Making a 1.0 project a game with C++ behaviours; files in the way are renamed, not lost | Tested, with a build | `GameplayProjectTests`, `CnaStudioGameWorkflow`, `CnaStudioEditor_old` |
 | A game ends when Studio is killed | The cause, an inherited connection, is tested. The killing itself was tried once by hand: 0.2 s | `PlayerTests` |
 | Named layouts; panels that float over the others inside the window | Tested | `CnaStudioEditor_layout` |
@@ -194,4 +194,4 @@ Completion and checking need clangd and the first build, which writes the compil
 1. A game on Windows itself; so far Wine has played it.
 2. The editor on another distribution than Debian 13; the rest of it runs on Ubuntu 22.04.
 3. CI is written for the editor and has run nowhere: there is no remote.
-4. What nobody has looked at: the lines of a Model Collider in the editor, the debugger with a game that uses CNA itself.
+4. Screens of high resolution under Wayland, and a real one.

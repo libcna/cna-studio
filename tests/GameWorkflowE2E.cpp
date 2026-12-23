@@ -15,6 +15,7 @@
 #include <sstream>
 #include <thread>
 
+#include "CNA/Studio/Code/DebugAdapter.hpp"
 #include "CNA/Studio/Core/Json.hpp"
 #include "CNA/Studio/GameWorkflow.hpp"
 #include "CNA/Studio/Project/Cpp/CppGameplayProject.hpp"
@@ -279,7 +280,7 @@ int main(int argc, char** argv)
                                   "set_target_properties(helper PROPERTIES RUNTIME_OUTPUT_DIRECTORY \"${CMAKE_BINARY_DIR}/tools\")\nadd_executable(Own_Program code/main.cpp)\n");
     write(own / "code/helper.cpp", "int main() { return 1; }\n");
     write(own / "code/main.cpp", "#include <chrono>\n#include <fstream>\n#include <thread>\nint main() { std::ofstream{\"" + (own / "ran").string()
-                                 + "\"} << 1; std::this_thread::sleep_for(std::chrono::seconds{30}); }\n");
+                                 + "\"} << 1;\nint answer = 6 * 7;\nstd::this_thread::sleep_for(std::chrono::seconds{30 + answer * 0}); }\n");
     StudioContext third;
     third.setLogSink([](LogSeverity, const std::string& line) { g_log += line + "\n"; });
     GameWorkflow ownGame{third};
@@ -288,6 +289,15 @@ int main(int argc, char** argv)
     expect(waitFor(ownGame, 10, [&] { return fs::exists(own / "ran"); }), "and it is that program that runs, not its helper");
     ownGame.stop();
     expect(ownGame.state() == GameWorkflow::State::Idle && !ownGame.player().isRunning(), "Stop ends it too");
+    if (!findDebuggers().empty())
+    {
+        ownGame.breakpoints().toggle((own / "code/main.cpp").string(), 4);  // Counted from 0.
+        const auto halted = [&] { return ownGame.debugger().isHalted() && !ownGame.debugger().frames().empty(); };
+        expect(ownGame.canDebug() && ownGame.debug() && waitFor(ownGame, 120, halted), "it can be debugged and halts at a breakpoint");
+        expect(ownGame.debugger().frames().front().line == 4, "at that line");
+        ownGame.stop();
+        expect(ownGame.state() == GameWorkflow::State::Idle && !ownGame.debugger().isActive() && !ownGame.player().isRunning(), "and Stop ends it halted");
+    }
 
     // The template of such a game finds CNA in the SDK beside Studio.
     const StudioNewProjectResult xna = createStudioProject({"Plain", (work / "Plain").string(), "xna-compatible", ""}, templates, studioBuiltInLanguages());

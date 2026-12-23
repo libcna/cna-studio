@@ -671,6 +671,27 @@ namespace
         hand.until("and is drawn", [&] { return editor.drawn().triangles > before; });
         // It was made for a scene that counts in pixels, and stands over everything.
         for (const char* axis : {"X", "Y", "Z"}) { hand.fill(std::string{"CNA.Transform/scale/"} + axis, "0.02"); }
+        const std::size_t plain = hand.ask([&] { return editor.view().guides().size(); });
+        hand.click("add-component");
+        hand.clickText("Physics");
+        hand.click("add/CNA.ModelCollider");
+        hand.until("the lines of a model's shape lie on the model", [&] {
+            const std::vector<GuideLine> lines = editor.view().guides();
+            const CNA::Gameplay::Entity* crate = editor.view().world().find("Crate");
+            const auto* shape = crate != nullptr ? crate->get<CNA::Gameplay::ModelCollider>() : nullptr;
+            if (shape == nullptr || shape->outline().empty() || lines.size() != plain + shape->outline().size()) { return false; }
+            // The collider's are green; those of the selected model's box are not.
+            float low = 1000.0f, high = -1000.0f, left = 1000.0f, right = -1000.0f;
+            for (const GuideLine& line : lines)
+            {
+                if (line.inFront || line.color.g < 200 || line.color.r > 150) { continue; }
+                for (const StudioVector3& p : {line.from, line.to}) { low = std::min(low, p.y); high = std::max(high, p.y); left = std::min(left, p.x); right = std::max(right, p.x); }
+            }
+            // The crate is 32 wide and high, and its middle is where it stands.
+            const float x = vectorOf(editor, "Crate", "position").x;
+            return near(left, x - 0.32f) && near(right, x + 0.32f) && near(low, -0.32f) && near(high, 0.32f);
+        });
+        hand.shoot("model-collider");
 
         // A model with a skeleton: its animations are offered by name, and the chosen one plays.
         AnimatedModel::write(folder / "Props/Column.gltf");
