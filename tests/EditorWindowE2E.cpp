@@ -460,8 +460,10 @@ namespace
         hand.click("layer-name");
         hand.type("Front");
         hand.click("layer-add");
+        hand.click("layer-collides/Default");  // The new one is chosen.
         hand.shoot("layers");
         hand.clickText("OK");
+        hand.until("and passes through the other", [&] { return editor.session().studio().getProject().getSeparateLayers() == Project::LayerPairs{{"Front", "Default"}}; });
         hand.until("the project has another layer", [&] { return editor.session().studio().getProject().getLayers() == std::vector<std::string>{"Default", "Front"}; });
         hand.clickText("Cube");
         hand.until("the cube alone is selected", [&] { return selected(editor) == "Cube" && editor.session().studio().getSelection().size() == 1; });

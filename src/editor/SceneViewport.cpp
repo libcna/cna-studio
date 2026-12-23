@@ -812,6 +812,12 @@ namespace CNA::Studio::Editor
                 }
                 continue;
             }
+            if (const auto* model = dynamic_cast<const ModelCollider*>(collider))
+            {
+                const auto sized = [&](const Vector3& p) { return Vector3{p.x * at.scale.x, p.y * at.scale.y, flat ? 0.0f : p.z * at.scale.z}; };
+                for (const auto& [from, to] : model->outline()) { lines.push_back({place(sized(from)), place(sized(to)), color, false}); }
+                continue;
+            }
             if (const auto* box = dynamic_cast<const BoxCollider*>(collider))
             {
                 const Vector3 half{box->size.x * scale.x * 0.5f, box->size.y * scale.y * 0.5f, box->size.z * scale.z * 0.5f};

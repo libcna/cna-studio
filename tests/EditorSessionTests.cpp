@@ -541,6 +541,15 @@ CNA_STUDIO_TEST(LayersAreChangedAndTheirEntitiesFound)
     CNA_STUDIO_EXPECT_EQ(edit.session.entitiesOnLayer("Default").size(), all);
     CNA_STUDIO_EXPECT(!edit.session.setLayers({}));
     CNA_STUDIO_EXPECT(edit.session.setLayers({"Default", "Front"}));
+    CNA_STUDIO_EXPECT(edit.session.setLayers({"Default", "Front"}, Project::LayerPairs{{"Front", "Default"}}));
+    CNA_STUDIO_EXPECT(!edit.session.setLayers({"Default", "Front"}));  // Nothing said about pairs, so they stay.
+    {
+        Project again;
+        CNA_STUDIO_EXPECT(again.loadFromJson(edit.session.studio().getProject().toJson()).succeeded);
+        CNA_STUDIO_EXPECT(again.getSeparateLayers() == (Project::LayerPairs{{"Front", "Default"}}));
+    }
+    edit.session.undo();
+    CNA_STUDIO_EXPECT(edit.session.studio().getProject().getSeparateLayers().empty());
     CNA_STUDIO_EXPECT(edit.session.addComponent(a, BuiltinComponentIds::kLayer));
     edit.session.setProperty(a, BuiltinComponentIds::kLayer, "layer", PropertyValue{PropertyValue::EnumValue{"Front"}});
     CNA_STUDIO_EXPECT_EQ(edit.session.entitiesOnLayer("Front").size(), std::size_t{1});

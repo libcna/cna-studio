@@ -14,6 +14,7 @@
  * of those modules may depend on the other.
  */
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -37,7 +38,9 @@ namespace CNA::Studio
     class SetProjectLayersCommand final : public StudioCommand
     {
     public:
-        SetProjectLayersCommand(Project& project, ComponentRegistry& registry, std::vector<std::string> layers);
+        /** @param separate What passes through what; nothing keeps the pairs there are. */
+        SetProjectLayersCommand(Project& project, ComponentRegistry& registry, std::vector<std::string> layers,
+                                std::optional<Project::LayerPairs> separate = std::nullopt);
 
         /** @brief Returns false when the new list is empty or identical to the current one. */
         [[nodiscard]] bool isValid() const { return valid_; }
@@ -50,12 +53,14 @@ namespace CNA::Studio
         [[nodiscard]] bool wasSavedToDisk() const { return savedToDisk_; }
 
     private:
-        void apply(const std::vector<std::string>& layers);
+        void apply(const std::vector<std::string>& layers, const Project::LayerPairs& separate);
 
         Project* project_;
         ComponentRegistry* registry_;
         std::vector<std::string> newLayers_;
         std::vector<std::string> oldLayers_;
+        Project::LayerPairs newSeparate_;
+        Project::LayerPairs oldSeparate_;
         bool valid_ = false;
         bool savedToDisk_ = false;
     };

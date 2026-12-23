@@ -146,7 +146,7 @@ namespace CNA::Studio::Editor
         /** @brief The entities on one of the project's layers; those that name none are on the first. */
         [[nodiscard]] std::vector<Uuid> entitiesOnLayer(const std::string& layer) const;
         /** @brief Changes the project's layers. Entities keep the name they have. @return Whether anything changed. */
-        bool setLayers(std::vector<std::string> layers);
+        bool setLayers(std::vector<std::string> layers, std::optional<Project::LayerPairs> separate = std::nullopt);
 
         /** @brief Writes a behaviour's source file and adds it to @p entity. */
         StudioNewBehaviourResult createBehaviour(const std::string& name, const Uuid& entity);

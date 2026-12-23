@@ -412,6 +412,19 @@ namespace CNA::Studio
             return descriptor;
         }
 
+        ComponentDescriptor makeModelCollider()
+        {
+            ComponentDescriptor descriptor;
+            descriptor.typeId = BuiltinComponentIds::kModelCollider;
+            descriptor.displayName = "Model Collider";
+            descriptor.category = "Physics";
+            descriptor.properties = colliderProperties({
+                makeProperty("convex", "Convex", PropertyType::Boolean, PropertyValue{false},
+                             "A hull round the model that leaves out its hollows. What has a Rigid Body, a trigger, and everything in a 2D scene gets one anyway."),
+            });
+            return descriptor;
+        }
+
         ComponentDescriptor makeRigidBody()
         {
             ComponentDescriptor descriptor;
@@ -430,6 +443,7 @@ namespace CNA::Studio
                 makeProperty("angularVelocity", "Angular Velocity", PropertyType::Vector3, PropertyValue{StudioVector3{}}, "Radians per second about each axis."),
                 makeProperty("freezeRotation", "Freeze Rotation", PropertyType::Boolean, PropertyValue{false}, "It moves but never turns, as a walking figure."),
                 makeProperty("continuous", "Continuous", PropertyType::Boolean, PropertyValue{false}, "For small, fast things that would pass through walls."),
+                makeProperty("smooth", "Smooth", PropertyType::Boolean, PropertyValue{false}, "Moves it between two fixed steps too, for screens that do not show 60 pictures a second. It is then up to one step late."),
             };
             return descriptor;
         }
@@ -687,6 +701,7 @@ namespace CNA::Studio
         registry.registerComponent(makeSphereCollider());
         registry.registerComponent(makeCapsuleCollider());
         registry.registerComponent(makeTilemapCollider());
+        registry.registerComponent(makeModelCollider());
         registry.registerComponent(makeRigidBody());
         registry.registerComponent(makeLight());
         registry.registerComponent(makeTags());

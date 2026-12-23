@@ -7,30 +7,34 @@ namespace CNA::Studio
 {
     SetProjectLayersCommand::SetProjectLayersCommand(Project& project,
                                                      ComponentRegistry& registry,
-                                                     std::vector<std::string> layers)
+                                                     std::vector<std::string> layers,
+                                                     std::optional<Project::LayerPairs> separate)
         : project_(&project),
           registry_(&registry),
           newLayers_(std::move(layers)),
-          oldLayers_(project.getLayers())
+          oldLayers_(project.getLayers()),
+          newSeparate_(separate ? std::move(*separate) : project.getSeparateLayers()),
+          oldSeparate_(project.getSeparateLayers())
     {
         // An empty list would leave nothing for an entity to be on. An unchanged list would put an
         // entry in the undo history that undoes to the state it is already in, which reads to the
         // user as a broken Ctrl+Z.
-        valid_ = !newLayers_.empty() && newLayers_ != oldLayers_;
+        valid_ = !newLayers_.empty() && (newLayers_ != oldLayers_ || newSeparate_ != oldSeparate_);
     }
 
     void SetProjectLayersCommand::execute()
     {
-        if (valid_) { apply(newLayers_); }
+        if (valid_) { apply(newLayers_, newSeparate_); }
     }
 
     void SetProjectLayersCommand::undo()
     {
-        if (valid_) { apply(oldLayers_); }
+        if (valid_) { apply(oldLayers_, oldSeparate_); }
     }
 
-    void SetProjectLayersCommand::apply(const std::vector<std::string>& layers)
+    void SetProjectLayersCommand::apply(const std::vector<std::string>& layers, const Project::LayerPairs& separate)
     {
+        project_->setSeparateLayers(separate);
         project_->setLayers(layers);
         applyProjectLayers(*registry_, layers);
 
@@ -45,6 +49,7 @@ namespace CNA::Studio
     {
         if (newLayers_.size() > oldLayers_.size()) { return "Add layer"; }
         if (newLayers_.size() < oldLayers_.size()) { return "Remove layer"; }
+        if (newLayers_ == oldLayers_) { return "Choose what collides"; }
         return "Rename layer";
     }
 

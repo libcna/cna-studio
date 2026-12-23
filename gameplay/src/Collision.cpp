@@ -3,6 +3,8 @@
 
 #include "CNA/Gameplay/Components.hpp"
 
+#include <algorithm>
+
 namespace CNA::Gameplay
 {
     std::optional<RayHit> raycast(World& world, const Vector3& from, const Vector3& direction, float maximumDistance, const Entity* ignore)
@@ -14,6 +16,27 @@ namespace CNA::Gameplay
     {
         if (physics_ == nullptr) { physics_ = std::make_unique<Physics>(*this); }
         return *physics_;
+    }
+
+    ModelShapes& World::modelShapes()
+    {
+        if (modelShapes_ == nullptr) { modelShapes_ = std::make_unique<ModelShapes>(isYUp()); }
+        return *modelShapes_;
+    }
+
+    const std::string& World::layerOf(const Entity& entity) const
+    {
+        const Layer* own = entity.get<Layer>();
+        return own != nullptr && !own->layer.empty() ? own->layer : defaultLayer_;
+    }
+    void World::setLayersCollide(const std::string& one, const std::string& other, bool collide)
+    {
+        const std::pair<std::string, std::string> both = std::minmax(one, other);
+        if (collide ? separateLayers_.erase(both) > 0 : separateLayers_.insert(both).second) { ++separations_; }
+    }
+    bool World::layersCollide(const std::string& one, const std::string& other) const
+    {
+        return separateLayers_.empty() || !separateLayers_.contains(std::minmax(one, other));
     }
 
     Vector3 World::gravity() const

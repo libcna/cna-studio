@@ -19,11 +19,13 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <typeindex>
 #include <unordered_map>
 
 namespace CNA::Gameplay
 {
+    class ModelShapes;
     class Physics;
     struct RayHit;
 
@@ -122,6 +124,20 @@ namespace CNA::Gameplay
         void setLogSink(LogSink sink) { logSink_ = std::move(sink); }
         void log(LogLevel level, const std::string& message) const;
 
+        // -- layers -----------------------------------------------------------------------------
+        /** @brief What an entity without a `Layer` is on. The project's first. */
+        void setDefaultLayer(std::string layer) { defaultLayer_ = std::move(layer); }
+        /** @brief The layer of the entity's `Layer`, or the default. */
+        [[nodiscard]] const std::string& layerOf(const Entity& entity) const;
+        /**
+         * @brief Whether what is on one layer touches what is on the other; both may be the same.
+         *
+         * A collider is on the layer of its own entity, or else of the one whose body it is part of.
+         * The project says how this begins.
+         */
+        void setLayersCollide(const std::string& one, const std::string& other, bool collide);
+        [[nodiscard]] bool layersCollide(const std::string& one, const std::string& other) const;
+
         /** @brief What `CnaAccess.hpp` finds the graphics device through. Null without a host. */
         [[nodiscard]] void* host() const { return host_; }
         void setHost(void* host) { host_ = host; }
@@ -144,6 +160,9 @@ namespace CNA::Gameplay
         void setProfiling(bool profiling) { profiling_ = profiling; }
         /** @brief What was measured since the last call. */
         [[nodiscard]] Profile takeProfile();
+
+        /** @brief The shapes of models, as physics uses them. */
+        [[nodiscard]] ModelShapes& modelShapes();
 
     private:
         friend class Entity;
@@ -185,7 +204,11 @@ namespace CNA::Gameplay
         bool destructionPending_ = false;
         std::uint64_t nextSequence_ = 0;
         Touches touching_;
+        std::unique_ptr<ModelShapes> modelShapes_;
         std::unique_ptr<Physics> physics_;
+        std::string defaultLayer_ = "Default";
+        std::set<std::pair<std::string, std::string>> separateLayers_;  ///< The lesser name first.
+        int separations_ = 0;  ///< Counts the changes of it.
         PrefabFactory prefabFactory_;
         Studio::MeshProvider models_;
         Input input_;

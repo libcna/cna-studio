@@ -251,6 +251,11 @@ namespace CNA::Studio
         /** @brief Replaces the layer list. An empty list is refused, leaving the previous one. */
         void setLayers(std::vector<std::string> layers);
 
+        /** @brief Pairs of layers whose colliders pass through each other. Both may be the same. */
+        using LayerPairs = std::vector<std::pair<std::string, std::string>>;
+        [[nodiscard]] const LayerPairs& getSeparateLayers() const { return separateLayers_; }
+        void setSeparateLayers(LayerPairs pairs) { separateLayers_ = std::move(pairs); }
+
         /** @brief The layer every entity starts on, and the one a project is created with. */
         static constexpr const char* kDefaultLayer = "Default";
 
@@ -311,6 +316,7 @@ namespace CNA::Studio
         std::size_t activeTargetProfile_ = 0;
         std::vector<std::string> targetPlatforms_{"linux-x64"};
         std::vector<std::string> layers_{kDefaultLayer};
+        LayerPairs separateLayers_;
 
         /** @brief World units a snapped drag rounds to. Zero means the viewport's visible grid. */
         float gridSnap_ = 0.0f;

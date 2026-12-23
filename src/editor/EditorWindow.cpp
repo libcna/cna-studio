@@ -332,6 +332,32 @@ namespace CNA::Studio::Editor
         auto list = makeList("layer-list", "");
         list->getItems().setAll(session_.studio().getProject().getLayers());
         list->setPrefHeight(180);
+        // What passes through what, of the layers as they are called in this dialog by now.
+        auto separate = std::make_shared<Project::LayerPairs>(session_.studio().getProject().getSeparateLayers());
+        auto collides = std::make_shared<scene::layout::VBox>(4);
+        const auto showCollides = [raw = list.get(), box = collides.get(), separate] {
+            box->getChildren().clear();
+            const std::vector<std::string> names = raw->getItems().asVector();
+            const int row = raw->getSelectionModel()->getSelectedIndex();
+            const bool some = row >= 0 && row < static_cast<int>(names.size());
+            box->getChildren().add(std::make_shared<Label>(some ? names[static_cast<std::size_t>(row)] + " collides with" : "Choose a layer to say what it collides with."));
+            if (!some) { return; }
+            const std::string own = names[static_cast<std::size_t>(row)];
+            for (const std::string& other : names)
+            {
+                const auto isPair = [own, other](const auto& pair) { return pair == std::pair{own, other} || pair == std::pair{other, own}; };
+                auto check = std::make_shared<CheckBox>(other);
+                check->setId("layer-collides/" + other);
+                check->setSelected(std::ranges::none_of(*separate, isPair));
+                check->setOnAction([raw = check.get(), separate, own, other, isPair](event::ActionEvent&) {
+                    std::erase_if(*separate, isPair);
+                    if (!raw->isSelected()) { separate->emplace_back(own, other); }
+                });
+                box->getChildren().add(check);
+            }
+        };
+        (void)list->getSelectionModel()->selectedIndexProperty().addListener([showCollides](auto&, const auto&, const auto&) { showCollides(); });
+        showCollides();
         auto name = std::make_shared<TextField>();
         name->setId("layer-name");
         name->setPromptText("Name of a layer");
@@ -364,10 +390,14 @@ namespace CNA::Studio::Editor
                 put(std::move(names), last);
                 field->clear();
             }),
-            button("Rename", "layer-rename", [raw = list.get(), field = name.get(), chosen, free, put] {
+            button("Rename", "layer-rename", [raw = list.get(), field = name.get(), chosen, free, put, separate] {
                 const int row = chosen();
                 if (row < 0 || !free()) { return; }
                 std::vector<std::string> names = raw->getItems().asVector();
+                for (auto& [one, other] : *separate)
+                {
+                    for (std::string* named : {&one, &other}) { if (*named == names[static_cast<std::size_t>(row)]) { *named = field->getText(); } }
+                }
                 names[static_cast<std::size_t>(row)] = field->getText();
                 put(std::move(names), row);
                 field->clear();
@@ -387,11 +417,19 @@ namespace CNA::Studio::Editor
         hint->setMaxWidth(380);
         auto dialog = std::make_shared<Dialog<ButtonType>>();
         dialog->setTitle("Layers");
-        dialog->getDialogPane()->setContent(std::make_shared<scene::layout::VBox>(8, name, std::make_shared<HBox>(8, list, buttons), hint));
+        dialog->getDialogPane()->setContent(std::make_shared<scene::layout::VBox>(8, name, std::make_shared<HBox>(8, list, buttons, collides), hint));
         dialog->getDialogPane()->getButtonTypes().setAll(ButtonType::OK, ButtonType::CANCEL);
         dialog->initOwner(&stage_);
-        dialog->setOnHidden([this, list, raw = dialog.get()](DialogEvent&) {
-            if (raw->getResult() == ButtonType::OK) { later([this, names = list->getItems().asVector()] { (void)session_.setLayers(names); }); }
+        dialog->setOnHidden([this, list, separate, raw = dialog.get()](DialogEvent&) {
+            if (raw->getResult() == ButtonType::OK)
+            { 
+                Project::LayerPairs pairs = *separate;
+                std::erase_if(pairs, [&](const auto& pair) {
+                    const std::vector<std::string>& there = list->getItems().asVector();
+                    return std::ranges::find(there, pair.first) == there.end() || std::ranges::find(there, pair.second) == there.end();
+                });
+                later([this, names = list->getItems().asVector(), pairs] { (void)session_.setLayers(names, pairs); });
+            }
         });
         dialog_ = dialog;
         dialog->show();

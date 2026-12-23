@@ -92,6 +92,18 @@ namespace CNA::Studio
         JsonValue layers = JsonValue::makeArray();
         for (const std::string& layer : layers_) { layers.append(JsonValue{layer}); }
         json.set("layers", std::move(layers));
+        if (!separateLayers_.empty())
+        {
+            JsonValue pairs = JsonValue::makeArray();
+            for (const auto& [one, other] : separateLayers_)
+            {
+                JsonValue pair = JsonValue::makeArray();
+                pair.append(JsonValue{one});
+                pair.append(JsonValue{other});
+                pairs.append(std::move(pair));
+            }
+            json.set("separateLayers", std::move(pairs));
+        }
 
         // Written only when set. An additive field that appears in every file the moment the
         // editor touches it would make the first save of every existing project a diff -- and
@@ -306,6 +318,11 @@ namespace CNA::Studio
             // Both the "written by a build before layers existed" case and the "hand-edited to
             // nothing" case. A project with no layers has no valid layer for an entity to be on.
             layers_.push_back(kDefaultLayer);
+        }
+        separateLayers_.clear();
+        for (const JsonValue& pair : document["separateLayers"].getElements())
+        {
+            if (pair.getElements().size() == 2) { separateLayers_.emplace_back(pair.getElements()[0].asString(), pair.getElements()[1].asString()); }
         }
 
         modules_.clear();

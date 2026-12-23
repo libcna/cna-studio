@@ -17,17 +17,30 @@
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
+#include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
+#include <Jolt/Physics/Collision/Shape/ScaledShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/RegisterTypes.h>
 
 #include <algorithm>
+#include <array>
 #include <mutex>
+#include <set>
 
 namespace CNA::Gameplay
 {
+    struct ModelShapes::Shape
+    {
+        const void* madeFrom = nullptr;  ///< The first vertices: a model that was read again has others.
+        int number = 0;
+        JPH::ShapeRefC shape;  ///< One unit of the model is one metre.
+        std::vector<std::pair<Vector3, Vector3>> outline;
+    };
+
     namespace
     {
         // Jolt is made for things between 0.1 and 10 metres. This many pixels count as one.
@@ -76,17 +89,30 @@ namespace CNA::Gameplay
         /** @brief What a collider's shape is made from, in Jolt's metres and without its place. */
         struct ShapeSize
         {
-            enum Kind { Box, Sphere, Capsule } kind = Box;
-            JPH::Vec3 half = JPH::Vec3::sZero();  // Of a capsule: radius, half of its straight part, nothing.
+            enum Kind { Box, Sphere, Capsule, Model } kind = Box;
+            JPH::Vec3 half = JPH::Vec3::sZero();  // Of a capsule: radius, half of its straight part, nothing. Of a model: its scale.
+            const ModelShapes::Shape* model = nullptr;
+            bool hollow = false;  // Triangles, which cannot meet others.
 
             [[nodiscard]] JPH::Ref<JPH::Shape> make() const
             {
+                if (kind == Model) { return new JPH::ScaledShape{model->shape, half}; }
                 if (kind == Sphere) { return new JPH::SphereShape{half.GetX()}; }
                 if (kind == Capsule && half.GetY() > kSmallest) { return new JPH::CapsuleShape{half.GetY(), half.GetX()}; }
                 if (kind == Capsule) { return new JPH::SphereShape{half.GetX()}; }
                 return new JPH::BoxShape{half, std::min(JPH::cDefaultConvexRadius, 0.2f * half.ReduceMin())};
             }
         };
+
+        bool needsHull(const ModelCollider& collider, bool moves) { return collider.convex || collider.trigger || moves; }
+        const ModelShapes::Shape* shapeOf(const ModelCollider& collider, bool flat, bool moves)
+        {
+            const auto* shown = collider.entity().get<ModelRenderer>();
+            if (shown == nullptr) { return nullptr; }
+            World& world = collider.entity().world();
+            using Kind = ModelShapes::Kind;
+            return world.modelShapes().get(world.model(shown->model), flat ? Kind::Silhouette : needsHull(collider, moves) ? Kind::Hull : Kind::Triangles);
+        }
 
         /** @brief One of the shapes a collider consists of, and where in its entity, before the scale. */
         struct Piece
@@ -95,8 +121,19 @@ namespace CNA::Gameplay
             Vector3 center;
         };
 
-        std::vector<Piece> piecesOf(const Collider& collider, const Vector3& scale, float metres, bool flat, bool yUp)
+        std::vector<Piece> piecesOf(const Collider& collider, const Vector3& scale, float metres, bool flat, bool yUp, bool moves)
         {
+            if (const auto* shown = dynamic_cast<const ModelCollider*>(&collider))
+            {
+                ShapeSize size;
+                size.kind = ShapeSize::Model;
+                size.model = shapeOf(*shown, flat, moves);
+                size.hollow = !flat && !needsHull(*shown, moves);
+                if (size.model == nullptr) { return {}; }
+                const auto by = [&](float value) { return std::copysign(std::max(std::fabs(value) * metres, 1.0e-5f), value); };
+                size.half = {by(scale.x), by(scale.y), flat ? kFlatHalfDepth : by(scale.z)};
+                return {{size, collider.center}};
+            }
             const Vector3 s{std::fabs(scale.x), std::fabs(scale.y), std::fabs(scale.z)};
             const auto length = [&](float value, float by) { return std::max(kSmallest, std::fabs(value) * by * metres); };
             // What is round stays round, whatever the scale.
@@ -196,7 +233,8 @@ namespace CNA::Gameplay
 
     struct Physics::Impl final : JPH::ContactListener
     {
-        struct Surface { Uuid entity; bool trigger; float friction; float bounciness; };
+        struct Surface { Uuid entity; bool trigger; float friction; float bounciness; std::string layer; };
+        struct Pose { Vector3 position; Quaternion rotation; };
         struct Record
         {
             Uuid entity;
@@ -209,6 +247,9 @@ namespace CNA::Gameplay
             Studio::WorldTransform place;  ///< The entity's, as Jolt knows it.
             Vector3 velocity, angularVelocity;
             std::uint64_t seen = 0;
+            Pose before, after, shown;  ///< Round the last step, under its parent; and what the transform has now.
+            bool between = false;       ///< The transform has `shown`.
+            bool stepped = false;
         };
 
         explicit Impl(World& of) : world(of), flat(!of.isYUp()), metres(flat ? 1.0f / kPixelsPerMetre : 1.0f), jobs(JPH::cMaxPhysicsJobs)
@@ -248,20 +289,19 @@ namespace CNA::Gameplay
             remove(record);
             record.made = std::move(made);
             JPH::StaticCompoundShapeSettings parts;
-            bool tiles = false;
+            bool edges = false;
             for (std::size_t i = 0; i < colliders.size(); ++i)
             {
                 const Studio::WorldTransform transform = colliders[i]->transform().world();
-                tiles = tiles || dynamic_cast<const TilemapCollider*>(colliders[i]) != nullptr;
-                for (const Piece& piece : piecesOf(*colliders[i], transform.scale, metres, flat, !flat))
+                edges = edges || dynamic_cast<const TilemapCollider*>(colliders[i]) != nullptr;
+                for (const Piece& piece : piecesOf(*colliders[i], transform.scale, metres, flat, !flat, rigid != nullptr))
                 {
-                    const JPH::Ref<JPH::Shape> shape = piece.size.make();
-                    shape->SetUserData(i + 1);
+                    edges = edges || piece.size.hollow;
                     const Place middle = relative(piece, colliders[i]->entity().id() == record.entity, transform, at);
-                    parts.AddShape(middle.position, middle.rotation, shape);
+                    parts.AddShape(middle.position, middle.rotation, piece.size.make(), static_cast<JPH::uint32>(i + 1));
                 }
             }
-            if (parts.mSubShapes.empty() && rigid == nullptr) { return; }  // A map without tiles.
+            if (parts.mSubShapes.empty() && rigid == nullptr) { return; }  // A map without tiles, a model that is not there.
             // Something without a shape falls too, through everything.
             if (parts.mSubShapes.empty()) { parts.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), new JPH::SphereShape{0.05f}); }
 
@@ -269,9 +309,11 @@ namespace CNA::Gameplay
             if (parts.mSubShapes.size() == 1)
             {
                 const auto& only = parts.mSubShapes[0];
-                whole = only.mPosition.IsNearZero() && only.mRotation.IsClose(JPH::Quat::sIdentity())
-                            ? only.mShapePtr
-                            : JPH::ShapeRefC{new JPH::RotatedTranslatedShape{only.mPosition, only.mRotation, only.mShapePtr}};
+                JPH::Ref<JPH::Shape> alone = only.mPosition.IsNearZero() && only.mRotation.IsClose(JPH::Quat::sIdentity())
+                                                 ? const_cast<JPH::Shape*>(only.mShapePtr.GetPtr())  // Made above, for this body.
+                                                 : new JPH::RotatedTranslatedShape{only.mPosition, only.mRotation, only.mShapePtr};
+                alone->SetUserData(only.mUserData);
+                whole = alone;
             }
             else if (const auto result = parts.Create(); result.IsValid()) { whole = result.Get(); }
             else
@@ -283,7 +325,7 @@ namespace CNA::Gameplay
             JPH::BodyCreationSettings settings{whole, at.position, at.rotation, rigid != nullptr ? JPH::EMotionType::Dynamic : JPH::EMotionType::Static,
                                                rigid != nullptr ? kMoving : kFixed};
             settings.mAllowDynamicOrKinematic = true;
-            settings.mEnhancedInternalEdgeRemoval = tiles;  // Nothing may stumble where two areas meet.
+            settings.mEnhancedInternalEdgeRemoval = edges;  // Nothing may stumble where two areas meet.
             settings.mUserData = reinterpret_cast<JPH::uint64>(&record);
             if (rigid != nullptr)
             {
@@ -300,6 +342,13 @@ namespace CNA::Gameplay
                 settings.mAngularVelocity = toJolt(rigid->angularVelocity);
                 record.velocity = rigid->velocity;
                 record.angularVelocity = rigid->angularVelocity;
+            }
+            else
+            {
+                // Triangles have no inside to weigh, and a wall is never asked.
+                settings.mOverrideMassProperties = JPH::EOverrideMassProperties::MassAndInertiaProvided;
+                settings.mMassPropertiesOverride.mMass = 1.0f;
+                settings.mMassPropertiesOverride.mInertia = JPH::Mat44::sIdentity();
             }
             record.dynamic = rigid != nullptr;
             record.body = system.GetBodyInterface().CreateAndAddBody(settings, JPH::EActivation::Activate);
@@ -318,17 +367,27 @@ namespace CNA::Gameplay
             return {back * (middle.position - body.position), (back * middle.rotation).Normalized()};
         }
 
+        const std::string& layerOf(const Collider& collider, const RigidBody* rigid) const
+        {
+            return world.layerOf(rigid != nullptr && collider.entity().get<Layer>() == nullptr ? rigid->entity() : collider.entity());
+        }
+
         std::vector<float> ingredients(const std::vector<Collider*>& colliders, const RigidBody* rigid, const Uuid& owner, const Place& at) const
         {
-            std::vector<float> made;
+            std::vector<float> made{static_cast<float>(world.separations_)};
             const auto put = [&](JPH::Vec3Arg v) { made.insert(made.end(), {v.GetX(), v.GetY(), v.GetZ()}); };
             for (const Collider* collider : colliders)
             {
                 const Studio::WorldTransform transform = collider->transform().world();
-                for (const Piece& piece : piecesOf(*collider, transform.scale, metres, flat, !flat))
+                if (!world.separateLayers_.empty())
+                {
+                    made.push_back(static_cast<float>(std::hash<std::string>{}(layerOf(*collider, rigid)) % 1000003));
+                }
+                for (const Piece& piece : piecesOf(*collider, transform.scale, metres, flat, !flat, rigid != nullptr))
                 {
                     const Place middle = relative(piece, collider->entity().id() == owner, transform, at);
                     made.push_back(static_cast<float>(piece.size.kind));
+                    made.push_back(piece.size.model != nullptr ? static_cast<float>(piece.size.model->number) : 0.0f);
                     put(piece.size.half);
                     put(middle.position);
                     const JPH::Quat q = middle.rotation.EnsureWPositive();
@@ -381,7 +440,7 @@ namespace CNA::Gameplay
                 record.surfaces.clear();
                 for (const Collider* collider : owner.colliders)
                 {
-                    record.surfaces.push_back({collider->entity().id(), collider->trigger, std::max(0.0f, collider->friction), std::clamp(collider->bounciness, 0.0f, 1.0f)});
+                    record.surfaces.push_back({collider->entity().id(), collider->trigger, std::max(0.0f, collider->friction), std::clamp(collider->bounciness, 0.0f, 1.0f), layerOf(*collider, owner.rigid)});
                 }
 
                 const Studio::WorldTransform transform = owner.entity->transform().world();
@@ -445,6 +504,7 @@ namespace CNA::Gameplay
                 if (!sameVector(rigid->angularVelocity, record->angularVelocity)) { bodies.SetAngularVelocity(record->body, toJolt(rigid->angularVelocity)); }
                 if (!sameVector(rigid->force_, {})) { bodies.AddForce(record->body, toJolt(rigid->force_) * metres); }
                 rigid->force_ = {};
+                record->before = {rigid->transform().position, rigid->transform().rotation};
             }
 
             const World::Touches before = std::exchange(touching, {});
@@ -486,6 +546,12 @@ namespace CNA::Gameplay
                 rigid->angularVelocity = record->angularVelocity = active ? fromJolt(bodies.GetAngularVelocity(record->body)) : Vector3{};
             }
 
+            for (const auto& [record, rigid] : moving)
+            {
+                record->after = {rigid->transform().position, rigid->transform().rotation};
+                record->stepped = true;
+            }
+
             const Vector3 up{0.0f, flat ? -1.0f : 1.0f, 0.0f};
             for (const auto& [record, rigid] : moving) { rigid->onGround_ = false; }
             for (const auto& [pair, touch] : touching)
@@ -495,6 +561,37 @@ namespace CNA::Gameplay
                 if (std::fabs(upwards) < 0.6f) { continue; }
                 const Entity* held = world.find(upwards > 0.0f ? pair.first : pair.second);
                 if (RigidBody* rigid = held != nullptr ? bodyOn(*held) : nullptr) { rigid->onGround_ = true; }
+            }
+        }
+
+        void settle()
+        {
+            for (auto& [id, record] : records)
+            {
+                if (!std::exchange(record->between, false)) { continue; }
+                Entity* entity = world.find(id);
+                if (entity == nullptr) { continue; }
+                Transform& at = entity->transform();
+                const bool stays = sameVector(at.position, record->shown.position), faces = at.rotation == record->shown.rotation;
+                if (stays) { at.position = record->after.position; }
+                if (faces) { at.rotation = record->after.rotation; }
+                if (!stays || !faces) { record->stepped = false; }  // Somebody put it elsewhere, and not by way of anything.
+            }
+        }
+
+        void showBetweenSteps(float share)
+        {
+            for (auto& [id, record] : records)
+            {
+                if (!record->dynamic || !record->stepped) { continue; }
+                Entity* entity = world.find(id);
+                const RigidBody* rigid = entity != nullptr ? bodyOn(*entity) : nullptr;
+                if (rigid == nullptr || !rigid->smooth) { continue; }
+                Transform& at = entity->transform();
+                record->shown = {record->before.position + (record->after.position - record->before.position) * share, Studio::slerp(record->before.rotation, record->after.rotation, share)};
+                at.position = record->shown.position;
+                at.rotation = record->shown.rotation;
+                record->between = true;
             }
         }
 
@@ -531,15 +628,24 @@ namespace CNA::Gameplay
         /** @brief Null for the shape of a body that has none. */
         static const Surface* surfaceOf(const JPH::Body& body, const JPH::SubShapeID& part)
         {
-            const JPH::uint64 number = body.GetShape()->GetSubShapeUserData(part);
+            JPH::uint64 number = body.GetShape()->GetUserData();
+            if (body.GetShape()->GetSubType() == JPH::EShapeSubType::StaticCompound)
+            {
+                const auto& parts = *static_cast<const JPH::StaticCompoundShape*>(body.GetShape());
+                JPH::SubShapeID within;
+                number = parts.GetCompoundUserData(parts.GetSubShapeIndexFromID(part, within));
+            }
             const Record& record = recordOf(body);
             return number >= 1 && number <= record.surfaces.size() ? &record.surfaces[number - 1] : nullptr;
         }
 
-        JPH::ValidateResult OnContactValidate(const JPH::Body& a, const JPH::Body& b, JPH::RVec3Arg, const JPH::CollideShapeResult&) override
+        JPH::ValidateResult OnContactValidate(const JPH::Body& a, const JPH::Body& b, JPH::RVec3Arg, const JPH::CollideShapeResult& where) override
         {
-            return recordOf(a).surfaces.empty() || recordOf(b).surfaces.empty() ? JPH::ValidateResult::RejectAllContactsForThisBodyPair
-                                                                              : JPH::ValidateResult::AcceptAllContactsForThisBodyPair;
+            if (recordOf(a).surfaces.empty() || recordOf(b).surfaces.empty()) { return JPH::ValidateResult::RejectAllContactsForThisBodyPair; }
+            if (world.separateLayers_.empty()) { return JPH::ValidateResult::AcceptAllContactsForThisBodyPair; }
+            const Surface* one = surfaceOf(a, where.mSubShapeID1);
+            const Surface* other = surfaceOf(b, where.mSubShapeID2);
+            return one != nullptr && other != nullptr && world.layersCollide(one->layer, other->layer) ? JPH::ValidateResult::AcceptContact : JPH::ValidateResult::RejectContact;
         }
         void OnContactAdded(const JPH::Body& a, const JPH::Body& b, const JPH::ContactManifold& manifold, JPH::ContactSettings& settings) override
         {
@@ -582,13 +688,120 @@ namespace CNA::Gameplay
     }
     Physics::~Physics() = default;
     void Physics::step(float seconds) { impl_->step(seconds); }
+    void Physics::settle() { impl_->settle(); }
+    void Physics::showBetweenSteps(float share) { impl_->showBetweenSteps(share); }
     const World::Touches& Physics::touches() const { return impl_->touching; }
     std::optional<RayHit> Physics::raycast(const Vector3& from, const Vector3& direction, float maximumDistance, const Entity* ignore)
     {
         return impl_->raycast(from, direction, maximumDistance, ignore);
     }
 
-    void findOverlaps(const World& world, World::Touches& into)
+    ModelShapes::ModelShapes(bool yUp) : yUp_(yUp) {}
+    ModelShapes::~ModelShapes() = default;
+
+    const ModelShapes::Shape* ModelShapes::get(const Studio::MeshData* model, Kind kind)
+    {
+        if (model == nullptr) { return nullptr; }
+        const auto first = std::ranges::find_if(model->parts, [](const Studio::MeshPart& part) { return !part.indices.empty(); });
+        if (first == model->parts.end()) { return nullptr; }
+        std::unique_ptr<Shape>& slot = shapes_[{model, kind}];
+        if (slot != nullptr && slot->madeFrom == first->vertices.data()) { return slot->shape != nullptr ? slot.get() : nullptr; }
+        static int numbers = 0;
+        slot = std::make_unique<Shape>();
+        slot->madeFrom = first->vertices.data();
+        slot->number = ++numbers;
+        prepareJolt();
+
+        // An imported model has Y down; whose scene has it up, sees it mirrored, and the triangles turn round.
+        const float y = yUp_ ? -1.0f : 1.0f;
+        JPH::VertexList points;
+        JPH::IndexedTriangleList triangles;
+        JPH::AABox bounds;
+        for (const Studio::MeshPart& part : model->parts)
+        {
+            const auto from = static_cast<JPH::uint32>(points.size());
+            for (const Studio::MeshVertex& vertex : part.vertices)
+            {
+                points.emplace_back(vertex.position.x, vertex.position.y * y, vertex.position.z);
+                bounds.Encapsulate(JPH::Vec3{points.back()});
+            }
+            for (std::size_t i = 0; i + 2 < part.indices.size(); i += 3)
+            {
+                const JPH::uint32 a = from + part.indices[i], b = from + part.indices[i + 1], c = from + part.indices[i + 2];
+                triangles.emplace_back(a, yUp_ ? c : b, yUp_ ? b : c, 0u);
+            }
+        }
+
+        const auto edge = [&](JPH::Vec3Arg a, JPH::Vec3Arg b) { slot->outline.emplace_back(fromJolt(a), fromJolt(b)); };
+        const auto asBox = [&] {
+            slot->outline.clear();
+            std::array<JPH::Vec3, 8> corners;
+            for (JPH::uint i = 0; i < 8; ++i) { corners[i] = {((i & 1) != 0 ? bounds.mMax : bounds.mMin).GetX(), ((i & 2) != 0 ? bounds.mMax : bounds.mMin).GetY(), ((i & 4) != 0 ? bounds.mMax : bounds.mMin).GetZ()}; }
+            for (JPH::uint i = 0; i < 8; ++i) { for (const JPH::uint bit : {1u, 2u, 4u}) { if ((i & bit) == 0) { edge(corners[i], corners[i | bit]); } } }
+        };
+        if (kind == Kind::Triangles)
+        {
+            constexpr std::size_t kMostEdges = 6000;
+            std::set<std::pair<JPH::uint32, JPH::uint32>> edges;
+            for (const JPH::IndexedTriangle& t : triangles)
+            {
+                for (int i = 0; i < 3 && edges.size() <= kMostEdges; ++i) { edges.insert(std::minmax(t.mIdx[i], t.mIdx[(i + 1) % 3])); }
+            }
+            if (edges.size() > kMostEdges) { asBox(); }
+            else { for (const auto& [a, b] : edges) { edge(JPH::Vec3{points[a]}, JPH::Vec3{points[b]}); } }
+            JPH::MeshShapeSettings settings{std::move(points), std::move(triangles)};
+            if (const auto result = settings.Create(); result.IsValid()) { slot->shape = result.Get(); }
+            return slot->shape != nullptr ? slot.get() : nullptr;
+        }
+
+        JPH::Array<JPH::Vec3> all;
+        for (const JPH::Float3& point : points)
+        {
+            const JPH::Vec3 at{point};
+            if (kind == Kind::Hull) { all.push_back(at); continue; }
+            all.push_back({at.GetX(), at.GetY(), -1.0f});
+            all.push_back({at.GetX(), at.GetY(), 1.0f});
+        }
+        const JPH::ConvexHullShapeSettings settings{all, 0.02f * bounds.GetExtent().ReduceMin()};
+        if (const auto result = settings.Create(); result.IsValid())
+        {
+            slot->shape = result.Get();
+            const auto& hull = *static_cast<const JPH::ConvexHullShape*>(slot->shape.GetPtr());
+            for (JPH::uint face = 0; face < hull.GetNumFaces(); ++face)
+            {
+                std::array<JPH::uint, 256> around{};
+                const JPH::uint count = hull.GetFaceVertices(face, 256, around.data());
+                for (JPH::uint i = 0; i < count; ++i)
+                {
+                    const JPH::uint a = around[i], b = around[(i + 1) % count];
+                    if (a < b) { edge(hull.GetPoint(a) + hull.GetCenterOfMass(), hull.GetPoint(b) + hull.GetCenterOfMass()); }
+                }
+            }
+            return slot.get();
+        }
+        // Something without a thickness, such as a sheet of paper.
+        const JPH::Vec3 half = JPH::Vec3::sMax(bounds.GetExtent(), JPH::Vec3::sReplicate(std::max(kSmallest, 0.005f * bounds.GetExtent().ReduceMax())));
+        bounds = {bounds.GetCenter() - half, bounds.GetCenter() + half};
+        slot->shape = new JPH::RotatedTranslatedShape{bounds.GetCenter(), JPH::Quat::sIdentity(), new JPH::BoxShape{half, 0.0f}};
+        asBox();
+        return slot.get();
+    }
+
+    const std::vector<std::pair<Vector3, Vector3>>& ModelShapes::outline(const Studio::MeshData* model, Kind kind)
+    {
+        static const std::vector<std::pair<Vector3, Vector3>> kNone;
+        const Shape* shape = get(model, kind);
+        return shape != nullptr ? shape->outline : kNone;
+    }
+
+    const std::vector<std::pair<Vector3, Vector3>>& ModelCollider::outline() const
+    {
+        static const std::vector<std::pair<Vector3, Vector3>> kNone;
+        const ModelShapes::Shape* shape = shapeOf(*this, !entity().world().isYUp(), bodyAbove(entity()) != nullptr);
+        return shape != nullptr ? shape->outline : kNone;
+    }
+
+    void findOverlaps(World& world, World::Touches& into)
     {
         struct Solid
         {
@@ -604,12 +817,20 @@ namespace CNA::Gameplay
             if (bodyAbove(collider.entity()) != nullptr) { return; }
             const Studio::WorldTransform transform = collider.transform().world();
             const Place at = placeOf(transform, metres, false);
-            for (const Piece& piece : piecesOf(collider, transform.scale, metres, false, world.isYUp()))
+            for (const Piece& piece : piecesOf(collider, transform.scale, metres, false, world.isYUp(), false))
             {
                 Solid solid;
                 solid.collider = &collider;
                 solid.size = piece.size;
                 solid.middle = middleOf(piece, at, transform.scale, metres, false);
+                if (piece.size.kind == ShapeSize::Model)
+                {
+                    const JPH::Ref<JPH::Shape> shape = piece.size.make();
+                    solid.upright = false;
+                    solid.bounds = shape->GetWorldSpaceBounds(JPH::Mat44::sRotationTranslation(solid.middle.rotation, solid.middle.position).PreTranslated(shape->GetCenterOfMass()), JPH::Vec3::sOne());
+                    solids.push_back(solid);
+                    continue;
+                }
                 const JPH::Mat44 turn = JPH::Mat44::sRotation(solid.middle.rotation);
                 JPH::Vec3 extent;
                 if (solid.size.kind == ShapeSize::Box)
@@ -632,7 +853,7 @@ namespace CNA::Gameplay
                 const Solid& b = solids[j];
                 const Entity& one = a.collider->entity();
                 const Entity& other = b.collider->entity();
-                if (&one == &other) { continue; }
+                if (&one == &other || (a.size.hollow && b.size.hollow) || !world.layersCollide(world.layerOf(one), world.layerOf(other))) { continue; }
                 const JPH::Vec3 low = JPH::Vec3::sMax(a.bounds.mMin, b.bounds.mMin), high = JPH::Vec3::sMin(a.bounds.mMax, b.bounds.mMax);
                 const JPH::Vec3 shared = high - low;
                 if (shared.ReduceMin() <= 0.0f) { continue; }
@@ -651,9 +872,11 @@ namespace CNA::Gameplay
                 {
                     prepareJolt();
                     JPH::ClosestHitCollisionCollector<JPH::CollideShapeCollector> deepest;
+                    const JPH::Ref<JPH::Shape> first = a.size.make(), second = b.size.make();
                     JPH::CollisionDispatch::sCollideShapeVsShape(
-                        a.size.make(), b.size.make(), JPH::Vec3::sOne(), JPH::Vec3::sOne(),
-                        JPH::Mat44::sRotationTranslation(a.middle.rotation, a.middle.position), JPH::Mat44::sRotationTranslation(b.middle.rotation, b.middle.position),
+                        first, second, JPH::Vec3::sOne(), JPH::Vec3::sOne(),
+                        JPH::Mat44::sRotationTranslation(a.middle.rotation, a.middle.position).PreTranslated(first->GetCenterOfMass()),
+                        JPH::Mat44::sRotationTranslation(b.middle.rotation, b.middle.position).PreTranslated(second->GetCenterOfMass()),
                         {}, {}, {}, deepest);
                     if (!deepest.HadHit() || deepest.mHit.mPenetrationDepth <= 1.0e-5f) { continue; }
                     touch.normal = fromJolt(-deepest.mHit.mPenetrationAxis.NormalizedOr(JPH::Vec3::sAxisY()));

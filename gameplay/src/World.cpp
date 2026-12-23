@@ -342,6 +342,7 @@ namespace CNA::Gameplay
         start();
         const float elapsed = std::max(0.0f, elapsedSeconds);
         accumulator_ += elapsed;
+        if (physics_ != nullptr) { physics_->settle(); }
 
         // The tolerance keeps sixty frames of a sixtieth from now and then giving 59 steps.
         const double step = fixedStep_;
@@ -355,6 +356,7 @@ namespace CNA::Gameplay
             ++fixedSteps_;
         }
         if (steps == kMaximumStepsPerFrame) { accumulator_ = std::min(accumulator_, 0.0); }
+        if (physics_ != nullptr) { physics_->showBetweenSteps(static_cast<float>(std::clamp(accumulator_ / step, 0.0, 1.0))); }
 
         runPhase("onUpdate", &Behaviour::onUpdate, elapsed);
         const auto effects = std::chrono::steady_clock::now();

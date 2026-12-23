@@ -371,6 +371,21 @@ namespace CNA::Gameplay
     };
 
     /**
+     * @brief The shape of the model that the entity's `ModelRenderer` shows, as it stands without an animation.
+     *
+     * The triangles themselves, for ground and buildings; or a convex hull, which also things that move can have.
+     */
+    class ModelCollider final : public Collider
+    {
+    public:
+        static void describe(ComponentType<ModelCollider>& type);
+        bool convex = false;
+
+        /** @brief The edges of what is solid, before the Transform's scale. A box in place of very many. */
+        [[nodiscard]] const std::vector<std::pair<Vector3, Vector3>>& outline() const;
+    };
+
+    /**
      * @brief Makes the entity fall, and be stopped and pushed by the colliders of others.
      *
      * It needs a collider on the entity or below it. After each fixed step it writes the transform. A
@@ -390,6 +405,12 @@ namespace CNA::Gameplay
         Vector3 angularVelocity;  ///< Radians per second about each axis.
         bool freezeRotation = false;
         bool continuous = false;
+        /**
+         * @brief Moves the transform between two fixed steps as well, up to one step late.
+         *
+         * `onUpdate` and the picture then see where it is by now, `onFixedUpdate` where the last step left it.
+         */
+        bool smooth = false;
 
         /** @brief Pushes during the next fixed step, in kilograms times units per second squared; for `onFixedUpdate`. */
         void addForce(const Vector3& force) { force_ += force; }

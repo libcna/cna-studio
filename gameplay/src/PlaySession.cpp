@@ -58,6 +58,13 @@ namespace CNA::Gameplay
         projectName_ = json["name"].asString(path.stem().generic_string());
         startupScene_ = json["startupScene"].asString();
         assetDirectory_ = json["assetDirectory"].asString("Assets");
+        layers_.clear();
+        for (const JsonValue& layer : json["layers"].getElements()) { layers_.push_back(layer.asString()); }
+        separateLayers_.clear();
+        for (const JsonValue& pair : json["separateLayers"].getElements())
+        {
+            if (pair.getElements().size() == 2) { separateLayers_.emplace_back(pair.getElements()[0].asString(), pair.getElements()[1].asString()); }
+        }
 
         for (const std::string& problem : types_->problems()) { report(LogLevel::Error, problem); }
 
@@ -99,6 +106,8 @@ namespace CNA::Gameplay
         world_->setHost(host_);
         world_->setProfiling(profiling_);
         world_->setModelProvider([this](const Uuid& id) { return models_ ? models_(id) : readModels_.get(assets_, id); });
+        if (!layers_.empty()) { world_->setDefaultLayer(layers_.front()); }
+        for (const auto& [one, other] : separateLayers_) { world_->setLayersCollide(one, other, false); }
         world_->input().setMap(inputMap_);
         world_->setPrefabFactory(prefabFactoryFor(assets_));
         const SceneInstance made = instantiateScene(*world_, scene);

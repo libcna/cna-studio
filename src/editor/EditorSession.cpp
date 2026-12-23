@@ -379,7 +379,7 @@ namespace CNA::Studio::Editor
         {
             const StudioEntity* found = scene.findEntity(entity);
             if (found == nullptr) { return false; }
-            for (const char* type : {BuiltinComponentIds::kBoxCollider, BuiltinComponentIds::kSphereCollider, BuiltinComponentIds::kCapsuleCollider, BuiltinComponentIds::kTilemapCollider})
+            for (const char* type : {BuiltinComponentIds::kBoxCollider, BuiltinComponentIds::kSphereCollider, BuiltinComponentIds::kCapsuleCollider, BuiltinComponentIds::kTilemapCollider, BuiltinComponentIds::kModelCollider})
             {
                 if (found->findComponent(type) != nullptr) { return true; }
             }
@@ -659,9 +659,9 @@ namespace CNA::Studio::Editor
         return found;
     }
 
-    bool EditorSession::setLayers(std::vector<std::string> layers)
+    bool EditorSession::setLayers(std::vector<std::string> layers, std::optional<Project::LayerPairs> separate)
     {
-        auto command = std::make_unique<SetProjectLayersCommand>(studio_.getProject(), studio_.getComponentRegistry(), std::move(layers));
+        auto command = std::make_unique<SetProjectLayersCommand>(studio_.getProject(), studio_.getComponentRegistry(), std::move(layers), std::move(separate));
         if (!command->isValid()) { return false; }
         const SetProjectLayersCommand* made = command.get();
         execute(std::move(command));

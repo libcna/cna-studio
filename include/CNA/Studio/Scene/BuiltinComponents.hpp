@@ -43,6 +43,7 @@ namespace CNA::Studio
         inline constexpr const char* kSphereCollider = "CNA.SphereCollider";
         inline constexpr const char* kCapsuleCollider = "CNA.CapsuleCollider";
         inline constexpr const char* kTilemapCollider = "CNA.TilemapCollider";
+        inline constexpr const char* kModelCollider = "CNA.ModelCollider";
         /** @brief What makes an entity fall, and be pushed by others. */
         inline constexpr const char* kRigidBody = "CNA.RigidBody";
     }

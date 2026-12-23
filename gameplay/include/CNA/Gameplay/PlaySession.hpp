@@ -62,6 +62,8 @@ namespace CNA::Gameplay
         std::string projectRoot_;
         std::string projectName_;
         std::string startupScene_;
+        std::vector<std::string> layers_;
+        std::vector<std::pair<std::string, std::string>> separateLayers_;
         std::string assetDirectory_ = "Assets";
         std::string scenePath_;
         Studio::AssetDatabase assets_;

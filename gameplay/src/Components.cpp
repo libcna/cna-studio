@@ -227,6 +227,14 @@ namespace CNA::Gameplay
         describeCollider(type);
     }
 
+    void ModelCollider::describe(ComponentType<ModelCollider>& type)
+    {
+        type.label("Model Collider").category("Physics");
+        type.field("convex", &ModelCollider::convex)
+            .tooltip("A hull round the model that leaves out its hollows. What has a Rigid Body, a trigger, and everything in a 2D scene gets one anyway.");
+        describeCollider(type);
+    }
+
     std::vector<Rectangle> TilemapCollider::solidAreas() const
     {
         const Tilemap* map = entity().get<Tilemap>();
@@ -272,6 +280,8 @@ namespace CNA::Gameplay
         type.field("angularVelocity", &RigidBody::angularVelocity).tooltip("Radians per second about each axis.");
         type.field("freezeRotation", &RigidBody::freezeRotation).tooltip("It moves but never turns, as a walking figure.");
         type.field("continuous", &RigidBody::continuous).tooltip("For small, fast things that would pass through walls.");
+        type.field("smooth", &RigidBody::smooth)
+            .tooltip("Moves it between two fixed steps too, for screens that do not show 60 pictures a second. It is then up to one step late.");
     }
 
     void registerLibraryComponents(ComponentTypes& types)
@@ -295,6 +305,7 @@ namespace CNA::Gameplay
         types.add<SphereCollider>(Ids::kSphereCollider);
         types.add<CapsuleCollider>(Ids::kCapsuleCollider);
         types.add<TilemapCollider>(Ids::kTilemapCollider);
+        types.add<ModelCollider>(Ids::kModelCollider);
         types.add<RigidBody>(Ids::kRigidBody);
 
         // Which layers exist is the project's business, so no option list can be written here.
