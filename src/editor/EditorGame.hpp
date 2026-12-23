@@ -23,7 +23,8 @@ namespace CNA::Studio::Editor
     class EditorGame : public Microsoft::Xna::Framework::Game
     {
     public:
-        EditorGame(EditorSession& session, int width, int height);
+        /** @param grows The size is for a screen of 100 %, and on others the window is larger. */
+        EditorGame(EditorSession& session, int width, int height, bool grows = false);
         ~EditorGame() override;
 
         [[nodiscard]] EditorSession& session() { return session_; }
@@ -65,6 +66,7 @@ namespace CNA::Studio::Editor
         std::shared_ptr<cnaui::cna::UiComponent> ui_;
         double screenScale_ = 1.0;  ///< What the screen asks for; the user's own setting multiplies it.
         float userScale_ = 1.0f;
+        bool grows_ = false;
         Microsoft::Xna::Framework::Input::MouseState mouse_;
         Microsoft::Xna::Framework::Input::KeyboardState keys_;
         std::chrono::steady_clock::time_point awakeUntil_{}, lastFrame_{}, lastDrawn_{};

@@ -81,6 +81,7 @@ menu entry.
 | Studio as a package, `build/package/cna-studio`, 128 MB with the SDK, 350 MB with those for web pages and Windows too | Tested on Debian 13 in a sandbox without this checkout: opens a project; makes, builds, plays and ships a 2D game | `CnaStudioPackageRunsAlone` |
 | Game > Make Finished Game writes `dist`, which runs without Studio, and removes what the project no longer has | Tested | `CnaStudioEditor_sprites` |
 | Preferences: interface size, external editor, build jobs, rescue copies, reopening the last project | Tested. The rows of a layout keep their share of the window, so a large interface may leave the picture narrow until View > Reset Layout | `CnaStudioEditor_layout`, `CnaStudioEditor_leaving` |
+| Screens of high resolution: the interface, the first window and the lines in the picture are as large as the desktop's setting says, in steps of a quarter; the user's own size multiplies it | Tested on X11 at 200 %; at 150 % looked at. **Not tried**: a real such screen, Wayland, moving the window between two unlike screens | `CnaStudioEditor_editing_at_200`, `_assets_at_200`, `_layout_at_200` |
 | Leaving with unsaved work, by the menu, the keys or the close button of the window, asks first | Tested; a window manager's button is imitated by its message | `CnaStudioEditor_leaving` |
 | Text of a source file: byte-exact files, undo, UTF-8 and UTF-16 positions, tabs, search | Tested | `CodeEditingTests` |
 | clangd: completion, diagnostics, go to definition, hover | Tested against clangd 19 | `CodeEditingTests` |
@@ -155,7 +156,7 @@ Last results, 2026-12-23, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, with we
 
 | | |
 |---|---|
-| CNA enabled, `-LE slow` | 47 of 47, about 230 s with four at a time; one of them was run again alone after its test was put right |
+| CNA enabled, `-LE slow` | 50 of 50, about 250 s with four at a time |
 | `-L slow` | 8 of 8, 30 s when CNA is there from an earlier run; 96 s from nothing with a warm compiler cache |
 | Without CNA, Debug with AddressSanitizer (`build-asan/`) | 18 of 18, nothing reported, 30 to 47 s |
 
@@ -193,4 +194,5 @@ Completion and checking need clangd and the first build, which writes the compil
 1. A game on Windows itself; so far Wine has played it.
 2. The editor on another distribution than Debian 13; the rest of it runs on Ubuntu 22.04.
 3. CI is written for the editor and has run nowhere: there is no remote.
-4. High-resolution screens (HiDPI), which nobody has tried.
+4. What the runtime is not tested for: bodies that push a `Character`, a Tilemap Collider in a 3D scene, shapes of models
+   on a web page.

@@ -459,6 +459,15 @@ if(TARGET cna-studio-editor-window AND CNA_STUDIO_XVFB_RUN AND X11_XTest_FOUND)
                 "--work-dir=${CMAKE_CURRENT_BINARY_DIR}/editor-e2e-${_scenario}" "--examples=${CMAKE_SOURCE_DIR}/examples")
         set_tests_properties(CnaStudioEditor_${_scenario} PROPERTIES TIMEOUT 240 ENVIRONMENT "SDL_VIDEODRIVER=x11;SDL_AUDIODRIVER=dummy")
     endforeach()
+    # The same hands on a screen whose desktop is set to 200 %.
+    foreach(_scenario editing assets layout)
+        add_test(NAME CnaStudioEditor_${_scenario}_at_200
+            COMMAND "${CNA_STUDIO_XVFB_RUN}" -a -s "-screen 0 2880x1800x24"
+                "$<TARGET_FILE:cna-studio-editor-e2e>" ${_scenario} --graphics=OPENGLES3
+                "--work-dir=${CMAKE_CURRENT_BINARY_DIR}/editor-e2e-${_scenario}-200" "--examples=${CMAKE_SOURCE_DIR}/examples")
+        set_tests_properties(CnaStudioEditor_${_scenario}_at_200 PROPERTIES TIMEOUT 300
+            ENVIRONMENT "SDL_VIDEODRIVER=x11;SDL_AUDIODRIVER=dummy;SDL_VIDEO_X11_SCALING_FACTOR=2")
+    endforeach()
     if(TARGET cna-studio-game-e2e)
         if(CNA_STUDIO_BWRAP)
             add_test(NAME CnaStudioPackageMakes

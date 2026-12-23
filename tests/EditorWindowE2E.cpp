@@ -290,7 +290,13 @@ namespace
             (void)answer(ClientMessage, "XdndFinished");
             XDestroyWindow(display_, source);
         }
-        void resizeWindow(unsigned width, unsigned height) { XResizeWindow(display_, window_, width, height); XSync(display_, False); }
+        /** @brief In the interface's units, so that as much fits in on every screen. */
+        void resizeWindow(unsigned width, unsigned height)
+        {
+            const auto scale = static_cast<unsigned>(std::lround(ask([this] { return editor_.ui().getUiScale() / editor_.session().preferences().uiScale; })));
+            XResizeWindow(display_, window_, width * scale, height * scale);
+            XSync(display_, False);
+        }
 
         void move(Point at)
         {
@@ -560,7 +566,7 @@ namespace
 
         // The surfaces' own colour, whatever shines on them; the floor's is written in the scene.
         const auto pixel = [&](const char* name, const StudioVector3& place) {
-            const Hand::Point at = hand.ask([&] { return onScreen(editor, place); });
+            const Hand::Point at = hand.ask([&] { const Hand::Point p = onScreen(editor, place); return Hand::Point{p.first * editor.ui().getUiScale(), p.second * editor.ui().getUiScale()}; });
             hand.shoot(name);
             const StudioDecodedImage seen = studioDecodeImageFile((work / (std::string{name} + ".png")).string()).image;
             const std::size_t first = (static_cast<std::size_t>(at.second) * seen.width + static_cast<std::size_t>(at.first)) * 4;
@@ -1000,11 +1006,12 @@ namespace
         hand.click("pref-editor");
         hand.type(script);
         hand.press("Tab");
+        const double screen = hand.ask([&] { return editor.ui().getUiScale(); });
         hand.click("pref-scale");
         hand.clickText("150 %");
         hand.shoot("preferences");
         hand.clickText("OK");
-        hand.until("the interface grows", [&] { return near(static_cast<float>(editor.ui().getUiScale()), 1.5f); });
+        hand.until("the interface grows", [&] { return near(static_cast<float>(editor.ui().getUiScale() / screen), 1.5f); });
         hand.frames(5);
         hand.clickText("Floor");
         hand.until("the pointer still finds things", [&] { return selected(editor) == "Floor"; });
@@ -1106,7 +1113,7 @@ namespace
         hand.click("pref-scale");
         hand.clickText("100 %");
         hand.clickText("OK");
-        hand.until("the interface is smaller again", [&] { return near(static_cast<float>(editor.ui().getUiScale()), 1.0f); });
+        hand.until("the interface is smaller again", [&] { return near(static_cast<float>(editor.ui().getUiScale() / screen), 1.0f); });
         hand.frames(5);
         hand.shoot("light");
         hand.until("and light", [&] {
@@ -2047,7 +2054,7 @@ int main(int argc, char** argv)
     int code = 0;
     std::optional<std::thread> script;
     {
-        EditorGame editor{session, 1440, 900};
+        EditorGame editor{session, 1440, 900, true};  // As large as the same on a screen that shows everything larger.
         std::unique_ptr<Hand> hand;
         std::atomic<bool> over = false;
         editor.onFrame = [&] {

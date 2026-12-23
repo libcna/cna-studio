@@ -2,6 +2,8 @@
 #include "ViewPainter.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 
 #include "CNA/Gameplay/CnaAccess.hpp"
 #include "CnaEngine/Graphics/ScreenCapture.hpp"
@@ -54,6 +56,13 @@ namespace CNA::Studio::Editor
             from = add(from, scale(along, start));
             return true;
         }
+        /** @brief From -1 to 1 across and up, of a point the camera sees. */
+        StudioVector3 onScreen(const StudioMatrix& toClip, const StudioVector3& p)
+        {
+            const float w = p.x * toClip.m14 + p.y * toClip.m24 + p.z * toClip.m34 + toClip.m44;
+            const float by = w > 1.0e-6f ? 1.0f / w : 0.0f;
+            return {(p.x * toClip.m11 + p.y * toClip.m21 + p.z * toClip.m31 + toClip.m41) * by, (p.x * toClip.m12 + p.y * toClip.m22 + p.z * toClip.m32 + toClip.m42) * by, 0.0f};
+        }
     }
 
     ViewPainter::ViewPainter(gfx::GraphicsDevice& device, const AssetDatabase& assets)
@@ -87,7 +96,7 @@ namespace CNA::Studio::Editor
         device_.SetRenderTarget(target_.get());
         device_.Clear(toXna(camera.clearColor));
         stats_ = scene_.draw(view.world(), camera);
-        drawGuides(camera);
+        drawGuides(camera, std::max(static_cast<int>(std::lround(pixelsPerUnit)), 1));
         device_.SetRenderTarget(static_cast<gfx::RenderTarget2D*>(nullptr));
     }
 
@@ -116,32 +125,43 @@ namespace CNA::Studio::Editor
         drawn_ = false;
     }
 
-    void ViewPainter::drawGuides(const Gameplay::ViewCamera& camera)
+    void ViewPainter::drawGuides(const Gameplay::ViewCamera& camera, int wide)
     {
-        std::vector<gfx::VertexPositionColor> behind, inFront;
+        struct Lines { bool inFront, steep; std::vector<gfx::VertexPositionColor> ends; };
+        std::array<Lines, 4> all{{{false, false, {}}, {false, true, {}}, {true, false, {}}, {true, true, {}}}};
+        const auto width = static_cast<float>(target_->getWidthProperty()), height = static_cast<float>(target_->getHeightProperty());
         const StudioMatrix toClip = multiply(camera.view, camera.projection);
         for (GuideLine line : guides_)
         {
             if (!cut(toClip, line.from, line.to)) { continue; }
-            std::vector<gfx::VertexPositionColor>& into = line.inFront ? inFront : behind;
+            // The device draws lines of one pixel. Several side by side are a wider one, above each other for a flat line.
+            const StudioVector3 a = onScreen(toClip, line.from), b = onScreen(toClip, line.to);
+            const bool steep = std::fabs(b.y - a.y) * height > std::fabs(b.x - a.x) * width;
+            std::vector<gfx::VertexPositionColor>& into = all[(line.inFront ? 2u : 0u) + (steep ? 1u : 0u)].ends;
             const xna::Color color = toXna(line.color);
             into.emplace_back(toXna(line.from), color);
             into.emplace_back(toXna(line.to), color);
         }
         lines_->setWorldProperty(xna::Matrix::getIdentityProperty());
         lines_->setViewProperty(toXna(camera.view));
-        lines_->setProjectionProperty(toXna(camera.projection));
         device_.setBlendStateProperty(gfx::BlendState::NonPremultiplied);
         device_.setRasterizerStateProperty(gfx::RasterizerState::CullNone);
-        for (const auto* part : {&behind, &inFront})
+        for (const Lines& part : all)
         {
-            if (part->empty()) { continue; }
+            if (part.ends.empty()) { continue; }
             // Only reads the depth: a line hides nothing.
-            device_.setDepthStencilStateProperty(part == &behind ? gfx::DepthStencilState::DepthRead : gfx::DepthStencilState::None);
-            for (auto& pass : lines_->getCurrentTechniqueProperty()->getPassesProperty())
+            device_.setDepthStencilStateProperty(part.inFront ? gfx::DepthStencilState::None : gfx::DepthStencilState::DepthRead);
+            for (int i = 0; i < wide; ++i)
             {
-                pass.Apply();
-                device_.DrawUserPrimitives(gfx::PrimitiveType::LineList, part->data(), 0, static_cast<int>(part->size() / 2));
+                const float aside = static_cast<float>(i) - 0.5f * static_cast<float>(wide - 1);
+                StudioMatrix moved;
+                (part.steep ? moved.m41 : moved.m42) = 2.0f * aside / (part.steep ? width : height);
+                lines_->setProjectionProperty(toXna(multiply(camera.projection, moved)));
+                for (auto& pass : lines_->getCurrentTechniqueProperty()->getPassesProperty())
+                {
+                    pass.Apply();
+                    device_.DrawUserPrimitives(gfx::PrimitiveType::LineList, part.ends.data(), 0, static_cast<int>(part.ends.size() / 2));
+                }
             }
         }
     }

@@ -8,6 +8,7 @@ is in [STATUS](STATUS.md).
 The scene's entities on the left, the picture in the middle, the Inspector on the right, and Assets, Console,
 Build, Problems and History below. A panel goes where its tab is dragged; View shows hidden ones, keeps
 arrangements under a name, and resets them. The buttons **2D, 3D, Game, Code** choose what is in the middle.
+Everything is as large as the desktop's settings ask for; **Edit > Preferences** makes it larger or smaller than that.
 
 ## The scene
 

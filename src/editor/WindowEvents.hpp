@@ -28,6 +28,15 @@ namespace CNA::Studio::Editor
         [[nodiscard]] bool takeClose();
         /** @return Where in the window something was dropped since the last call. */
         [[nodiscard]] std::optional<std::pair<int, int>> takeDrop();
+        /**
+         * @brief How much larger than its pixels say everything has to be, as the screen's settings have it.
+         *
+         * CNA tells how many pixels a unit of the window has, which with X11 is always one. That the desktop
+         * is set to 200 % it does not tell.
+         */
+        [[nodiscard]] static double screenScale();
+        /** @brief Makes the editor's window that much larger, as far as the screen has room. */
+        static void grow(double times);
         /** @brief Brings the editor to the front and gives it the keyboard, as far as the desktop lets it. */
         void raise();
     };

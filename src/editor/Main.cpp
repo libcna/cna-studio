@@ -36,7 +36,7 @@ int main(int argc, char** argv)
     using namespace CNA::Studio;
     std::string open, scene, graphics, screenshot, plugins;
     int width = 1440, height = 900, frames = 0;
-    bool startPage = false;
+    bool startPage = false, sized = false;
     for (int i = 1; i < argc; ++i)
     {
         const std::string argument{argv[i]};
@@ -53,6 +53,7 @@ int main(int argc, char** argv)
         else if (name == "--size")
         {
             const std::size_t x = value.find('x');
+            sized = true;
             good = x != std::string::npos && number(std::string_view{value}.substr(0, x), width) && number(std::string_view{value}.substr(x + 1), height);
         }
         else if (argument == "--start-page") { startPage = true; }
@@ -106,7 +107,7 @@ int main(int argc, char** argv)
         }
         if (!scene.empty() && !session.openScene(absolute(scene))) { std::cerr << session.log().entries().back().message << "\n"; return 3; }
 
-        Editor::EditorGame editor{session, width, height};
+        Editor::EditorGame editor{session, width, height, !sized && frames == 0};
         int drawn = 0, code = 0;
         editor.alwaysDraw = frames > 0;
         editor.onFrame = [&] {

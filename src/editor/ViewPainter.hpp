@@ -43,7 +43,8 @@ namespace CNA::Studio::Editor
         void show(int x, int y);
 
     private:
-        void drawGuides(const Gameplay::ViewCamera& camera);
+        /** @param wide In pixels: a line of one is too thin where a unit has several. */
+        void drawGuides(const Gameplay::ViewCamera& camera, int wide);
 
         Microsoft::Xna::Framework::Graphics::GraphicsDevice& device_;
         Gameplay::SceneRenderer scene_;

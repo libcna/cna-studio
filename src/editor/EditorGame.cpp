@@ -23,7 +23,7 @@ namespace CNA::Studio::Editor
 
     namespace { constexpr std::chrono::milliseconds kAwake{500}; }
 
-    EditorGame::EditorGame(EditorSession& session, int width, int height) : session_(session), graphics_(this)
+    EditorGame::EditorGame(EditorSession& session, int width, int height, bool grows) : session_(session), graphics_(this), grows_(grows)
     {
         graphics_.setGraphicsProfileProperty(gfx::GraphicsProfile::HiDef);
         graphics_.setPreferredBackBufferWidthProperty(width);
@@ -47,7 +47,10 @@ namespace CNA::Studio::Editor
     void EditorGame::Initialize()
     {
         ui_ = cnaui::cna::UiComponent::attach(*this);
-        screenScale_ = ui_->getUiScale();
+        screenScale_ = WindowEvents::screenScale();
+        userScale_ = session_.preferences().uiScale;
+        ui_->setUiScale(screenScale_ * userScale_);
+        if (grows_) { WindowEvents::grow(screenScale_); }
         view_ = std::make_unique<SceneViewport>(session_);
         session_.extentOf = [this](const Uuid& entity) { return view_->extentOf(entity); };
         window_ = std::make_unique<EditorWindow>(session_, *view_, ui_->getStage());
@@ -114,7 +117,13 @@ namespace CNA::Studio::Editor
     void EditorGame::Update(xna::GameTime& time)
     {
         followWindowSize();
-        if (const float wanted = session_.preferences().uiScale; wanted != userScale_) { userScale_ = wanted; ui_->setUiScale(screenScale_ * wanted); }
+        // It may be moved to another screen.
+        if (const double screen = WindowEvents::screenScale(); screen != screenScale_ || session_.preferences().uiScale != userScale_)
+        {
+            screenScale_ = screen;
+            userScale_ = session_.preferences().uiScale;
+            ui_->setUiScale(screenScale_ * userScale_);
+        }
         if (events_->takeClose()) { awakeUntil_ = std::chrono::steady_clock::now() + kAwake; window_->close(); }
         if (const auto at = events_->takeDrop()) { awakeUntil_ = std::chrono::steady_clock::now() + kAwake; xna::Input::Mouse::SetPosition(at->first, at->second); }
         ui_->processInput();
