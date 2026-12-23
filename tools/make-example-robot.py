@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MS-PL
-"""Writes examples/Walker/Assets/Models/Robot.gltf: a figure with a skeleton and three animations.
+"""Writes examples/Walker/Assets/Models/Robot.gltf: a figure with a skeleton, three animations and eyes
+that can take on two shapes, "Blink" and "Wide".
 
 It is made here rather than drawn, so that the example has no licence but the repository's own.
 Usage: tools/make-example-robot.py [path]
@@ -120,6 +121,11 @@ def wave(t):
     return pose, hips
 
 
+def blink(t):
+    """How far the eyes are shut in the idle animation: once, for a moment."""
+    return max(0.0, 1 - abs(t - 0.7) / 0.04)
+
+
 class File:
     def __init__(self):
         self.data, self.views, self.accessors = bytearray(), [], []
@@ -159,10 +165,13 @@ def main():
 
     file = File()
     primitives = []
+    eye = head[1] + 0.31
+    shapes = [[(0, (eye - y) * 0.92, 0) for _, y, _ in light.positions], [((x - (0.065 if x > 0 else -0.065)) * 0.4, (y - eye) * 0.45, 0) for x, y, _ in light.positions]]
     for material, mesh in enumerate((shell, dark, light)):
         primitives.append({"attributes": {"POSITION": file.add(mesh.positions, "f", "VEC3", 5126, True), "NORMAL": file.add(mesh.normals, "f", "VEC3", 5126),
                                           "JOINTS_0": file.add(mesh.joints, "B", "VEC4", 5121), "WEIGHTS_0": file.add(mesh.weights, "f", "VEC4", 5126)},
                            "indices": file.add(mesh.indices, "H", "SCALAR", 5123), "material": material})
+    primitives[2]["targets"] = [{"POSITION": file.add(rows, "f", "VEC3", 5126, True)} for rows in shapes]
     binds = [(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0) + tuple(-c for c in place(name)) + (1,) for name, _, _ in JOINTS]
     skin = {"joints": list(range(len(JOINTS))), "inverseBindMatrices": file.add(binds, "f", "MAT4", 5126)}
 
@@ -179,17 +188,21 @@ def main():
         track(INDEX["Hips"], "translation", [hips_at for _, hips_at in frames], "VEC3")
         for joint in frames[0][0]:
             track(INDEX[joint], "rotation", [turns[joint] for turns, _ in frames], "VEC4")
+        if name == "Idle":
+            moments = [0.0, 0.66, 0.7, 0.74, 1.0]
+            animation["samplers"].append({"input": file.add([seconds * m for m in moments], "f", "SCALAR", 5126, True), "output": file.add([v for m in moments for v in (blink(m), 0.0)], "f", "SCALAR", 5126), "interpolation": "LINEAR"})
+            animation["channels"].append({"sampler": len(animation["samplers"]) - 1, "target": {"node": len(JOINTS) + 1, "path": "weights"}})
         animations.append(animation)
 
     nodes = [{"name": name, "translation": offset, "children": [INDEX[n] for n, p, _ in JOINTS if p == name]} for name, _, offset in JOINTS]
     for node in nodes:
         if not node["children"]:
             del node["children"]
-    nodes.append({"name": "Robot", "mesh": 0, "skin": 0})
+    nodes += [{"name": "Robot", "mesh": 0, "skin": 0}, {"name": "Eyes", "mesh": 1, "skin": 0}]
     paint = [("Shell", (0.85, 0.32, 0.12), 0.1, 0.45, (0, 0, 0)), ("Joints", (0.12, 0.14, 0.17), 0.6, 0.5, (0, 0, 0)), ("Eyes", (0.7, 0.95, 1.0), 0.0, 0.3, (0.5, 0.9, 1.0))]
     document = {
-        "asset": {"version": "2.0", "generator": "CNA Studio tools/make-example-robot.py"}, "scene": 0, "scenes": [{"nodes": [INDEX["Hips"], len(nodes) - 1]}], "nodes": nodes,
-        "meshes": [{"name": "Robot", "primitives": primitives}], "skins": [skin], "animations": animations,
+        "asset": {"version": "2.0", "generator": "CNA Studio tools/make-example-robot.py"}, "scene": 0, "scenes": [{"nodes": [INDEX["Hips"], len(nodes) - 2, len(nodes) - 1]}], "nodes": nodes,
+        "meshes": [{"name": "Robot", "primitives": primitives[:2]}, {"name": "Eyes", "primitives": primitives[2:], "extras": {"targetNames": ["Blink", "Wide"]}}], "skins": [skin], "animations": animations,
         "materials": [{"name": n, "pbrMetallicRoughness": {"baseColorFactor": (*c, 1), "metallicFactor": m, "roughnessFactor": r}, "emissiveFactor": e} for n, c, m, r, e in paint],
         "accessors": file.accessors, "bufferViews": file.views,
         "buffers": [{"byteLength": len(file.data), "uri": "data:application/octet-stream;base64," + base64.b64encode(bytes(file.data)).decode()}]}

@@ -43,6 +43,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -83,6 +84,13 @@ namespace CNA::Studio
     {
         std::array<std::uint16_t, 4> joints{};
         std::array<float, 4> weights{1.0f, 0.0f, 0.0f, 0.0f};
+    };
+
+    /** @brief A form a part can take on (a glTF morph target), as what it adds to each vertex. */
+    struct MeshShape
+    {
+        std::vector<StudioVector3> positions;
+        std::vector<StudioVector3> normals;  ///< Empty when the file has none.
     };
 
     /**
@@ -136,6 +144,13 @@ namespace CNA::Studio
         int skin = -1;
         std::vector<MeshVertex> bound;
         std::vector<MeshInfluence> influences;
+
+        /** @brief Its forms: for `bound` when it has a skin, else for `vertices`. Named by its node. */
+        std::vector<MeshShape> shapes;
+        /** @brief How much of each those vertices have in them, as the file was saved. */
+        std::vector<float> shapeWeights;
+        /** @brief Its normals are not the file's but those of its faces. */
+        bool flat = false;
 
         /** @brief Number of triangles, which is `indices.size() / 3`. */
         [[nodiscard]] std::size_t getTriangleCount() const { return indices.size() / 3; }
@@ -290,6 +305,8 @@ namespace CNA::Studio
         StudioVector3 translation;
         StudioQuaternion rotation;
         StudioVector3 scale{1.0f, 1.0f, 1.0f};
+        std::vector<std::string> shapes;  ///< The names of what its mesh can turn into.
+        std::vector<float> weights;       ///< How much of each it has.
     };
 
     struct ModelSkin
@@ -301,13 +318,13 @@ namespace CNA::Studio
     /** @brief How one property of one node changes with time. */
     struct ModelTrack
     {
-        enum class Path { Translation, Rotation, Scale };
+        enum class Path { Translation, Rotation, Scale, Shapes };
         enum class Between { Step, Linear, Cubic };
         int node = 0;
         Path path = Path::Translation;
         Between between = Between::Linear;
         std::vector<float> times;
-        /** @brief Three numbers for each time, four of a rotation; three times as many when cubic. */
+        /** @brief Three numbers for each time, four of a rotation, one for each shape; three times as many when cubic. */
         std::vector<float> values;
     };
 
@@ -386,6 +403,9 @@ namespace CNA::Studio
      * same answer computed the same way rather than its own loop.
      */
     void recomputeMeshBounds(MeshData& data);
+
+    /** @brief The vertices that @p part is drawn from, with so much of each of its shapes. Missing weights are none. */
+    [[nodiscard]] std::vector<MeshVertex> shapedVertices(const MeshPart& part, std::span<const float> weights);
 
     /**
      * @brief Returns true when every triangle in @p part is wound to agree with its own normals.

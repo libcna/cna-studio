@@ -70,6 +70,38 @@ namespace CNA::Studio
         }
     }
 
+    std::vector<MeshVertex> shapedVertices(const MeshPart& part, std::span<const float> weights)
+    {
+        std::vector<MeshVertex> result = part.skin >= 0 ? part.bound : part.vertices;
+        const std::vector<MeshVertex> saved = part.flat ? result : std::vector<MeshVertex>{};
+        bool changed = false;
+        for (std::size_t s = 0; s < part.shapes.size(); ++s)
+        {
+            const MeshShape& shape = part.shapes[s];
+            const float amount = (s < weights.size() ? weights[s] : 0.0f) - (s < part.shapeWeights.size() ? part.shapeWeights[s] : 0.0f);
+            if (amount == 0.0f) { continue; }
+            changed = true;
+            for (std::size_t i = 0; i < std::min(result.size(), shape.positions.size()); ++i) { result[i].position = add(result[i].position, scale(shape.positions[i], amount)); }
+            for (std::size_t i = 0; i < std::min(result.size(), shape.normals.size()); ++i) { result[i].normal = add(result[i].normal, scale(shape.normals[i], amount)); }
+        }
+        if (!changed) { return result; }
+        if (!part.flat)
+        {
+            for (MeshVertex& vertex : result) { if (dot(vertex.normal, vertex.normal) > 0.0f) { vertex.normal = normalize(vertex.normal); } }
+            return result;
+        }
+        // Every three vertices are a face of their own, wound one way or the other.
+        for (std::size_t i = 0; i + 2 < result.size(); i += 3)
+        {
+            const auto across = [i](const std::vector<MeshVertex>& of) { return cross(subtract(of[i + 1].position, of[i].position), subtract(of[i + 2].position, of[i].position)); };
+            StudioVector3 normal = across(result);
+            if (!(dot(normal, normal) > 0.0f)) { continue; }
+            normal = scale(normalize(normal), dot(across(saved), saved[i].normal) < 0.0f ? -1.0f : 1.0f);
+            for (std::size_t corner = 0; corner < 3; ++corner) { result[i + corner].normal = normal; }
+        }
+        return result;
+    }
+
     bool meshWindingMatchesNormals(const MeshPart& part)
     {
         for (std::size_t triangle = 0; triangle + 2 < part.indices.size(); triangle += 3)

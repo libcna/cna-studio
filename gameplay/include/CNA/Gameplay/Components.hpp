@@ -13,6 +13,8 @@
 #include "CNA/Studio/Core/ModelPose.hpp"
 #include "CNA/Studio/Scene/SceneTransform.hpp"
 
+#include <map>
+
 namespace CNA::Gameplay
 {
     enum class ProjectionKind { Orthographic, Perspective };
@@ -108,10 +110,24 @@ namespace CNA::Gameplay
         /** @brief Where a joint is in the scene since the last frame, for a sword in a hand. */
         [[nodiscard]] std::optional<Studio::WorldTransform> joint(std::string_view name) const;
 
+        /**
+         * @brief Gives the model so much of one of its shapes (a glTF morph target): 0 none, 1 all of it.
+         *
+         * Whatever an animation says about it, until it is let go again. By the name it has in the file.
+         */
+        void setShape(std::string name, float weight) { set_[std::move(name)] = weight; }
+        void releaseShape(const std::string& name) { set_.erase(name); }
+        /** @brief The names the model has. */
+        [[nodiscard]] std::vector<std::string> shapes() const;
+        /** @brief How much of it there was in the last frame; 0 for a name the model does not have. */
+        [[nodiscard]] float shape(std::string_view name) const;
+
         /** @brief The world calls this once per frame, between update and late update. */
         void advance(float seconds);
         /** @brief For the renderer: each node's place in the model, in the frame of its file. */
         [[nodiscard]] const std::vector<Matrix>& places() const { return places_; }
+        /** @brief And how much each node has of each of its shapes. */
+        [[nodiscard]] const std::vector<std::vector<float>>& weights() const { return weights_; }
 
     private:
         friend class FollowJoint;
@@ -125,7 +141,9 @@ namespace CNA::Gameplay
         std::string missing_;
         struct Over { std::string joint; Playing playing; float speed = 1.0f; float share = 0.0f; bool leaves = false; };
         std::vector<Over> over_;
+        std::map<std::string, float> set_;
         std::vector<Matrix> places_;
+        std::vector<std::vector<float>> weights_;
     };
 
     /** @brief Keeps the entity at a joint of its parent's `ModelAnimation`. Its scale stays its own. */

@@ -155,7 +155,7 @@ CNA_STUDIO_TEST(AModelWithAnimationsMovesAndItsNamesAreOffered)
     const Uuid column = it.session.placeAsset(model, StudioVector3{});
     CNA_STUDIO_EXPECT(it.session.scene().findEntity(column)->findComponent(BuiltinComponentIds::kModelAnimation) != nullptr);
     const auto clips = it.session.choicesFor("CNA.ModelAnimation/clip");
-    CNA_STUDIO_EXPECT(clips.size() == 4 && clips[0].second.empty() && clips[2].second == "Slide" && it.session.choicesFor("CNA.ModelAnimation/speed").empty());
+    CNA_STUDIO_EXPECT(clips.size() == 5 && clips[0].second.empty() && clips[2].second == "Slide" && it.session.choicesFor("CNA.ModelAnimation/speed").empty());
 
     // It moves in the scene view while it is selected, from the beginning, and the scene stays as it is.
     SceneViewport view{it.session};

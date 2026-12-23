@@ -24,6 +24,10 @@ void Walker::onUpdate(float elapsed)
     // The arm has its own way while the legs go on.
     if (input().wasPressed("Fire") && !animation->isPlayingOver("ArmRight")) { animation->playOver("ArmRight", "Wave"); }
 
+    // It blinks by itself, as its animation has it. In the air the game has a say in its eyes.
+    if (body->onGround()) { animation->releaseShape("Wide"); }
+    else { animation->setShape("Wide", 1.0f); }
+
     const Vector3 way{input().axis("MoveX"), 0.0f, -input().axis("MoveY")};
     const float size = std::min(length(way), 1.0f);
     body->walk = {};

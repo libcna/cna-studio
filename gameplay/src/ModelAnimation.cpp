@@ -81,7 +81,7 @@ namespace CNA::Gameplay
     void ModelAnimation::advance(float seconds)
     {
         const Studio::MeshData* from = model();
-        if (from == nullptr || from->nodes.empty()) { places_.clear(); return; }
+        if (from == nullptr || from->nodes.empty()) { places_.clear(); weights_.clear(); return; }
         if (current_ != clip)
         {
             if (current_) { before_ = Playing{*current_, time_, loop}; time_ = 0.0f; }
@@ -139,6 +139,40 @@ namespace CNA::Gameplay
             return false;
         });
         places_ = pose.places(*from);
+        weights_.resize(from->nodes.size());
+        for (std::size_t i = 0; i < weights_.size(); ++i) { weights_[i] = pose.weights(i); }
+        std::erase_if(set_, [&](const auto& one) {
+            bool known = false;
+            for (std::size_t i = 0; i < weights_.size(); ++i)
+            {
+                const std::vector<std::string>& names = from->nodes[i].shapes;
+                for (std::size_t k = 0; k < names.size(); ++k) { if (names[k] == one.first) { weights_[i][k] = one.second; known = true; } }
+            }
+            if (!known) { world().log(LogLevel::Warning, "the model of '" + entity().name() + "' has no shape '" + one.first + "'"); }
+            return !known;
+        });
+    }
+
+    std::vector<std::string> ModelAnimation::shapes() const
+    {
+        std::vector<std::string> names;
+        if (const Studio::MeshData* from = model())
+        {
+            for (const Studio::ModelNode& one : from->nodes) { for (const std::string& name : one.shapes) { if (!std::ranges::contains(names, name)) { names.push_back(name); } } }
+        }
+        return names;
+    }
+
+    float ModelAnimation::shape(std::string_view name) const
+    {
+        const Studio::MeshData* from = model();
+        if (from == nullptr || weights_.size() != from->nodes.size()) { return 0.0f; }
+        for (std::size_t i = 0; i < weights_.size(); ++i)
+        {
+            const auto at = std::ranges::find(from->nodes[i].shapes, name);
+            if (at != from->nodes[i].shapes.end()) { return weights_[i][static_cast<std::size_t>(at - from->nodes[i].shapes.begin())]; }
+        }
+        return 0.0f;
     }
 
     std::optional<Studio::ModelNode> ModelAnimation::node(std::string_view name) const

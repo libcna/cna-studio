@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <span>
 #include <string_view>
 #include <unordered_set>
 
@@ -112,6 +113,11 @@ namespace CNA::Studio
             if (accessor == nullptr) { return false; }
 
             out.assign(accessor->count * kComponents, 0.0f);
+            // One that says only where it differs from another, or from nothing: forms are often written so.
+            if (accessor->is_sparse != 0)
+            {
+                return cgltf_num_components(accessor->type) == kComponents && cgltf_accessor_unpack_floats(accessor, out.data(), out.size()) == out.size();
+            }
             for (cgltf_size element = 0; element < accessor->count; ++element)
             {
                 if (cgltf_accessor_read_float(accessor, element, out.data() + element * kComponents,
@@ -379,7 +385,8 @@ namespace CNA::Studio
         {
             MeshData& mesh = result.mesh;
             mesh.scale = settings.scaleFactor;
-            if (data->skins_count == 0 && data->animations_count == 0) { return; }
+            const bool shapes = std::ranges::any_of(std::span{data->meshes, data->meshes_count}, [](const cgltf_mesh& one) { return one.primitives_count > 0 && one.primitives[0].targets_count > 0; });
+            if (data->skins_count == 0 && data->animations_count == 0 && !shapes) { return; }
             nodeOf.assign(data->nodes_count, -1);
             const auto add = [&](const auto& self, const cgltf_node& node, int parent) -> void {
                 int& index = nodeOf[cgltf_node_index(data, &node)];
@@ -395,6 +402,18 @@ namespace CNA::Studio
                     made.translation = {node.translation[0], node.translation[1], node.translation[2]};
                     made.rotation = {node.rotation[0], node.rotation[1], node.rotation[2], node.rotation[3]};
                     made.scale = {node.scale[0], node.scale[1], node.scale[2]};
+                }
+                if (node.mesh != nullptr && node.mesh->primitives_count > 0)
+                {
+                    const std::size_t count = node.mesh->primitives[0].targets_count;
+                    const std::span<const cgltf_float> given = node.weights_count == count && node.weights != nullptr ? std::span{node.weights, count}
+                                                             : node.mesh->weights_count == count && node.mesh->weights != nullptr ? std::span{node.mesh->weights, count} : std::span<const cgltf_float>{};
+                    for (std::size_t i = 0; i < count; ++i)
+                    {
+                        const char* called = i < node.mesh->target_names_count ? node.mesh->target_names[i] : nullptr;
+                        made.shapes.push_back(called != nullptr && called[0] != '\0' ? called : "Shape " + std::to_string(i + 1));
+                        made.weights.push_back(i < given.size() && std::isfinite(given[i]) ? given[i] : 0.0f);
+                    }
                 }
                 mesh.nodes.push_back(std::move(made));
                 for (cgltf_size i = 0; i < node.children_count; ++i) { self(self, *node.children[i], own); }
@@ -423,7 +442,6 @@ namespace CNA::Studio
 
         void Loader::readClips()
         {
-            bool shapes = false;
             for (cgltf_size i = 0; i < data->animations_count; ++i)
             {
                 const cgltf_animation& source = data->animations[i];
@@ -432,22 +450,25 @@ namespace CNA::Studio
                 for (cgltf_size c = 0; c < source.channels_count; ++c)
                 {
                     const cgltf_animation_channel& channel = source.channels[c];
-                    if (channel.target_path == cgltf_animation_path_type_weights) { shapes = true; }
-                    if (channel.target_node == nullptr || channel.sampler == nullptr || channel.target_path == cgltf_animation_path_type_weights
-                        || channel.target_path == cgltf_animation_path_type_invalid) { continue; }
+                    if (channel.target_node == nullptr || channel.sampler == nullptr || channel.target_path == cgltf_animation_path_type_invalid) { continue; }
                     ModelTrack track;
                     track.node = nodeOf[cgltf_node_index(data, channel.target_node)];
                     track.path = channel.target_path == cgltf_animation_path_type_rotation ? ModelTrack::Path::Rotation
                                : channel.target_path == cgltf_animation_path_type_scale    ? ModelTrack::Path::Scale
+                               : channel.target_path == cgltf_animation_path_type_weights  ? ModelTrack::Path::Shapes
                                                                                             : ModelTrack::Path::Translation;
                     track.between = channel.sampler->interpolation == cgltf_interpolation_type_step           ? ModelTrack::Between::Step
                                   : channel.sampler->interpolation == cgltf_interpolation_type_cubic_spline ? ModelTrack::Between::Cubic
                                                                                                              : ModelTrack::Between::Linear;
-                    const std::size_t width = track.path == ModelTrack::Path::Rotation ? 4 : 3;
+                    const std::size_t width = track.path == ModelTrack::Path::Rotation ? 4
+                                            : track.path != ModelTrack::Path::Shapes   ? 3
+                                            : track.node < 0                           ? 0
+                                                                                       : result.mesh.nodes[static_cast<std::size_t>(track.node)].weights.size();
                     const bool read = readAccessor<1>(channel.sampler->input, track.times)
-                                      && (width == 4 ? readAccessor<4>(channel.sampler->output, track.values) : readAccessor<3>(channel.sampler->output, track.values));
+                                      && (track.path == ModelTrack::Path::Shapes ? readAccessor<1>(channel.sampler->output, track.values)
+                                          : width == 4 ? readAccessor<4>(channel.sampler->output, track.values) : readAccessor<3>(channel.sampler->output, track.values));
                     const std::size_t wanted = track.times.size() * width * (track.between == ModelTrack::Between::Cubic ? 3 : 1);
-                    if (!read || track.node < 0 || track.times.empty() || track.values.size() < wanted || !std::ranges::is_sorted(track.times))
+                    if (!read || track.node < 0 || width == 0 || track.times.empty() || track.values.size() < wanted || !std::ranges::is_sorted(track.times))
                     {
                         addWarning(clip.name, "one of its animated properties could not be read");
                         continue;
@@ -457,7 +478,6 @@ namespace CNA::Studio
                 }
                 result.mesh.clips.push_back(std::move(clip));
             }
-            if (shapes) { addWarning("animations", "they change the shape of a mesh (morph targets), which is not played"); }
         }
 
         bool Loader::readSkin(const cgltf_node& node, const cgltf_primitive& primitive, std::size_t vertexCount, MeshPart& part)
@@ -553,6 +573,33 @@ namespace CNA::Studio
             const bool hasTexCoords = texCoords != nullptr && texCoords->count == positions->count
                                       && readAccessor<2>(texCoords, texCoordData);
 
+            // What each form adds, three numbers for each vertex, and how much of it there is at rest.
+            struct Form { std::vector<float> positions, normals; float weight = 0.0f; };
+            std::vector<Form> forms;
+            const int own = nodeOf.empty() ? -1 : nodeOf[cgltf_node_index(data, &node)];
+            for (cgltf_size t = 0; own >= 0 && t < primitive.targets_count; ++t)
+            {
+                Form form;
+                bool usable = true;
+                for (cgltf_size i = 0; i < primitive.targets[t].attributes_count; ++i)
+                {
+                    const cgltf_attribute& attribute = primitive.targets[t].attributes[i];
+                    const bool place = attribute.type == cgltf_attribute_type_position;
+                    if (!place && (attribute.type != cgltf_attribute_type_normal || !hasNormals)) { continue; }
+                    usable = usable && attribute.data->count == vertexCount && readAccessor<3>(attribute.data, place ? form.positions : form.normals);
+                }
+                if (!usable)
+                {
+                    addWarning(name, "one of its shapes (morph targets) could not be read");
+                    form = {};
+                }
+                const std::vector<float>& weights = result.mesh.nodes[static_cast<std::size_t>(own)].weights;
+                form.weight = t < weights.size() ? weights[t] : 0.0f;
+                for (std::size_t i = 0; i < form.positions.size(); ++i) { positionData[i] += form.positions[i] * form.weight; }
+                for (std::size_t i = 0; i < form.normals.size(); ++i) { normalData[i] += form.normals[i] * form.weight; }
+                forms.push_back(std::move(form));
+            }
+
             const std::optional<std::vector<std::uint32_t>> indices =
                 readTriangleIndices(primitive, vertexCount);
             if (!indices)
@@ -566,7 +613,7 @@ namespace CNA::Studio
 
             MeshPart part;
             part.name = name;
-            if (!nodeOf.empty()) { part.node = nodeOf[cgltf_node_index(data, &node)]; }
+            part.node = own;
             const bool skinned = readSkin(node, primitive, vertexCount, part);
             std::vector<StudioMatrix> palette;
             // A skin places its vertices by its joints alone; what the mesh hangs on does not count.
@@ -657,10 +704,31 @@ namespace CNA::Studio
 
             const std::vector<std::uint32_t> before = part.indices;
             if (!hasNormals) { computeFlatNormals(part); }
+            part.flat = !hasNormals;
+            const auto original = [&](std::size_t i) { return hasNormals ? i : static_cast<std::size_t>(before[i]); };
+            for (const Form& form : forms)
+            {
+                const auto of = [&](const std::vector<float>& all, std::size_t i) { const std::size_t from = original(i) * 3; return StudioVector3{all[from], all[from + 1], all[from + 2]}; };
+                MeshShape shape;
+                for (std::size_t i = 0; !form.positions.empty() && i < part.vertices.size(); ++i)
+                {
+                    const StudioVector3 added = of(form.positions, i);
+                    shape.positions.push_back(skinned ? added : scale(mirrorY(transformDirection(world, added)), settings.scaleFactor));
+                }
+                for (std::size_t i = 0; !form.normals.empty() && i < part.vertices.size(); ++i)
+                {
+                    const StudioVector3 added = of(form.normals, i);
+                    if (skinned || !normalMatrix) { shape.normals.push_back(skinned ? added : mirrorY(added)); continue; }
+                    // As much as the normal it is added to was made shorter or longer.
+                    const float size = length(transformDirection(*normalMatrix, of(normalData, i)));
+                    shape.normals.push_back(size > 0.0f ? scale(mirrorY(transformDirection(*normalMatrix, added)), 1.0f / size) : StudioVector3{});
+                }
+                part.shapes.push_back(std::move(shape));
+                part.shapeWeights.push_back(form.weight);
+            }
             if (skinned)
             {
                 part.bound = part.vertices;
-                const auto original = [&](std::size_t i) { return hasNormals ? i : static_cast<std::size_t>(before[i]); };
                 const auto at = [&](std::size_t i) { const std::size_t from = original(i) * 3; return StudioVector3{positionData[from], positionData[from + 1], positionData[from + 2]}; };
                 std::vector<MeshInfluence> influences;
                 for (std::size_t i = 0; i < part.bound.size(); ++i)

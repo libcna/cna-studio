@@ -134,6 +134,11 @@ A `ParticleEmitter` can be made in code as well, and `emit(20)` lets twenty more
 
 A graph of states is not needed for this: say in every frame which `clip` it is, and it goes over by itself.
 
+A mesh may also have shapes (glTF morph targets, shape keys in Blender): a face that smiles, eyes that shut. An
+animation plays them like everything else. `animation->setShape("Smile", 0.7f)` sets one from the game, whatever
+the animation says about it, and `releaseShape("Smile")` gives it back. The vertices are moved by the processor,
+and only when a weight changed.
+
 `animation->joint("HandLeft")` tells where a joint is in the scene.
 
 ## Text and what lies on the window

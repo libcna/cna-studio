@@ -31,9 +31,11 @@ namespace CNA::Studio
         void blendBelow(const MeshData& model, std::size_t from, const ModelPose& other, float amount);
         /** @brief For each node, from it to the model. */
         [[nodiscard]] std::vector<StudioMatrix> places(const MeshData& model) const;
+        /** @brief How much @p node has of each of its shapes. */
+        [[nodiscard]] const std::vector<float>& weights(std::size_t node) const { return locals_[node].weights; }
 
     private:
-        struct Local { StudioVector3 translation; StudioQuaternion rotation; StudioVector3 scale{1.0f, 1.0f, 1.0f}; };
+        struct Local { StudioVector3 translation; StudioQuaternion rotation; StudioVector3 scale{1.0f, 1.0f, 1.0f}; std::vector<float> weights; };
         void blend(std::size_t node, const ModelPose& other, float amount);
         std::vector<Local> locals_;
     };

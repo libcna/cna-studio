@@ -147,6 +147,12 @@ namespace
                                     + renderer + " --size=" + std::to_string(kWidth) + "x" + std::to_string(kHeight) + " --lockstep --frames=" + std::to_string(frames) + " \"--screenshot="
                                     + picture.string() + "\" > \"" + (work / (name + ".log")).string() + "\" 2>&1";
         expect(std::system(command.c_str()) == 0, name + " is drawn");
+        std::ifstream log{work / (name + ".log")};
+        for (std::string line; std::getline(log, line);)
+        {
+            if (line.ends_with("the software renderer draws no fog")) { continue; }
+            if (line.starts_with("[warn]") || line.starts_with("[error]")) { expect(false, name + " says " + line); }
+        }
         StudioDecodedImage image = CNA::Studio::studioDecodeImageFile(picture.string()).image;
         if (image.width != kWidth || image.height != kHeight) { expect(false, name + " has a picture"); image = {}; }
         return image;
@@ -425,16 +431,22 @@ int main(int argc, char** argv)
     for (const bool yUp : {true, false})
     {
         const std::string in = yUp ? " (+Y up)" : " (+Y down)", suffix = yUp ? "up" : "down";
-        const auto shown = [&](const std::string& name, const std::string& more, double x = 0.0) {
+        const auto shown = [&](const std::string& name, const std::string& more, double x = 0.0, int frames = 2) {
             return seen(draw("bones-" + name + "-" + suffix, yUp, camera(triple(0, yUp ? 1 : -1, yUp ? 10 : -10), 3)
-                        + entity(triple(x, 0, 0), kUpright, "[1,1,1]", "\"CNA.ModelRenderer\":{\"model\":\"" + column + "\",\"material\":\"" + material("\"diffuseColor\":[1,0,0],\"emissiveColor\":[1,0,0]") + "\"}" + more)));
+                        + entity(triple(x, 0, 0), kUpright, "[1,1,1]", "\"CNA.ModelRenderer\":{\"model\":\"" + column + "\",\"material\":\"" + material("\"diffuseColor\":[1,0,0],\"emissiveColor\":[1,0,0]") + "\"}" + more), frames));
         };
         const auto animation = [](const char* clip) { return std::string{",\"CNA.ModelAnimation\":{\"clip\":\""} + clip + "\",\"speed\":1000,\"loop\":false}"; };
         // 40 pixels a unit; the middle of the picture is one above the ground.
-        const Seen rest = shown("rest", ""), bend = shown("bend", animation("Bend")), slide = shown("slide", animation("Slide"), -3.0);
+        const Seen rest = shown("rest", ""), bend = shown("bend", animation("Bend")), slide = shown("slide", animation("Slide"), -3.0), grown = shown("grown", animation("Grow"));
         const auto is = [](const Seen& box, int left, int top, int right, int bottom) { return std::abs(box.left - left) <= 2 && std::abs(box.top - top) <= 2 && std::abs(box.right - right) <= 2 && std::abs(box.bottom - bottom) <= 2; };
         expect(is(rest, 72, 20, 87, 99), "a model with a skeleton is drawn as it was saved" + in + ": " + say(rest));
         expect(is(bend, 40, 52, 87, 99), "bends as its animation has it" + in + ": " + say(bend));
+        expect(is(grown, 64, 4, 95, 99), "takes on the shapes of its file, bent or not" + in + ": " + say(grown));
+        // Half of it, after thirty pictures of which each has another form.
+        std::string slowly = animation("Grow");
+        slowly.replace(slowly.find("1000"), 4, "1");
+        const Seen changing = shown("changing", slowly, 0.0, 31);
+        expect(is(changing, 68, 18, 91, 99), "and changes from picture to picture" + in + ": " + say(changing));
         expect(is(slide, 72, 20, 87, 99), "and is carried by it, also from outside the picture" + in + ": " + say(slide));
     }
 

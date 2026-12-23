@@ -48,7 +48,7 @@ CNA_STUDIO_TEST(AModelBringsItsSkeletonAndAnimations)
 {
     const CNA::Studio::MeshData model = load(2.0f);
     CNA_STUDIO_EXPECT_EQ(model.parts.size(), std::size_t{2});
-    CNA_STUDIO_EXPECT(model.nodes.size() == 4 && model.skins.size() == 1 && model.clips.size() == 3 && model.clips[0].name == "Bend" && model.clips[0].duration == 1.0f);
+    CNA_STUDIO_EXPECT(model.nodes.size() == 4 && model.skins.size() == 1 && model.clips.size() == 4 && model.clips[0].name == "Bend" && model.clips[0].duration == 1.0f);
     for (std::size_t i = 0; i < model.nodes.size(); ++i) { CNA_STUDIO_EXPECT(model.nodes[i].parent < static_cast<int>(i)); }
     // At rest it is where the skeleton has it, whatever the mesh's node says: 2 high, twice as large, +Y down.
     CNA_STUDIO_EXPECT(near(model.boundsMin, {-0.4f, -4.0f, -0.4f}) && near(model.boundsMax, {0.4f, 0.0f, 0.4f}));
@@ -109,7 +109,7 @@ CNA_STUDIO_TEST(ModelAnimationPlaysGoesOverAndHoldsThings)
         sword.add<FollowJoint>().joint = "Block";
 
         world.advance(0.5f);
-        CNA_STUDIO_EXPECT(std::fabs(animation.time() - 0.5f) < 1e-5f && animation.clips().size() == 3 && animation.duration() == 1.0f);
+        CNA_STUDIO_EXPECT(std::fabs(animation.time() - 0.5f) < 1e-5f && animation.clips().size() == 4 && animation.duration() == 1.0f);
         // "Block" is half a unit above "Tip", which has turned by 45 degrees; all of it twice as large.
         const float s = std::sqrt(0.5f);
         CNA_STUDIO_EXPECT(near(animation.joint("Block")->position, {10 - s, (2 + s) * up, 0}) && near(sword.transform().worldPosition(), animation.joint("Block")->position));
@@ -143,7 +143,7 @@ CNA_STUDIO_TEST(ModelAnimationPlaysGoesOverAndHoldsThings)
         animation.clip = "Fly";
         world.advance(0.1f);
         world.advance(0.1f);
-        CNA_STUDIO_EXPECT(said.size() == 1 && said[0] == "the model of 'Column' has no animation 'Fly'; it has 'Bend', 'Slide', 'Jump'");
+        CNA_STUDIO_EXPECT(said.size() == 1 && said[0] == "the model of 'Column' has no animation 'Fly'; it has 'Bend', 'Slide', 'Jump', 'Grow'");
     }
 }
 
@@ -198,4 +198,69 @@ CNA_STUDIO_TEST(AnArmWavesWhileTheLegsWalkOn)
     world.advance(0.01f);
     world.advance(0.01f);
     CNA_STUDIO_EXPECT(said.size() == 2 && said[0].find("'Nose'") != std::string::npos && said[1].find("'Dance'") != std::string::npos);
+}
+
+CNA_STUDIO_TEST(AModelTakesOnTheShapesOfItsFile)
+{
+    const CNA::Studio::MeshData model = load(2.0f);
+    const CNA::Studio::MeshPart &column = model.parts.at(0), &block = model.parts.at(1);
+    CNA_STUDIO_EXPECT(column.shapes.size() == 1 && block.shapes.size() == 1 && block.node >= 0);
+    const auto& node = model.nodes[static_cast<std::size_t>(block.node)];
+    CNA_STUDIO_EXPECT(node.shapes == std::vector<std::string>{"Tall"} && node.weights == std::vector<float>{0.0f});
+
+    // The block as it is drawn: +Y down and twice as large. Its top goes up by 0.7 of the file's units.
+    const auto top = [](const std::vector<CNA::Studio::MeshVertex>& all) { return std::ranges::min(all, {}, [](const auto& vertex) { return vertex.position.y; }).position.y; };
+    const auto rest = shapedVertices(block, node.weights), half = shapedVertices(block, std::vector{0.5f}), whole = shapedVertices(block, std::vector{1.0f});
+    CNA_STUDIO_EXPECT(std::fabs(top(half) - (top(rest) - 0.7f)) < 1e-4f && std::fabs(top(whole) - (top(rest) - 1.4f)) < 1e-4f);
+    CNA_STUDIO_EXPECT(shapedVertices(block, {}).front().position.y == block.vertices.front().position.y);
+    // Its faces still look the way they are wound; a box that grows has the normals it had.
+    CNA::Studio::MeshPart grown = block;
+    grown.vertices = whole;
+    CNA_STUDIO_EXPECT(meshWindingMatchesNormals(grown));
+    for (std::size_t i = 0; i < whole.size(); ++i) { CNA_STUDIO_EXPECT(near(whole[i].normal, rest[i].normal, 1e-3f)); }
+    // The column, which bends, has it in the frame of its skeleton; a side that leans out has another normal.
+    const auto wide = shapedVertices(column, std::vector{1.0f});
+    bool leans = false;
+    for (std::size_t i = 0; i < wide.size(); ++i)
+    {
+        const Vector3 was = column.bound[i].position;
+        CNA_STUDIO_EXPECT(near(wide[i].position, {was.y > 1.5f ? was.x * 2.0f : was.x, was.y, was.z}));
+        CNA_STUDIO_EXPECT(dot(wide[i].normal, column.bound[i].normal) > 0.9f);
+        leans = leans || (std::fabs(column.bound[i].normal.x) > 0.9f && wide[i].normal.y < -0.1f);
+    }
+    CNA_STUDIO_EXPECT(leans);
+
+    World world{std::make_shared<ComponentTypes>()};
+    std::vector<std::string> said;
+    world.setLogSink([&](LogLevel, const std::string& text) { said.push_back(text); });
+    world.setModelProvider([&](const Uuid&) { return &model; });
+    Entity& entity = world.createEntity("Column");
+    entity.add<ModelRenderer>().model.id = Uuid::generate();
+    ModelAnimation& animation = entity.add<ModelAnimation>();
+    animation.clip = "Grow";
+    animation.loop = false;
+    animation.blend = 0.0f;
+    world.advance(0.0f);
+    CNA_STUDIO_EXPECT(animation.shapes().size() == 2 && animation.shape("Tall") == 0.0f);
+    world.advance(0.25f);
+    CNA_STUDIO_EXPECT(std::fabs(animation.shape("Tall") - 0.25f) < 1e-3f && std::fabs(animation.shape("Wide") - 0.25f) < 1e-3f);
+    // What the game says about one of them counts, until it lets go.
+    animation.setShape("Tall", 0.8f);
+    world.advance(0.25f);
+    CNA_STUDIO_EXPECT(animation.shape("Tall") == 0.8f && std::fabs(animation.shape("Wide") - 0.5f) < 1e-3f);
+    animation.releaseShape("Tall");
+    world.advance(0.25f);
+    CNA_STUDIO_EXPECT(std::fabs(animation.shape("Tall") - 0.75f) < 1e-3f);
+    CNA_STUDIO_EXPECT(said.empty());
+    animation.setShape("Smile", 1.0f);
+    world.advance(0.01f);
+    world.advance(0.01f);
+    CNA_STUDIO_EXPECT(said.size() == 1 && said.front().find("no shape 'Smile'") != std::string::npos && animation.shape("Smile") == 0.0f);
+    // From one animation to the next they go over like everything else.
+    animation.blend = 1.0f;
+    animation.play("Bend");
+    world.advance(0.5f);
+    CNA_STUDIO_EXPECT(animation.shape("Tall") > 0.4f && animation.shape("Tall") < 0.6f);
+    world.advance(0.6f);
+    CNA_STUDIO_EXPECT(animation.shape("Tall") == 0.0f);
 }
