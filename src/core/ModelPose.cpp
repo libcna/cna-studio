@@ -137,13 +137,28 @@ namespace CNA::Studio
 
     void ModelPose::blend(const ModelPose& other, float amount)
     {
-        for (std::size_t i = 0; i < std::min(locals_.size(), other.locals_.size()); ++i)
+        for (std::size_t i = 0; i < std::min(locals_.size(), other.locals_.size()); ++i) { blend(i, other, amount); }
+    }
+
+    void ModelPose::blend(std::size_t node, const ModelPose& other, float amount)
+    {
+        Local& mine = locals_[node];
+        const Local& theirs = other.locals_[node];
+        mine.translation = mix(mine.translation, theirs.translation, amount);
+        mine.rotation = slerp(mine.rotation, theirs.rotation, amount);
+        mine.scale = mix(mine.scale, theirs.scale, amount);
+    }
+
+    void ModelPose::blendBelow(const MeshData& model, std::size_t from, const ModelPose& other, float amount)
+    {
+        const std::size_t count = std::min({locals_.size(), other.locals_.size(), model.nodes.size()});
+        std::vector<bool> below(count);
+        for (std::size_t i = from; i < count; ++i)
         {
-            Local& mine = locals_[i];
-            const Local& theirs = other.locals_[i];
-            mine.translation = mix(mine.translation, theirs.translation, amount);
-            mine.rotation = slerp(mine.rotation, theirs.rotation, amount);
-            mine.scale = mix(mine.scale, theirs.scale, amount);
+            // Parents come first.
+            const int parent = model.nodes[i].parent;
+            below[i] = i == from || (parent >= 0 && below[static_cast<std::size_t>(parent)]);
+            if (below[i]) { blend(i, other, amount); }
         }
     }
 

@@ -146,3 +146,56 @@ CNA_STUDIO_TEST(ModelAnimationPlaysGoesOverAndHoldsThings)
         CNA_STUDIO_EXPECT(said.size() == 1 && said[0] == "the model of 'Column' has no animation 'Fly'; it has 'Bend', 'Slide', 'Jump'");
     }
 }
+
+CNA_STUDIO_TEST(AnArmWavesWhileTheLegsWalkOn)
+{
+    const CNA::Studio::MeshData model = load();
+    World world{std::make_shared<ComponentTypes>()};
+    std::vector<std::string> said;
+    world.setLogSink([&](LogLevel, const std::string& text) { said.push_back(text); });
+    world.setModelProvider([&](const Uuid&) { return &model; });
+    Entity& column = world.createEntity("Column");
+    column.add<ModelRenderer>().model.id = Uuid::generate();
+    ModelAnimation& animation = column.add<ModelAnimation>();
+    animation.clip = "Slide";
+    animation.blend = 0.0f;
+    animation.playOver("Tip", "Bend", false);
+    CNA_STUDIO_EXPECT(animation.isPlayingOver("Tip") && !animation.isPlayingOver("Root"));
+    world.advance(0.5f);
+    // Each does its part: the root is half way, and what is above it has turned by 45 degrees.
+    const float s = std::sqrt(0.5f);
+    CNA_STUDIO_EXPECT(near(animation.joint("Root")->position, {1.5f, 0, 0}, 1e-3f));
+    CNA_STUDIO_EXPECT(near(animation.joint("Block")->position, {1.5f - 0.5f * s, 1 + 0.5f * s, 0}, 1e-3f));
+    world.advance(0.6f);  // Over, and the other goes on.
+    CNA_STUDIO_EXPECT(!animation.isPlayingOver("Tip"));
+    CNA_STUDIO_EXPECT(near(animation.joint("Block")->position, animation.joint("Root")->position + Vector3{0, 1.5f, 0}, 1e-3f));
+
+    // It comes and goes by and by, and a looping one stays until it is told to go.
+    animation.blend = 0.2f;
+    animation.playOver("Tip", "Bend", true, 0.0f);
+    animation.stopOver("Tip");
+    CNA_STUDIO_EXPECT(!animation.isPlayingOver("Tip"));
+    animation.playOver("Tip", "Bend", true);
+    for (int i = 0; i < 160; ++i) { world.advance(0.01f); }
+    CNA_STUDIO_EXPECT(animation.isPlayingOver("Tip"));
+    const auto lean = [&] { return animation.joint("Root")->position.x - animation.joint("Block")->position.x; };
+    float last = lean();
+    CNA_STUDIO_EXPECT(near(Vector3{last, 0, 0}, {0.5f * std::sin(0.6f * 1.5707963f), 0, 0}, 1e-2f));
+    animation.stopOver("Tip");
+    bool jumps = false;
+    for (int i = 0; i < 25; ++i)
+    {
+        world.advance(0.01f);
+        jumps = jumps || std::fabs(lean() - last) > 0.05f;
+        last = lean();
+    }
+    CNA_STUDIO_EXPECT(!jumps && std::fabs(last) < 1e-3f);
+
+    // What is above the joint is not touched, and what is not there is said once.
+    animation.playOver("Root", "Bend");
+    animation.playOver("Nose", "Bend");
+    animation.playOver("Tip", "Dance");
+    world.advance(0.01f);
+    world.advance(0.01f);
+    CNA_STUDIO_EXPECT(said.size() == 2 && said[0].find("'Nose'") != std::string::npos && said[1].find("'Dance'") != std::string::npos);
+}

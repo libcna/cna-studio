@@ -130,6 +130,10 @@ A `ParticleEmitter` can be made in code as well, and `emit(20)` lets twenty more
     if (input().wasPressed("Fire")) { animation->play("Wave", false); }   // once, from its beginning
     if (animation->isDone()) { animation->play("Idle"); }
 
+    animation->playOver("ArmRight", "Wave");   // on this joint and all below, while the rest walks on
+
+A graph of states is not needed for this: say in every frame which `clip` it is, and it goes over by itself.
+
 `animation->joint("HandLeft")` tells where a joint is in the scene.
 
 ## Text and what lies on the window

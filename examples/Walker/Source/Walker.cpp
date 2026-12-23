@@ -21,6 +21,9 @@ void Walker::onUpdate(float elapsed)
     if (animation == nullptr || body == nullptr) { return; }
     if (input().wasPressed("Jump") && body->onGround()) { body->jump(jump); }
 
+    // The arm has its own way while the legs go on.
+    if (input().wasPressed("Fire") && !animation->isPlayingOver("ArmRight")) { animation->playOver("ArmRight", "Wave"); }
+
     const Vector3 way{input().axis("MoveX"), 0.0f, -input().axis("MoveY")};
     const float size = std::min(length(way), 1.0f);
     body->walk = {};
@@ -39,6 +42,5 @@ void Walker::onUpdate(float elapsed)
         return;
     }
     animation->speed = 1.0f;
-    if (input().wasPressed("Fire")) { animation->play("Wave", false); }
-    else if (animation->clip == "Walk" || animation->isDone()) { animation->play("Idle"); }
+    animation->clip = "Idle";
 }

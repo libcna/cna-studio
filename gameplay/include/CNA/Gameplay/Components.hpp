@@ -88,6 +88,17 @@ namespace CNA::Gameplay
         void play(std::string name, bool looping = true);
         /** @brief Whether one that does not loop has come to its end. */
         [[nodiscard]] bool isDone() const;
+        /**
+         * @brief Plays another over it, on one joint and all below: an arm that waves while the legs walk on.
+         *
+         * It comes and goes within `blend` seconds, at its own speed of 1 times `speed`. One that does not
+         * loop goes by itself. A second one on the same joint takes the place of the first; of two joints of
+         * which one is below the other, the one asked for later has the last word.
+         */
+        void playOver(std::string joint, std::string name, bool looping = false, float speed = 1.0f);
+        void stopOver(std::string_view joint);
+        /** @brief Until it begins to go. */
+        [[nodiscard]] bool isPlayingOver(std::string_view joint) const;
         [[nodiscard]] float time() const { return time_; }
         void setTime(float seconds) { time_ = seconds; }
         /** @brief Seconds of the one that plays; 0 when the model has none of that name. */
@@ -112,6 +123,8 @@ namespace CNA::Gameplay
         std::optional<Playing> before_;
         float faded_ = 0.0f;
         std::string missing_;
+        struct Over { std::string joint; Playing playing; float speed = 1.0f; float share = 0.0f; bool leaves = false; };
+        std::vector<Over> over_;
         std::vector<Matrix> places_;
     };
 

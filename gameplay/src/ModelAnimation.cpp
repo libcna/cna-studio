@@ -62,6 +62,22 @@ namespace CNA::Gameplay
         return names;
     }
 
+    void ModelAnimation::playOver(std::string on, std::string name, bool looping, float quickness)
+    {
+        // The one before goes while this one comes.
+        for (Over& one : over_) { one.leaves = one.leaves || one.joint == on; }
+        const Playing from{std::move(name), 0.0f, looping};
+        over_.push_back({std::move(on), from, quickness, 0.0f, false});
+    }
+    void ModelAnimation::stopOver(std::string_view on)
+    {
+        for (Over& one : over_) { one.leaves = one.leaves || one.joint == on; }
+    }
+    bool ModelAnimation::isPlayingOver(std::string_view on) const
+    {
+        return std::ranges::any_of(over_, [&](const Over& one) { return !one.leaves && one.joint == on; });
+    }
+
     void ModelAnimation::advance(float seconds)
     {
         const Studio::MeshData* from = model();
@@ -101,6 +117,27 @@ namespace CNA::Gameplay
             }
         }
         if (!before_ && now != nullptr) { pose.apply(*now, time_); }
+        std::erase_if(over_, [&](Over& one) {
+            const auto at = std::ranges::find(from->nodes, one.joint, &Studio::ModelNode::name);
+            const Studio::ModelClip* played = Studio::findClip(*from, one.playing.clip);
+            if (at == from->nodes.end() || played == nullptr)
+            {
+                world().log(LogLevel::Warning, "the model of '" + entity().name() + "' has no " + (played == nullptr ? "animation '" + one.playing.clip : "joint '" + one.joint) + "' to play over another");
+                return true;
+            }
+            const float went = playing ? seconds * one.speed : 0.0f;
+            one.playing.time = momentOf(*played, one.playing.time + went, one.playing.loop);
+            // So early that it is gone when it ends.
+            const float left = one.speed < 0.0f ? one.playing.time : played->duration - one.playing.time;
+            if (!one.playing.loop && left <= blend * std::fabs(one.speed)) { one.leaves = true; }
+            const float by = blend > 0.0f ? seconds / blend : 1.0f;
+            one.share = std::clamp(one.share + (one.leaves ? -by : by), 0.0f, 1.0f);
+            if (one.leaves && one.share <= 0.0f) { return true; }
+            Studio::ModelPose next = pose;
+            next.apply(*played, one.playing.time);
+            pose.blendBelow(*from, static_cast<std::size_t>(at - from->nodes.begin()), next, one.share * one.share * (3.0f - 2.0f * one.share));
+            return false;
+        });
         places_ = pose.places(*from);
     }
 

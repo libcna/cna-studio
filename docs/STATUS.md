@@ -29,7 +29,7 @@ menu entry.
 | A figure that walks (`Character`): stairs up and down, slopes, sliding off steep ones, jumping, lifts, pushing bodies, triggers and layers. Walls that move push it; that bodies push it is not tested. `raycast` and `overlapSphere` by layer | Tested in the runtime, in 3D and 2D; in the editor adding it | `CnaGameplayTests`, `EditorSessionTests` |
 | Joints (hinge, ball, fixed, slider, distance) with limits, motors, springs and breaking; the shape of a model; layers that pass through each other; smooth motion between two steps | Tested in the runtime, in 2D and 3D; in the editor adding a joint and choosing layers | `CnaGameplayTests`, `EditorSessionTests`, `CnaStudioEditor_editing` |
 | Particles in 2D and 3D: rate, burst, colour, size, drag, gravity, light; those of the selected entity fly in the editor | Tested, by both renderers | `CnaGameplayTests`, `CnaGameplayPictures`, `CnaStudioEditor_editing` |
-| Skeletal animation of glTF models: any number of joints, blending, Follow Joint, plays in the editor | Tested, by both renderers; no morph targets, no layers of animations | `CnaGameplayTests`, `CnaGameplayPictures`, `CnaStudioTests`, `CnaStudioEditor_assets` |
+| Skeletal animation of glTF models: any number of joints, blending, Follow Joint, plays in the editor | Tested, by both renderers; one animation over another on a part of the body; no morph targets | `CnaGameplayTests`, `CnaGameplayPictures`, `CnaStudioTests`, `CnaStudioEditor_assets` |
 | Profiler: each frame's parts, and what each behaviour takes; the source by a double click | Tested; no times of the graphics card | `CnaGameplayTests`, `CnaStudioTests`, `CnaStudioEditor_sprites` |
 | Colliders get the size of what is seen, and are drawn | Tested | `EditorSessionTests` |
 | The licences of the libraries go with a finished game, in `Licenses` | Looked at | |
@@ -77,7 +77,7 @@ menu entry.
 | Group and ungroup; the 3D view from six sides, with or without perspective | Tested | `EditorSessionTests`, `CnaStudioEditor_editing` |
 | Restart of the running game | Tested | `CnaStudioEditor_behaviour` |
 | Tiles: painting, erasing, filling, taking one, a sheet to choose from; another size of the map keeps every tile in its place | Tested | `EditorSessionTests`, `CnaStudioEditor_tiles` |
-| Studio as a package, `build/package/cna-studio`, 128 MB with the SDK | Tested on Debian 13 in a sandbox without this checkout: opens a project; makes, builds, plays and ships a 2D game | `CnaStudioPackageRunsAlone` |
+| Studio as a package, `build/package/cna-studio`, 128 MB with the SDK, 233 MB with the one for web pages too | Tested on Debian 13 in a sandbox without this checkout: opens a project; makes, builds, plays and ships a 2D game | `CnaStudioPackageRunsAlone` |
 | Game > Make Finished Game writes `dist`, which runs without Studio, and removes what the project no longer has | Tested | `CnaStudioEditor_sprites` |
 | Preferences: interface size, external editor, build jobs, rescue copies, reopening the last project | Tested. The rows of a layout keep their share of the window, so a large interface may leave the picture narrow until View > Reset Layout | `CnaStudioEditor_layout`, `CnaStudioEditor_leaving` |
 | Leaving with unsaved work, by the menu, the keys or the close button of the window, asks first | Tested; a window manager's button is imitated by its message | `CnaStudioEditor_leaving` |
@@ -147,13 +147,13 @@ cmake --build build --target cna-game-sdk-web   # for web pages; the first time 
 tools/verify-web-game.sh build/sdk-web     # a game in headless Chrome; CTest runs it after the next configure
 ```
 
-Last results, 2026-12-23, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, with physics, particles, profiler and skeletons:
+Last results, 2026-12-23, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, with web pages, characters and animations over one another:
 
 | | |
 |---|---|
-| CNA enabled, `-LE slow` | 45 of 45, about 150 s with four at a time |
-| `-L slow` | 8 of 8, 29 s when CNA is there from an earlier run; 96 s from nothing with a warm compiler cache |
-| Without CNA, Debug with AddressSanitizer (`build-asan/`) | 18 of 18, nothing reported, 38 s |
+| CNA enabled, `-LE slow` | 46 of 46, about 180 s with four at a time |
+| `-L slow` | 8 of 8, 38 s when CNA is there from an earlier run; 96 s from nothing with a warm compiler cache |
+| Without CNA, Debug with AddressSanitizer (`build-asan/`) | 18 of 18, nothing reported, 30 to 47 s |
 
 There are fewer cases than the 116 of before because those of the old interface went with it.
 
@@ -189,4 +189,4 @@ Completion and checking need clangd and the first build, which writes the compil
 1. The editor on another distribution than Debian 13; the rest of it runs on Ubuntu 22.04.
 2. CI is written for the editor and has run nowhere: there is no remote.
 3. Physics: vehicles.
-4. Animation: a graph of states, layers (walk and wave at once), morph targets.
+4. Animation: morph targets.
