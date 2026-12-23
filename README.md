@@ -43,7 +43,7 @@ of its own, so its crash is not Studio's.
 ## Build
 
 The editor needs CNA and CNAUI at pinned revisions; the script puts them in `.deps/`, from sibling checkouts
-when there are any. It also needs CMake 3.20, Ninja, a C++23 compiler, and the packages SDL needs for windows.
+when there are any. It also needs CMake 3.25, Ninja, a C++23 compiler, and the packages SDL needs for windows.
 
 ```bash
 tools/fetch-dependencies.sh

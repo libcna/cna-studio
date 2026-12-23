@@ -86,6 +86,7 @@ menu entry.
 | The same in the window: the Debugger panel, values under the pointer, watched expressions, breakpoints kept from run to run | Tested with GDB only. Only the thread that stopped is shown. The editor asks to come to the front when the game stops; no desktop was there to see it obeyed. A game that holds the pointer when it stops may keep it | `CnaStudioEditor_debugging`, `CodeWorkspaceTests` |
 | The game without Studio, SDK and checkout | Tested on Linux x86-64 | `CnaGameRunsWithoutStudio` |
 | Prefabs in the runtime | Instantiation and references tested; overrides use 1.0's own code | `SceneInstanceTests` |
+| Ubuntu 22.04 with GCC 13.4: the runtime, the SDK, the players and the command line | Tested there on 2026-12-23: every test of `-LE slow`, the windowed one on a display from outside. The editor was not built there. A package made on Debian 13 needs a newer C library than Ubuntu 22.04 has: make it on the oldest system it is for | |
 | Windows, macOS, web | **Never built** | |
 
 ## What 1.0 had and the editor has not
@@ -181,8 +182,7 @@ Completion and checking need clangd and the first build, which writes the compil
 
 ## Next
 
-1. Trying the package on another distribution. It needs CMake,
-   Ninja and a C++23 compiler there, as for any game project, and the C++ library it was built with or a newer one.
+1. The editor on another distribution than Debian 13; the rest of it runs on Ubuntu 22.04.
 2. CI is written for the editor and has run nowhere: there is no remote.
 3. Physics: a figure that climbs steps and slopes, rays and shapes that ask for one layer, vehicles.
 4. Animation: a graph of states, layers (walk and wave at once), morph targets.

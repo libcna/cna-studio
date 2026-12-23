@@ -34,10 +34,17 @@ set(CNA_STUDIO_CNAUI_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.deps/cna-ui" CACHE PATH 
 option(CNA_STUDIO_BUILD_TESTS "Build the cna-studio test suite" ON)
 set(CNA_STUDIO_JOLT_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.deps/jolt" CACHE PATH "Jolt Physics source checkout")
 
+# Games run where Studio does not.
+set(_sdk_only OFF)
+if(CMAKE_CROSSCOMPILING)
+    set(_sdk_only ON)
+endif()
+option(CNA_STUDIO_GAME_SDK_ONLY "Nothing but what games are linked with: no Studio, no tests" ${_sdk_only})
+
 option(CNA_STUDIO_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 
-set(CNA_STUDIO_CNA_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../cna"
-    CACHE PATH "Path to the CNA sibling checkout, used when CNA_STUDIO_WITH_CNA is ON")
+set(CNA_STUDIO_CNA_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.deps/cna"
+    CACHE PATH "Path to the CNA checkout, used when CNA_STUDIO_WITH_CNA is ON")
 set(CNA_STUDIO_ENGINE_ROOT "${CNA_STUDIO_CNA_ROOT}/../cna-engine"
     CACHE PATH "Path to the CNA Engine checkout, used when CNA_STUDIO_WITH_CNA is ON")
 
@@ -84,6 +91,7 @@ if(CNA_STUDIO_WITH_CNA)
     # An executable that uses a shared CNA is linked with -z nocopyreloc, so all of its code must be
     # position independent, whether or not it calls CNA.
     set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+    include(cmake/CnaChoices.cmake)
     add_subdirectory("${CNA_STUDIO_CNA_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/cna")
 
     set(CNA_ENGINE_BUILD_TESTS OFF CACHE BOOL "" FORCE)
@@ -111,6 +119,10 @@ endif()
 enable_testing()
 include(cmake/Jolt.cmake)
 add_subdirectory(gameplay)
+if(CNA_STUDIO_GAME_SDK_ONLY)
+    message(STATUS "cna-studio ${PROJECT_VERSION}: the game SDK alone, for ${CMAKE_SYSTEM_NAME}")
+    return()
+endif()
 
 # cna-studio-core -- identity, JSON, reflection metadata, commands, undo.
 # Links nothing but the C++ standard library. Every other module depends on this one; it depends
