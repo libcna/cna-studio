@@ -22,7 +22,7 @@ namespace CNA::Studio
     {
         namespace fs = std::filesystem;
 
-        constexpr const char* kGameCMakeLists = R"(cmake_minimum_required(VERSION 3.24)
+        constexpr const char* kGameCMakeLists = R"(cmake_minimum_required(VERSION 3.30)
 project(@TARGET@ LANGUAGES CXX)
 
 # This file is yours; CNA Studio does not write to it again. Every .cpp file under Source is built.
@@ -38,8 +38,8 @@ cna_gameplay_add_game(@TARGET@)
 
         constexpr const char* kGameReadme = R"(# @NAME@
 
-A game made with CNA. Building it needs CMake 3.30, a C++23 compiler and the CnaGameplay SDK; CNA
-Studio is not needed.
+A game made with CNA. Building it needs CMake 3.30, a C++23 compiler, zlib and zstd with their
+development files, and the CnaGameplay SDK; CNA Studio is not needed.
 
 ```
 cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH=<CnaGameplay SDK>

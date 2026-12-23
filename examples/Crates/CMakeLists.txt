@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.24)
+cmake_minimum_required(VERSION 3.30)
 project(Crates LANGUAGES CXX)
 
 # This file is yours; CNA Studio does not write to it again. Every .cpp file under Source is built.

@@ -170,6 +170,14 @@ int main(int argc, char** argv)
     expect(located, "the error names the file, as the project knows it, and the line");
     expect(studio.saveScene() && studio.getScene().getEntityCount() == 5, "the editor goes on: the scene saves");
 
+    const fs::path lists = fs::path{root} / "CMakeLists.txt";
+    const std::string rightLists = read(lists);
+    write(lists, "cmake_minimum_required(VERSION 99.0)\n" + rightLists);
+    expect(game.build() && waitFor(game, 180, [&] { return game.state() != GameWorkflow::State::Building; }) && game.lastBuildSucceeded() == false, "a CMake that is too old builds nothing");
+    const auto& found = game.diagnostics().entries;
+    expect(!found.empty() && found.front().file == "CMakeLists.txt" && found.front().line == 1 && found.front().message.starts_with("CMake 99.0 or higher is required"), "and that is what the problem says");
+    write(lists, rightLists);
+
     write(source, good);
     expect(game.build() && waitFor(game, 180, [&] { return game.state() != GameWorkflow::State::Building; })
                && game.lastBuildSucceeded() == true, "the corrected code builds");

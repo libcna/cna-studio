@@ -138,7 +138,10 @@ It needs GDB 14 or newer, or LLDB with `lldb-dap`. Breakpoints are kept for each
 
 ## Build, Play, ship
 
-- **Build** (Ctrl+B) compiles the game. Errors are under Problems, the whole output under Build.
+- **Build** (Ctrl+B) compiles the game. Errors are under Problems, the whole output under Build. It needs a C++23
+  compiler, CMake 3.30, Ninja, and zlib and zstd with their development files: on Debian 13
+  `apt install g++ cmake ninja-build zlib1g-dev libzstd-dev`. Ubuntu 24.04 has the same packages, but a CMake that is
+  too old; cmake.org has newer ones.
 - **Play** (F5), Pause, Step, Stop, Restart. The game is a process of its own.
 - **Game > Built For…** chooses the system, renderer, configuration, and keeps several such choices. Its last
   button copies the commands of the build for a terminal.

@@ -141,6 +141,9 @@ namespace CNA::Studio
         void askFrames();
         void sendBreakpoints(const std::string& path);
         void sendExceptions();
+        /** @brief Halts the program for as long as it takes to tell the debugger something; nobody sees it. */
+        void interrupt();
+        void sendLater();
         void noteBreakpoint(const JsonValue& breakpoint);
         void go(const char* command);
         void fail(std::string why);
@@ -158,7 +161,9 @@ namespace CNA::Studio
         std::map<std::int64_t, Sent> known_;  ///< By the debugger's number.
         bool configured_ = false, launched_ = false, pausing_ = false, stopAtExceptions_ = false;
         bool going_ = false;           ///< Told to go on, and has not said yes.
-        std::set<std::string> later_;  ///< Files whose breakpoints wait for that.
+        std::set<std::string> later_;  ///< Files whose breakpoints wait for that, or for a halt.
+        bool exceptionsLater_ = false;
+        bool interrupting_ = false;    ///< The pause that was asked for is not the user's.
         std::chrono::steady_clock::time_point launchedAt_;
         std::string exceptionFilter_;
         std::int64_t exceptionBreakpoint_ = -1;

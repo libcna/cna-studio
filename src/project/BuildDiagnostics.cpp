@@ -283,7 +283,9 @@ namespace CNA::Studio
 
             if (collectingCMakeMessage)
             {
-                // CMake indents the message under the location and ends it with a blank line.
+                // CMake indents the message under the location. It may have several paragraphs, and the last
+                // often is the reason; what comes after it is not indented.
+                if (line.empty()) { continue; }
                 if (!line.empty() && raw.size() > line.size() && !result.entries.empty())
                 {
                     std::string& message = result.entries.back().message;
@@ -292,7 +294,6 @@ namespace CNA::Studio
                     continue;
                 }
                 collectingCMakeMessage = false;
-                if (line.empty()) { continue; }
             }
 
             if (line.empty()) { continue; }

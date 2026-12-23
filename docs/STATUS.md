@@ -87,11 +87,12 @@ menu entry.
 | Leaving with unsaved work, by the menu, the keys or the close button of the window, asks first | Tested; a window manager's button is imitated by its message | `CnaStudioEditor_leaving` |
 | Text of a source file: byte-exact files, undo, UTF-8 and UTF-16 positions, tabs, search | Tested | `CodeEditingTests` |
 | clangd: completion, diagnostics, go to definition, hover | Tested against clangd 19 | `CodeEditingTests` |
-| Debugging with GDB 16 and LLDB 19: breakpoints that follow the text, steps, calls, variables, halting a running game, crashes, thrown exceptions | Tested with both | `DebugAdapterTests` |
+| Debugging with GDB 15 and 16 and LLDB 19: breakpoints that follow the text, steps, calls, variables, halting a running game, crashes, thrown exceptions | Tested with both | `DebugAdapterTests` |
 | The same in the window: the Debugger panel, values under the pointer, watched expressions, breakpoints kept from run to run | Tested with GDB only. Only the thread that stopped is shown. The editor asks to come to the front when the game stops; no desktop was there to see it obeyed. A game that holds the pointer when it stops may keep it | `CnaStudioEditor_debugging`, `CodeWorkspaceTests` |
 | The game without Studio, SDK and checkout | Tested on Linux x86-64 | `CnaGameRunsWithoutStudio` |
 | Prefabs in the runtime | Instantiation and references tested; overrides use 1.0's own code | `SceneInstanceTests` |
 | Ubuntu 22.04 with GCC 13.4: the runtime, the SDK, the players and the command line | Tested there on 2026-12-23: every test of `-LE slow`, the windowed one on a display from outside. The editor was not built there. A package made on Debian 13 needs a newer C library than Ubuntu 22.04 has: make it on the oldest system it is for | |
+| Ubuntu 24.04 with the package made on Debian 13: the editor, and in its window a 2D game made, built, played and shipped, a behaviour with a compile error, clangd 18, a crash, and debugging with GDB 15 | Tested there on 2026-12-23 with GCC 13.3. CMake has to be newer than its own 3.28 | `tools/verify-studio-package-elsewhere.sh` |
 | Game > Make Web Page writes `dist-web`, the game as a page (Emscripten 6.0.9, WebGL 2). MovingCube is 8.4 MB before a server compresses it | Tested in headless Chrome 155: the picture, a key that is held, the page made from Studio, from the menu too. Walker, Crates and Buggy (skeleton, shapes, physics, vehicles, particles, shadows) were looked at once: right, and Walker and Crates 60 pictures a second at 960x540 on a Radeon 780M. Sound, gamepads, touch, other browsers and telephones not tried | `CnaGameRunsInABrowser`, `CnaStudioGameWorkflow` |
 | Game > Make Game for Windows writes `dist-windows`, made on Linux with MinGW-w64 14, drawn with Direct3D 9 | Tested in Wine 10 with its own Direct3D: movement, the picture, a directory with letters of several languages in its name, the menu item. Walker and Crates (skeleton, physics, particles, shadows) were looked at once: right. **Not tried on Windows itself**; sound and gamepads not tried | `CnaGameRunsInWine`, `CnaStudioGameWorkflow`, `CnaStudioEditor_sprites` |
 | Studio itself on Windows or macOS; games for macOS | **Never built** | |
@@ -152,13 +153,14 @@ cmake --build build --target cna-game-sdk-web   # for web pages; the first time 
 tools/verify-web-game.sh build/sdk-web     # a game in headless Chrome; CTest runs it after the next configure
 cmake --build build --target cna-game-sdk-windows   # the same for Windows, with MinGW-w64
 tools/verify-windows-game.sh build/sdk-windows      # a game in Wine; -DCNA_STUDIO_WINEPREFIX=... spares a prefix of 1.4 GB
+~/deps/ubuntu-24.04-enter.sh $PWD/tools/verify-studio-package-elsewhere.sh $PWD   # the package on another distribution; the first word enters it
 ```
 
 Last results, 2026-12-23, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, with web pages, games for Windows, characters, shapes of models and vehicles:
 
 | | |
 |---|---|
-| CNA enabled, `-LE slow` | 50 of 50, about 250 s with four at a time |
+| CNA enabled, `-LE slow` | 50 of 50, 250 to 330 s with four at a time |
 | `-L slow` | 8 of 8, 30 s when CNA is there from an earlier run; 96 s from nothing with a warm compiler cache |
 | Without CNA, Debug with AddressSanitizer (`build-asan/`) | 18 of 18, nothing reported, 30 to 47 s |
 
@@ -194,6 +196,6 @@ Completion and checking need clangd and the first build, which writes the compil
 ## Next
 
 1. A game on Windows itself; so far Wine has played it.
-2. The editor on another distribution than Debian 13; the rest of it runs on Ubuntu 22.04.
+2. The editor built on another distribution than Debian 13; what Debian made runs on Ubuntu 24.04.
 3. CI is written for the editor and has run nowhere: there is no remote.
 4. The editor on a real screen of high resolution, and used by hand under Wayland; tests have no mouse there.

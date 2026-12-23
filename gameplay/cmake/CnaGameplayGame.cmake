@@ -121,6 +121,11 @@ int main(int argc, char** argv)
     add_executable(${target} ${_files} "${_generated}/Main.cpp")
     target_compile_features(${target} PRIVATE cxx_std_23)
     target_include_directories(${target} PRIVATE "${_source}")
+    # Looking for C++ modules in every file takes time, and gives GCC options clangd calls errors. A game
+    # that has modules sets CMAKE_CXX_SCAN_FOR_MODULES to ON first.
+    if(NOT DEFINED CMAKE_CXX_SCAN_FOR_MODULES)
+        set_target_properties(${target} PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+    endif()
     target_link_libraries(${target} PRIVATE CnaGameplay::Gameplay ${GAME_LIBRARIES})
     set_target_properties(${target} PROPERTIES
         EXPORT_COMPILE_COMMANDS ON

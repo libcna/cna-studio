@@ -1,6 +1,20 @@
 # SPDX-License-Identifier: MS-PL
 @PACKAGE_INIT@
 
+# CNA asks for it too, but says so where nobody finds it.
+if(CMAKE_VERSION VERSION_LESS 3.30)
+    message(FATAL_ERROR "A game needs CMake 3.30 or newer to be built. This is ${CMAKE_VERSION}.")
+endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # What CNA links with and the SDK does not bring, all of it at once.
+    find_package(ZLIB QUIET)
+    find_library(CNA_GAMEPLAY_ZSTD NAMES zstd)
+    mark_as_advanced(CNA_GAMEPLAY_ZSTD)
+    if(NOT ZLIB_FOUND OR NOT CNA_GAMEPLAY_ZSTD)
+        message(FATAL_ERROR "A game needs zlib and zstd with their development files to be built. Debian and Ubuntu have them as zlib1g-dev and libzstd-dev.")
+    endif()
+endif()
+
 # CNA, CNA Engine and Sharp Runtime are installed into the same prefix by the same build.
 list(PREPEND CMAKE_PREFIX_PATH "${PACKAGE_PREFIX_DIR}")
 include(CMakeFindDependencyMacro)

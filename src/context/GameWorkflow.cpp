@@ -345,8 +345,11 @@ namespace CNA::Studio
     {
         namespace fs = std::filesystem;
         if (reported.empty()) { return reported; }
-        const fs::path full = (fs::path{buildDirectory_} / reported).lexically_normal();
-        const fs::path inside = full.lexically_relative(fs::path{context_.getProject().getRootPath()}.lexically_normal());
+        const fs::path root{context_.getProject().getRootPath()};
+        fs::path full = (fs::path{buildDirectory_} / reported).lexically_normal();
+        // CMake itself names them from the project.
+        if (std::error_code unknown; !fs::exists(full, unknown) && fs::exists(root / reported, unknown)) { full = (root / reported).lexically_normal(); }
+        const fs::path inside = full.lexically_relative(root.lexically_normal());
         return inside.empty() || *inside.begin() == ".." ? full.generic_string() : inside.generic_string();
     }
 

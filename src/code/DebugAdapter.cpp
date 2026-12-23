@@ -92,7 +92,7 @@ namespace CNA::Studio
         detail_.clear();
         endedBy_.clear();
         exceptionFilter_.clear();
-        configured_ = launched_ = pausing_ = going_ = false;
+        configured_ = launched_ = pausing_ = going_ = exceptionsLater_ = interrupting_ = false;
         later_.clear();
         exceptionBreakpoint_ = -1;
         thread_ = pid_ = 0;
@@ -240,7 +240,7 @@ namespace CNA::Studio
         const std::string reason = body["reason"].asString();
         const std::string text = body["text"].asString(body["description"].asString());
         const JsonValue::Array& hit = body["hitBreakpointIds"].getElements();
-        const bool pausing = std::exchange(pausing_, false);
+        const bool pausing = std::exchange(pausing_, false), interrupting = std::exchange(interrupting_, false);
         if (std::any_of(hit.begin(), hit.end(), [this](const JsonValue& id) { return integer(id) == exceptionBreakpoint_; })) { reason_ = Reason::Exception; }
         else if (reason.ends_with("breakpoint")) { reason_ = Reason::Breakpoint; }
         else if (reason == "step") { reason_ = Reason::Step; }
@@ -248,6 +248,9 @@ namespace CNA::Studio
         else if (reason == "signal" || text.starts_with("signal ")) { reason_ = Reason::Signal; }
         else if (reason == "exception") { reason_ = Reason::Exception; detail_ = text; }
         else { reason_ = Reason::Other; }
+
+        sendLater();
+        if (interrupting && reason_ == Reason::Pause) { go("continue"); return; }
 
         if (reason_ == Reason::Signal && text.starts_with("signal ")) { detail_ = text.substr(7, text.find_first_of(": ", 7) - 7); }
         if (reason_ == Reason::Signal && detail_.empty())
@@ -287,20 +290,35 @@ namespace CNA::Studio
         going_ = true;
         request(command, object({{"threadId", thread_}}), [this](bool succeeded, const JsonValue& answer) {
             going_ = false;
-            for (const std::string& path : std::exchange(later_, {})) { sendBreakpoints(path); }
+            sendLater();
             if (!succeeded && onOutput) { onOutput("The debugger: " + answer["message"].asString("it did not go on") + "\n"); }
         });
     }
 
+    void DebugAdapter::sendLater()
+    {
+        for (const std::string& path : std::exchange(later_, {})) { sendBreakpoints(path); }
+        if (std::exchange(exceptionsLater_, false)) { sendExceptions(); }
+    }
+
+    void DebugAdapter::interrupt()
+    {
+        if (state_ == State::Halted) { sendLater(); return; }
+        if (state_ != State::Running || going_ || pausing_) { return; }  // Then one of these sends it.
+        pause();
+        interrupting_ = true;
+    }
+
     void DebugAdapter::pause()
     {
+        interrupting_ = false;
         if (state_ != State::Running || pausing_) { return; }
         pausing_ = true;
         // LLDB wants a thread, and the first has the program's number there; GDB numbers them from 1.
         request("threads", JsonValue::makeObject(), [this](bool, const JsonValue& answer) {
             if (state_ != State::Running) { return; }
             const JsonValue::Array& threads = answer["body"]["threads"].getElements();
-            request("pause", object({{"threadId", threads.empty() ? JsonValue{1} : threads.front()["id"]}}), [this](bool succeeded, const JsonValue&) { if (!succeeded) { pausing_ = false; } });
+            request("pause", object({{"threadId", threads.empty() ? JsonValue{1} : threads.front()["id"]}}), [this](bool succeeded, const JsonValue&) { if (!succeeded) { pausing_ = interrupting_ = false; } });
         });
     }
 
@@ -326,6 +344,8 @@ namespace CNA::Studio
         for (const std::size_t line : lines) { places.push_back(object({{"line", static_cast<std::int64_t>(line + 1)}})); }
         request("setBreakpoints", object({{"source", object({{"path", path}})}, {"breakpoints", JsonValue{std::move(places)}}}),
                 [this, path, lines](bool succeeded, const JsonValue& answer) {
+                    // GDB before 16 takes them only while the program is halted.
+                    if (!succeeded && answer["message"].asString() == "notStopped") { later_.insert(path); interrupt(); }
                     if (!succeeded) { return; }
                     auto line = lines.begin();
                     for (const JsonValue& breakpoint : answer["body"]["breakpoints"].getElements())
@@ -364,7 +384,8 @@ namespace CNA::Studio
         if (exceptionFilter_.empty()) { return; }
         JsonValue::Array filters;
         if (stopAtExceptions_) { filters.emplace_back(exceptionFilter_); }
-        request("setExceptionBreakpoints", object({{"filters", JsonValue{std::move(filters)}}}), [this](bool, const JsonValue& answer) {
+        request("setExceptionBreakpoints", object({{"filters", JsonValue{std::move(filters)}}}), [this](bool succeeded, const JsonValue& answer) {
+            if (!succeeded && answer["message"].asString() == "notStopped") { exceptionsLater_ = true; interrupt(); return; }
             const JsonValue::Array& made = answer["body"]["breakpoints"].getElements();
             if (stopAtExceptions_ && !made.empty() && made.front()["id"].getType() == JsonType::Number) { exceptionBreakpoint_ = integer(made.front()["id"]); }
         });

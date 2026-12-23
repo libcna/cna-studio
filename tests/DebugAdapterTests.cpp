@@ -72,9 +72,18 @@ namespace
     };
 
     /** @brief With every debugger this machine has. */
-    void withEach(const std::function<void(Session&)>& test)
+    void withEach(const std::function<void(Session&)>& test, bool andOlder = false)
     {
-        const auto debuggers = findDebuggers();
+        auto debuggers = findDebuggers();
+        if (andOlder && !debuggers.empty() && debuggers.front().back() == "-i=dap")
+        {
+            // GDB 16 made to refuse, as 14 and 15 do, what comes while the program runs.
+            std::vector<std::string> older = debuggers.front();
+            older.insert(older.end() - 1, {"-iex", "python import gdb.dap, gdb.dap.server as s; "
+                                                   "[s._commands.update({name: s._check_not_running(s._commands[name])}) for name in ('setBreakpoints', 'setExceptionBreakpoints')]; "
+                                                   "print('older')"});
+            debuggers.push_back(older);
+        }
         if (debuggers.empty()) { std::cout << "    no debugger here: not tested\n"; }
         for (const auto& debugger : debuggers)
         {
@@ -198,9 +207,21 @@ CNA_STUDIO_TEST(ARunningProgramIsPausedAndGivenABreakpointAndStopped)
         it.adapter.setBreakpoints(it.breakpoints);
         CNA_STUDIO_EXPECT(it.halts() && it.adapter.reason() == Reason::Breakpoint);
         CNA_STUDIO_EXPECT_EQ(it.line(), waiting);
+        // Taken away again while it runs, it stops nowhere; and nobody saw it halt for that.
+        it.adapter.resume();
+        CNA_STUDIO_EXPECT(it.halts());
+        it.breakpoints.clear();
+        it.adapter.setBreakpoints(it.breakpoints);
+        it.adapter.resume();
+        std::this_thread::sleep_for(std::chrono::milliseconds{100});
+        it.adapter.setStopAtExceptions(true);
+        const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds{700};
+        while (std::chrono::steady_clock::now() < end) { it.adapter.poll(); CNA_STUDIO_EXPECT(!it.adapter.isHalted()); std::this_thread::sleep_for(std::chrono::milliseconds{2}); }
+        it.adapter.pause();
+        CNA_STUDIO_EXPECT(it.halts() && it.adapter.reason() == Reason::Pause);
         it.adapter.stop();
         CNA_STUDIO_EXPECT(it.adapter.state() == State::Idle && it.adapter.frames().empty());
-    });
+    }, true);
 }
 
 CNA_STUDIO_TEST(ACrashIsShownWhereItHappens)

@@ -168,9 +168,33 @@ CNA_STUDIO_TEST(ACMakeConfigureErrorNamesItsFileLineAndItsMessageFromTheLinesBel
     CNA_STUDIO_EXPECT_EQ(severityOf(found.entries[0]), std::string{"error"});
     CNA_STUDIO_EXPECT(found.entries[0].message.find("Could not find a package") != std::string::npos);
 
-    // The blank line ends the message. Without that, every later line of the log joins it and the
+    // A line that is not indented ends the message. Without that, every later line of the log joins it and the
     // row becomes the whole file on one line.
     CNA_STUDIO_EXPECT(found.entries[0].message.find("unrelated output") == std::string::npos);
+}
+
+CNA_STUDIO_TEST(ACMakeErrorOfSeveralParagraphsKeepsTheOneWithTheReason)
+{
+    const std::string log =
+        "CMake Error at /usr/share/cmake-3.28/Modules/CMakeFindDependencyMacro.cmake:76 (find_package):\n"
+        "  Found package configuration file:\n"
+        "\n"
+        "    /opt/sdk/lib/cmake/CNA/CNAConfig.cmake\n"
+        "\n"
+        "  but it set CNA_FOUND to FALSE so package \"CNA\" is considered to be NOT\n"
+        "  FOUND.  Reason given by package:\n"
+        "\n"
+        "  This shared CNA C++ SDK requires CMake 3.30 or newer\n"
+        "\n"
+        "Call Stack (most recent call first):\n"
+        "  CMakeLists.txt:10 (find_package)\n"
+        "\n"
+        "\n"
+        "-- Configuring incomplete, errors occurred!\n";
+    const BuildDiagnostics found = studioParseBuildDiagnostics(log);
+    CNA_STUDIO_EXPECT_EQ(found.entries.size(), std::size_t{1});
+    if (found.entries.empty()) { return; }
+    CNA_STUDIO_EXPECT(found.entries[0].message.ends_with("This shared CNA C++ SDK requires CMake 3.30 or newer"));
 }
 
 CNA_STUDIO_TEST(OrdinaryBuildOutputProducesNoRowsAtAll)
