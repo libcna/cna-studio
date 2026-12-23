@@ -1206,3 +1206,54 @@ CNA_STUDIO_TEST(AWheelWithoutAVehicleSaysSoOnce)
     run(world, 0.5f);
     CNA_STUDIO_EXPECT(said.size() == 2 && said[0].find("Hull") != std::string::npos && said[1].find("Loose") != std::string::npos);
 }
+
+CNA_STUDIO_TEST(TilesHoldThingsUpInASpaceToo)
+{
+    World world{types()};
+    Entity& level = world.createEntity("Level");
+    level.transform().position = {0, 4, 0};
+    level.transform().scale = {1.0f / 32, 1.0f / 32, 1.0f / 32};  // A tile is a metre.
+    Tilemap& map = level.add<Tilemap>();
+    map.columns = 10;
+    map.rows = 4;
+    map.tiles.assign(40, -1);
+    for (std::size_t column = 0; column < 10; ++column) { map.tiles[30 + column] = 1; }
+    map.tiles[9] = map.tiles[19] = map.tiles[29] = 1;  // A wall at the right end.
+    level.add<TilemapCollider>();
+    Entity& ball = world.createEntity("Ball");
+    ball.transform().position = {2, 3, 0};
+    ball.add<SphereCollider>().radius = 0.25f;
+    RigidBody& body = ball.add<RigidBody>();
+    run(world, 2.0f);
+    CNA_STUDIO_EXPECT(near(ball.transform().position.y, 1.25f) && body.onGround());  // The floor is the fourth row down.
+    body.velocity = {6, 0, 0};
+    float furthest = 0.0f;
+    for (int i = 0; i < 180; ++i) { world.advance(kStep); furthest = std::max(furthest, ball.transform().position.x); }
+    CNA_STUDIO_EXPECT(near(furthest, 8.75f, 0.06f) && near(ball.transform().position.y, 1.25f));
+    const std::optional<RayHit> wall = raycast(world, {5, 3.5f, 0}, {1, 0, 0}, 50.0f);
+    CNA_STUDIO_EXPECT(wall && wall->entity == &level && near(wall->point.x, 9.0f));
+}
+
+CNA_STUDIO_TEST(ABodyThatHitsACharacterPushesItAsMuchAsItWeighs)
+{
+    struct Seen { float figure, rock, speed; };
+    const auto hit = [](float speed, float mass) {
+        World world{types()};
+        box(world, "Floor", {0, -0.5f, 0}, {200, 1, 40}, false);
+        Entity& entity = figure(world, {0, 0.9f, 0});
+        Entity& rock = box(world, "Rock", {-3, 1.0f, 0}, {2, 2, 2}, true);
+        rock.get<BoxCollider>()->friction = 0.0f;
+        RigidBody& body = *rock.get<RigidBody>();
+        body.mass = mass;
+        body.freezeRotation = true;
+        body.velocity = {speed, 0, 0};
+        run(world, 1.0f);
+        CNA_STUDIO_EXPECT(near(entity.transform().position.y, 0.9f) && entity.transform().position.x > rock.transform().position.x + 1.25f);
+        return Seen{entity.transform().position.x, rock.transform().position.x, body.velocity.x};
+    };
+    const Seen light = hit(4.0f, 2.0f), equal = hit(4.0f, 70.0f), heavy = hit(4.0f, 2000.0f), fast = hit(25.0f, 2000.0f);
+    CNA_STUDIO_EXPECT(light.figure < 0.15f && near(light.speed, 0.0f));
+    CNA_STUDIO_EXPECT(equal.figure > 1.0f && equal.figure < heavy.figure && equal.speed < 2.0f);
+    CNA_STUDIO_EXPECT(near(heavy.speed, 4.0f, 0.2f) && heavy.figure > 2.0f);
+    CNA_STUDIO_EXPECT(near(fast.speed, 25.0f, 0.5f) && fast.figure > 20.0f);
+}
