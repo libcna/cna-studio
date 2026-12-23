@@ -72,6 +72,8 @@ namespace CNA::Studio::Editor
         return std::clamp(std::round(whole / pixels * 4.0) / 4.0, 1.0, 4.0);
     }
 
+    void WindowEvents::countInPixels() { SDL_SetHint(SDL_HINT_VIDEO_WAYLAND_SCALE_TO_DISPLAY, "1"); }
+
     void WindowEvents::grow(double times)
     {
         SDL_Window* window = editorWindow();

@@ -35,6 +35,12 @@ namespace CNA::Studio::Editor
          * is set to 200 % it does not tell.
          */
         [[nodiscard]] static double screenScale();
+        /**
+         * @brief Asks for a window that counts in the screen's pixels under Wayland too. Before there is one.
+         *
+         * Else the desktop enlarges the finished picture, which has the right size and is blurred.
+         */
+        static void countInPixels();
         /** @brief Makes the editor's window that much larger, as far as the screen has room. */
         static void grow(double times);
         /** @brief Brings the editor to the front and gives it the keyboard, as far as the desktop lets it. */

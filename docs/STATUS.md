@@ -81,7 +81,7 @@ menu entry.
 | Studio as a package, `build/package/cna-studio`, 128 MB with the SDK, 350 MB with those for web pages and Windows too | Tested on Debian 13 in a sandbox without this checkout: opens a project; makes, builds, plays and ships a 2D game | `CnaStudioPackageRunsAlone` |
 | Game > Make Finished Game writes `dist`, which runs without Studio, and removes what the project no longer has | Tested | `CnaStudioEditor_sprites` |
 | Preferences: interface size, external editor, build jobs, rescue copies, reopening the last project | Tested. The rows of a layout keep their share of the window, so a large interface may leave the picture narrow until View > Reset Layout | `CnaStudioEditor_layout`, `CnaStudioEditor_leaving` |
-| Screens of high resolution: the interface, the first window and the lines in the picture are as large as the desktop's setting says, in steps of a quarter; the user's own size multiplies it | Tested on X11 at 200 %; at 150 % looked at. **Not tried**: a real such screen, Wayland, moving the window between two unlike screens | `CnaStudioEditor_editing_at_200`, `_assets_at_200`, `_layout_at_200` |
+| Screens of high resolution: the interface, the first window and the lines in the picture are as large as the desktop's setting says, in steps of a quarter; the user's own size multiplies it | Tested on X11 at 200 %; at 150 %, and at 200 % under Wayland (Weston without a screen), looked at: sharp and of the right size. **Not tried**: a real such screen, the mouse under Wayland at 200 %, moving the window between two unlike screens | `CnaStudioEditor_editing_at_200`, `_assets_at_200`, `_layout_at_200` |
 | Leaving with unsaved work, by the menu, the keys or the close button of the window, asks first | Tested; a window manager's button is imitated by its message | `CnaStudioEditor_leaving` |
 | Text of a source file: byte-exact files, undo, UTF-8 and UTF-16 positions, tabs, search | Tested | `CodeEditingTests` |
 | clangd: completion, diagnostics, go to definition, hover | Tested against clangd 19 | `CodeEditingTests` |
@@ -194,4 +194,4 @@ Completion and checking need clangd and the first build, which writes the compil
 1. A game on Windows itself; so far Wine has played it.
 2. The editor on another distribution than Debian 13; the rest of it runs on Ubuntu 22.04.
 3. CI is written for the editor and has run nowhere: there is no remote.
-4. Screens of high resolution under Wayland, and a real one.
+4. The editor on a real screen of high resolution, and used by hand under Wayland; tests have no mouse there.

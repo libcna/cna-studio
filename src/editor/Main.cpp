@@ -6,6 +6,7 @@
 #include <string>
 
 #include "EditorGame.hpp"
+#include "WindowEvents.hpp"
 #include "CNA/GraphicsRendererSelection.hpp"
 #include "CNA/GraphicsRendererType.hpp"
 #include "CNA/Studio/Plugins/Plugin.hpp"
@@ -107,6 +108,7 @@ int main(int argc, char** argv)
         }
         if (!scene.empty() && !session.openScene(absolute(scene))) { std::cerr << session.log().entries().back().message << "\n"; return 3; }
 
+        Editor::WindowEvents::countInPixels();
         Editor::EditorGame editor{session, width, height, !sized && frames == 0};
         int drawn = 0, code = 0;
         editor.alwaysDraw = frames > 0;
