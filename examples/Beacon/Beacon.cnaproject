@@ -1,0 +1,16 @@
+{
+  "formatVersion": 1,
+  "name": "Beacon",
+  "kind": "CnaGameplay",
+  "startupScene": "Scenes/Menu.cnascene",
+  "assetDirectory": "Assets",
+  "sceneDirectory": "Scenes",
+  "defaultGraphicsBackend": "OPENGLES3",
+  "targetPlatforms": [
+    "linux-x64",
+    "windows-x64"
+  ],
+  "modules": [
+    "cna-core"
+  ]
+}

@@ -126,7 +126,7 @@ namespace CNA::Studio::Editor
         [[nodiscard]] StudioVector3 placeAt(StudioVector2 at) const;
 
     private:
-        enum class Action { None, Click, Look, Orbit, Pan, Dolly, Gizmo, Paint, Fill };
+        enum class Action { None, Click, Look, Orbit, Pan, Dolly, Gizmo, Paint, Fill, Window };
         /** @brief What a button moves the camera by, in the way the user is used to; None when it does not. */
         [[nodiscard]] Action navigationOf(PointerButton button, Modifiers modifiers) const;
         enum class Handle { None, X, Y, Z, Free };
@@ -153,6 +153,12 @@ namespace CNA::Studio::Editor
         [[nodiscard]] Handle handleAt(StudioVector2 at) const;
         void beginGizmo(Handle handle, StudioVector2 at);
         void dragGizmo(StudioVector2 at, bool snap);
+        /** @brief A corner in pixels of the view and a size, of what the selected entity shows on the window. */
+        struct Frame { StudioVector2 low, high; };
+        [[nodiscard]] std::optional<Frame> frameOnWindow(const Gameplay::Entity& entity) const;
+        /** @brief Begins to move or, at an edge of an interface element, to resize what is selected on the window. */
+        bool beginWindowDrag(StudioVector2 at);
+        void dragOnWindow(StudioVector2 at, bool snap);
         /** @brief How far along the dragged axis, from its origin, the pointer is. */
         [[nodiscard]] float alongAxis(StudioVector2 at) const;
         [[nodiscard]] float angleAt(StudioVector2 at) const;
@@ -175,6 +181,7 @@ namespace CNA::Studio::Editor
         EditorSession& session_;
         std::shared_ptr<const Gameplay::ComponentTypes> types_;
         std::unique_ptr<Gameplay::World> world_;
+        std::function<std::shared_ptr<const SceneDocument>(const std::string&)> scenes_;  ///< Of the project, for what a scene includes.
         bool animated_ = false;
         std::uint64_t seenRevision_ = 0;
         std::uint64_t seenScene_ = 0;
@@ -206,6 +213,9 @@ namespace CNA::Studio::Editor
         float dragStart_ = 0.0f;
         bool edited_ = false;
         int dragCount_ = 0;
+        StudioVector2 edge_;           ///< Which edge of the element is dragged, -1 or 1 each way; 0 when it is moved.
+        StudioVector3 windowStart_;    ///< Its position,
+        StudioVector2 windowSize_;     ///< and its size, when the drag began.
         std::uint64_t stroke_ = 0;
         std::int64_t strokeTile_ = 0;
         TileCoordinate lastCell_;

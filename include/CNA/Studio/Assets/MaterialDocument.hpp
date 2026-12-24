@@ -120,6 +120,14 @@ namespace CNA::Studio
         /** @brief The threshold a `Mask` material is cut at. Kept whatever the mode is. */
         float alphaCutoff = 0.5f;
 
+        /**
+         * @brief Whether the surface is drawn from behind too, as glTF's `doubleSided` says.
+         *
+         * Written only when set, as `alphaMode` is: an older material has none and is seen from
+         * its front alone, which is how every material was drawn before this existed.
+         */
+        bool doubleSided = false;
+
         /** @brief Texture assets by id, never by path -- see this file's header. Nil for none. */
         Uuid diffuseTexture;
         Uuid normalTexture;

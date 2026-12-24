@@ -1,7 +1,9 @@
 # Status, plan and handoff of the game environment
 
 The one place that says what works *now*. `plan.md`, `HANDOFF.md` and `NEXT.md` describe Studio 1.0.
-Scope: [ADR-003](ADR-003-GAME-ENVIRONMENT.md). Last updated: 2026-12-22.
+Scope: [ADR-003](ADR-003-GAME-ENVIRONMENT.md). Last updated: 2026-12-23.
+
+**Version 2.0.0-alpha.** What a beta still waits for is under [Next](#next).
 
 "Tested" names an automated test. "Partial" says what is missing. Nothing is listed because it has a
 menu entry.
@@ -35,9 +37,15 @@ menu entry.
 | Colliders get the size of what is seen, and are drawn | Tested | `EditorSessionTests` |
 | The licences of the libraries go with a finished game, in `Licenses` | Looked at | |
 | Named input actions; keyboard, mouse, gamepad | Tested: a real mouse pointer under Xvfb, and a gamepad that SDL makes up, unplugged too. No real gamepad was held | `CnaGameplayTests`, `CnaGameplayDevices` |
-| Meshes, imported models, textured PBR materials, directional, point and spot lights, shadows of a directional light, on OPENGLES3 and SOFTWARE | Tested by picture, in both kinds of scene. So are base, normal, emissive, roughness and metalness maps and fog; SOFTWARE draws no fog, and the game says so | `CnaGameplayPictures`, `CnaGameRunsWithoutStudio` |
+| Meshes, imported models, textured PBR materials, directional, point and spot lights, shadows of a directional light, on OPENGLES3 and SOFTWARE | Tested by picture, in both kinds of scene. So are a model's own pictures, beside it and inside its file, and base, normal, emissive, roughness and metalness maps, surfaces of one side and of two, and fog; SOFTWARE draws no fog, and the game says so | `CnaGameplayPictures`, `CnaGameRunsWithoutStudio` |
 | Sprites | Tested, by picture too | `SceneViewTests`, `CnaGameplayPictures` |
-| Text in a font of the project, in the scene or on the window, written by a behaviour while the game runs. No wrapping, no shaping | Tested, by picture on both renderers, and in a finished game | `TextTests`, `CnaGameplayPictures`, `CnaStudioEditor_sprites` |
+| Text in a font of the project, in the scene or on the window, written by a behaviour while the game runs; wrapped at words; letters from another font of the project where the first has none. No shaping | Tested, by picture on both renderers, and in a finished game | `TextTests`, `CnaGameplayPictures`, `CnaStudioEditor_sprites` |
+| The interface of a game: panels, buttons, switches, sliders, bars, text fields, lists that scroll; by mouse, keys and gamepad; its events told to behaviours; made, moved and sized in the editor | Tested: the runtime by number and by picture on both renderers, the rest with the mouse and keyboard in `examples/Ember`. The gamepad only as numbers. No input method (Chinese, Japanese) tried | `UiTests`, `CnaGameplayPictures`, `EditorSessionTests`, `CnaStudioEditor_interface` |
+| Saved games and settings; scenes that fade; music across scenes; time held or slowed; loudness by group | Tested; in the browser the settings survive loading the page anew; on Windows in Wine. Music across scenes and the loudness of groups only as numbers | `ProgressTests`, `CnaExampleEmber`, `CnaExampleEmberInABrowser`, `CnaExampleEmberInWine` |
+| Finding the way, on the ground and in a picture seen from above | Tested as numbers, and by the keeper of `examples/Beacon`. One floor; no doors that open while somebody walks | `NavigationTests`, `CnaExampleBeacon` |
+| `examples/Beacon`, a whole 3D game: an island, a cave and a lighthouse; talking, a goal, a lever and a door, crates to push, a raft that carries, a saved game, a pause, a key the player chooses, an end | Tested as it would be shipped: all of it is played by keys and mouse from the menu to the end, in three parts, each from the saved game of the one before; for Linux and for Windows in Wine, and the menu, looking about and walking in a browser. Made by a script, as Ember is | `CnaExampleBeacon`, `_InABrowser`, `_InWine` |
+| Looking about with a held mouse, a gamepad that shakes, keys the player chooses | The mouse tested in a browser and as numbers, the keys in `examples/Beacon`. **No gamepad has been shaken** | `CnaGameplayTests`, `CnaExampleBeacon` |
+| `examples/Ember`, a whole 2D game: a menu with settings, three levels, enemies, lives, a pause, a saved game, losing and an end | Tested as it would be shipped: every level is won by the keyboard, the saved game goes on, losing begins anew, the end is reached; for Linux and for Windows in Wine, and the menu and a level in a browser. Its pictures, sounds and scenes were made by a script, not by hand in the editor; the editor opens, changes and plays them | `CnaExampleEmber`, `_InABrowser`, `_InWine`, `CnaStudioEditor_interface` |
 | Tilemaps, sprite animation | Tested, by picture too, in both kinds of scene. | `SceneViewTests`, `CnaGameplayPictures` |
 | Audio | What a game sends to the sound card is measured: side, strength, import volume, loops, stopping, an entity that is gone. **Nobody has listened to it.** While Studio pauses a game its sounds are silent and go on: CNA Engine cannot hold them | `CnaGameplayDevices`, `CnaStudioEditor_upkeep` |
 | A sky from a panorama, and the light and reflections of it; made, turned and edited in Studio | Tested by number, by picture on both renderers, and with the mouse. A panorama of 2048 x 1024 takes 0.16 s once, when it is first drawn; turning it 7 ms. 8 bits a colour, no HDR | `EnvironmentLightTests`, `CnaGameplayPictures`, `EditorAssetTests`, `CnaStudioEditor_upkeep` |
@@ -56,7 +64,11 @@ menu entry.
 | Prefabs in the editor: create, place, what differs, apply, revert | Tested | same |
 | Panels moved by their tabs, closed, shown again, kept between runs | Tested. A panel cannot float in a window of its own | `CnaStudioEditor_layout` |
 | Unsaved work offered after the editor was killed; a damaged scene is refused and the open one stays; recent projects | Tested | `CnaStudioEditor_recovery` |
-| A scene that cannot be written: the reason is shown, the editor stays open when it was to leave, the file keeps what it had | Tested with a directory nobody may write to; a full disk was not tried | `CnaStudioEditor_leaving`, `StudioFileWriteTests` |
+| Unsaved code offered as well; how old a copy is and whether the file is newer; a recovered scene keeps its file | Tested; the offer of code only without a window | `StudioRecoveryTests`, `CodeWorkspaceTests` |
+| The same project open in two Studios is said; a scene changed by another program is asked about before either is lost | Tested without a window | `StudioFileWriteTests`, `EditorAssetTests` |
+| Files are replaced whole or not at all, also when two programs write the same one, when one is killed, and when the disk is full; scenes and projects are brought to the disk before they replace the old | Tested, with processes that write at once and are killed. A real loss of power was not tried | `StudioFileWriteTests` |
+| A step of the history that fails half way takes back what it did; what cannot be taken back is said | Tested | `CommandTests` |
+| A scene that cannot be written: the reason is shown, the editor stays open when it was to leave, the file keeps what it had | Tested with a directory nobody may write to; for a full disk see below | `CnaStudioEditor_leaving`, `StudioFileWriteTests` |
 | A game that never comes back from a behaviour, in its first frames too: the console says it does not answer, Stop ends it within two seconds | Tested; not for a program of its own, which tells Studio nothing | `CnaStudioGameWorkflow` |
 | The values of several selected entities at once: only the number that was changed is given to the others; components added and removed | Tested | `EditorSessionTests`, `CnaStudioEditor_editing` |
 | Layers: their list, selecting what is on one. They say what collides with what; they sort and hide nothing, in the game neither, as in 1.0 | Tested | `EditorSessionTests`, `CnaStudioEditor_editing` |
@@ -96,7 +108,7 @@ menu entry.
 | Ubuntu 24.04 with GCC 13.3, HarfBuzz 8.3 and a CMake that is not its own: CNA, the editor, the SDK and the package built there, with the packages the CI job `editor` installs | Tested there on 2026-12-23: every test, also the slow ones, those in the window and those alone in bubblewrap | `ctest` in a build made there |
 | Ubuntu 24.04 with the package made on Debian 13: the editor, and in its window a 2D game made, built, played and shipped, a behaviour with a compile error, clangd 18, a crash, and debugging with GDB 15 | Tested there on 2026-12-23 with GCC 13.3. CMake has to be newer than its own 3.28 | `tools/verify-studio-package-elsewhere.sh` |
 | Game > Make Web Page writes `dist-web`, the game as a page (Emscripten 6.0.9, WebGL 2). MovingCube is 8.4 MB before a server compresses it | Tested in headless Chrome 155: the picture, a key that is held, the page made from Studio, from the menu too. Walker, Crates and Buggy (skeleton, shapes, physics, vehicles, particles, shadows) were looked at once: right, and Walker and Crates 60 pictures a second at 960x540 on a Radeon 780M. Sound, gamepads, touch, other browsers and telephones not tried | `CnaGameRunsInABrowser`, `CnaStudioGameWorkflow` |
-| Game > Make Game for Windows writes `dist-windows`, made on Linux with MinGW-w64 14, drawn with Direct3D 9 | Tested in Wine 10 with its own Direct3D: movement, the picture, a directory with letters of several languages in its name, the menu item. Walker and Crates (skeleton, physics, particles, shadows) were looked at once: right. **Not tried on Windows itself**; sound and gamepads not tried | `CnaGameRunsInWine`, `CnaStudioGameWorkflow`, `CnaStudioEditor_sprites` |
+| Game > Make Game for Windows writes `dist-windows`, made on Linux with MinGW-w64 14, drawn with Direct3D 9 | Tested in Wine 10 with its own Direct3D: movement, the picture, a directory with letters of several languages in its name, the menu item. Walker and Crates (skeleton, physics, particles, shadows) were looked at once: right. **On Windows 10 itself** (22H2, in VirtualBox, 2026-12-23) Ember and Beacon were played by keys to their end without a window, with their saved games, and drew right pictures with SOFTWARE. That machine's Direct3D 9 driver refuses CNA's textures ([G-15](CNA-GAPS.md)), and the games went on without it. **Direct3D on a real graphics card is not tried**, nor sound and gamepads | `CnaGameRunsInWine`, `CnaStudioGameWorkflow`, `CnaStudioEditor_sprites` |
 | Studio itself on Windows or macOS; games for macOS | **Never built** | |
 
 ## What 1.0 had and the editor has not
@@ -124,13 +136,29 @@ graphics card would do. Not measured on a graphics card.
 At rest the scene's picture is not drawn again and the window ten times a second; for half a second after any
 input, and during a build, up to 120 times. `CnaStudioEditor_editing` checks that it does come to rest.
 
+## Limits of the input
+
+The keyboard, the mouse and the gamepad are asked once a picture. A key that goes down and up again within one picture is not
+seen; at 60 pictures a second nobody is so quick, at five it happens.
+
 ## Limits of the renderer
 
 The editor's window needs OPENGLES3: CNA's SOFTWARE renderer opens no window. The editor refuses it unless a
 screenshot is asked for.
 
-Three directional lights; one point or spot light per mesh, the strongest; no separate occlusion
-map, only one shared with roughness and metalness. The
+Three directional lights. One point or spot light per mesh, the strongest, unless the scene asks for more: with
+**Lamps per Surface** above 1, a mesh is drawn once more for each further lamp that reaches it, up to that many, with
+nothing but that lamp's light, added to the picture. Surfaces that are seen through get one lamp. No separate occlusion
+map, only one shared with roughness and metalness.
+
+What is drawn: only meshes whose bounds are in the picture; four or more of the same mesh, material, shadow and lamp in
+one draw; a model beyond its **Draw Distance** not at all, beyond its **Far Distance** as its **Far Model**. Shadows come
+from one map; with a **Shadow Distance** it lies round what is before the camera. Models and pictures are still read when
+they are first needed, in the frame that needs them: a scene with many of them halts when it begins, and when something
+new comes into view. Colliders without a body are asked about one by one in every step: two thousand boxes for the
+walls of a town took four fifths of the step, and the same town as nine Model Colliders of boxes put together takes a
+fifth of it. `gameplay/tests/SequenceTests.cpp` tests the scene in a scene, the sequence, the shared animations
+and the list of components by kind; how these scenes look is tried with `../last-tram`, not by a picture test yet. The
 software renderer draws about two 960x540 frames a second and is for tests. It also leaves out some
 pixels on the line that two triangles share; that is in CNA 0.3.0, not here.
 
@@ -140,13 +168,13 @@ measured in pixels; `SceneRenderer.cpp` draws each item at the scale of its ligh
 
 ## Commands
 
-All builds use the shared ccache and at most three jobs.
+All builds use the shared ccache and at most four jobs.
 
 ```
 tools/fetch-dependencies.sh
 cmake -S . -B build -G Ninja -DCNA_STUDIO_WITH_CNA=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo \
       -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-cmake --build build --parallel 3
+cmake --build build --parallel 4
 cd build && ctest -j 4 -LE slow            # `slow` compiles CNA several times, the first time
 tools/verify-standalone-game.sh build/sdk  # the shipped game, in a sandbox
 cmake --build build --target cna-game-sdk && cmake --build build --target cna-studio-package
@@ -162,9 +190,8 @@ Last results, 2026-12-23, Debian 13, GCC 14.2, Mesa llvmpipe under Xvfb, with we
 
 | | |
 |---|---|
-| CNA enabled, `-LE slow` | 50 of 50, 250 to 330 s with four at a time |
-| `-L slow` | 8 of 8, 30 s when CNA is there from an earlier run; 96 s from nothing with a warm compiler cache |
-| Without CNA, Debug with AddressSanitizer (`build-asan/`) | 18 of 18, nothing reported, 30 to 47 s |
+| CNA enabled, all of it, the slow ones too | 62 of 63 in the last whole run, four at a time, 10 minutes. `CnaExampleBeaconInABrowser` failed, as it pressed a key for less time than a picture took. It holds the key longer now and has passed every time since, also beside other tests |
+| Without CNA: Debug with AddressSanitizer, Debug with UndefinedBehaviorSanitizer, Clang 19 Release, GCC 14.2 Release with `CNA_STUDIO_REQUIRE_PINNED` | 18 of 18 each, nothing reported, no warnings, 13 to 49 s |
 
 There are fewer cases than the 116 of before because those of the old interface went with it.
 
@@ -197,7 +224,13 @@ Completion and checking need clangd and the first build, which writes the compil
 
 ## Next
 
-1. A game on Windows itself; so far Wine has played it.
+What a beta waits for: the CI run on real machines, and a game drawn by a real graphics card on Windows.
+
+For towns and games of that size, see [`ADR-004-LARGE-WORLDS.md`](ADR-004-LARGE-WORLDS.md): what is there (large scenes,
+a scene in a scene, sequences, shared animations, several lamps a surface) and what is not (reading models on another
+thread, an editor for roads and terrain, ragdolls, post-processing). `../last-tram` is the game that asks for it.
+
+1. A game on a Windows machine with a graphics card. Windows in VirtualBox has played both examples, but without its driver.
 2. CI has run nowhere: there is no remote. Its steps pass by hand on Ubuntu 24.04: the job `linux` (GCC 13.3 Debug,
    Clang 18 Release, warnings as errors) and `editor` (as a Release); those of `sanitizers` on Debian 13. What GitHub's
    own machines differ in is unknown.

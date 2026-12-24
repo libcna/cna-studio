@@ -116,9 +116,57 @@ namespace CNA::Gameplay
         return named(map_.actions, name) != nullptr || named(map_.axes, name) != nullptr;
     }
 
+    namespace
+    {
+        /** @return Null for a name that is not bound. */
+        std::vector<std::string>* keysIn(InputMap& map, std::string_view name)
+        {
+            if (const auto action = std::ranges::find(map.actions, name, &ActionBinding::name); action != map.actions.end()) { return &action->buttons; }
+            if (name.empty() || (name.back() != '+' && name.back() != '-')) { return nullptr; }
+            const auto axis = std::ranges::find(map.axes, name.substr(0, name.size() - 1), &AxisBinding::name);
+            return axis == map.axes.end() ? nullptr : name.back() == '+' ? &axis->positive : &axis->negative;
+        }
+    }
+
+    std::vector<std::string> Input::keysOf(std::string_view name) const
+    {
+        const std::vector<std::string>* keys = keysIn(const_cast<InputMap&>(map_), name);
+        return keys != nullptr ? *keys : std::vector<std::string>{};
+    }
+
+    bool Input::rebind(std::string_view name, std::vector<std::string> keys)
+    {
+        std::vector<std::string>* bound = keysIn(map_, name);
+        if (bound == nullptr) { return false; }
+        *bound = std::move(keys);
+        return true;
+    }
+
+    std::string Input::pressedKey() const
+    {
+        const auto fresh = std::ranges::find_if(raw_.down, [this](const std::string& name) { return !rawBefore_.down.contains(name); });
+        return fresh != raw_.down.end() ? *fresh : std::string{};
+    }
+
     void Input::update(InputSnapshot snapshot)
     {
         previous_ = std::move(current_);
-        current_ = std::move(snapshot);
+        rawBefore_ = std::move(raw_);
+        raw_ = std::move(snapshot);
+        current_ = raw_;
+        std::erase_if(swallowed_, [&](const std::string& name) { return !raw_.down.contains(name); });
+        for (const std::string& name : swallowed_) { current_.down.erase(name); }
+    }
+
+    void Input::swallow(std::string_view name)
+    {
+        if (!raw_.down.contains(name)) { return; }
+        swallowed_.emplace(name);
+        current_.down.erase(std::string{name});
+    }
+
+    void Input::swallowKeys()
+    {
+        for (const std::string& name : raw_.down) { if (!name.starts_with("Mouse")) { swallow(name); } }
     }
 }

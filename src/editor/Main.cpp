@@ -16,7 +16,7 @@ namespace
 {
     constexpr const char* kUsage =
         "usage: cna-studio-editor [options] [PROJECT.cnaproject | SCENE.cnascene]\n"
-        "  --scene=PATH       a scene of the project instead of its startup scene\n"
+        "  --scene=PATH       a scene of the project, such as Scenes/Level1.cnascene, instead of its startup scene\n"
         "  --start-page       do not open the last project\n"
         "  --graphics=NAME    the renderer to use, for example OPENGLES3 or SOFTWARE\n"
         "  --plugins=DIR      where the plugins are, instead of plugins/ beside this program\n"
@@ -106,7 +106,10 @@ int main(int argc, char** argv)
             const std::vector<StudioRecentProject> recent = session.recent().load();
             if (!recent.empty() && recent.front().available) { (void)session.openProject(recent.front().path); }
         }
-        if (!scene.empty() && !session.openScene(absolute(scene))) { std::cerr << session.log().entries().back().message << "\n"; return 3; }
+        // As the project names it, or as a shell completes it.
+        const std::filesystem::path inProject = session.studio().hasProject() ? session.studio().getProject().getRootPath() / std::filesystem::path{scene} : std::filesystem::path{};
+        std::error_code missing;
+        if (!scene.empty() && !session.openScene(!inProject.empty() && std::filesystem::is_regular_file(inProject, missing) ? inProject.string() : absolute(scene))) { std::cerr << session.log().entries().back().message << "\n"; return 3; }
 
         Editor::WindowEvents::countInPixels();
         Editor::EditorGame editor{session, width, height, !sized && frames == 0};

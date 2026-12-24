@@ -26,7 +26,7 @@ concurrency:
 jobs:
   linux:
     name: Linux ${{ matrix.build_type }} (${{ matrix.compiler }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # Named, so that a run says the same next year; what it lacks was tried there.
 
     strategy:
       # One compiler failing should not hide whether the other passed.
@@ -35,6 +35,10 @@ jobs:
         include:
           - compiler: gcc
             build_type: Debug
+            cc: gcc
+            cxx: g++
+          - compiler: gcc
+            build_type: Release
             cc: gcc
             cxx: g++
           - compiler: clang
@@ -62,7 +66,7 @@ jobs:
           -DCNA_STUDIO_WARNINGS_AS_ERRORS=ON
 
       - name: Build
-        run: cmake --build build --parallel
+        run: cmake --build build --parallel 4
 
       - name: Unit tests
         # Run the binary directly as well as through CTest: its own output names every test, which
@@ -70,7 +74,15 @@ jobs:
         run: ./build/tests/cna-studio-tests
 
       - name: CTest
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --test-dir build --output-on-failure --output-junit results.xml
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tests-${{ matrix.compiler }}-${{ matrix.build_type }}
+          path: build/results.xml
+          if-no-files-found: ignore
 
       - name: Opening the example must work and change nothing
         run: |
@@ -79,7 +91,7 @@ jobs:
 
   sanitizers:
     name: Linux ASan + UBSan
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # Named, so that a run says the same next year; what it lacks was tried there.
 
     steps:
       - uses: actions/checkout@v4
@@ -99,7 +111,7 @@ jobs:
           -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
 
       - name: Build
-        run: cmake --build build-asan --parallel
+        run: cmake --build build-asan --parallel 4
 
       - name: Unit tests
         env:
@@ -113,11 +125,19 @@ jobs:
         env:
           ASAN_OPTIONS: detect_leaks=1
           UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
-        run: ctest --test-dir build-asan --output-on-failure
+        run: ctest --test-dir build-asan --output-on-failure --output-junit results.xml
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tests-sanitizers
+          path: build-asan/results.xml
+          if-no-files-found: ignore
 
   editor:
     name: Linux, the editor
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # Named, so that a run says the same next year; what it lacks was tried there.
     timeout-minutes: 180
 
     steps:
@@ -127,7 +147,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            ninja-build zlib1g-dev libzstd-dev xvfb bubblewrap clangd gdb libgl1-mesa-dri libgl1-mesa-dev libegl1-mesa-dev \
+            ninja-build ccache zlib1g-dev libzstd-dev xvfb bubblewrap clangd gdb libgl1-mesa-dri libgl1-mesa-dev libegl1-mesa-dev \
             libfreetype-dev libharfbuzz-dev \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxss-dev libxtst-dev \
             libxkbcommon-dev libwayland-dev wayland-protocols libasound2-dev libpulse-dev
@@ -137,17 +157,50 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Pinned dependencies
-        run: tools/fetch-dependencies.sh
+        run: tools/fetch-dependencies.sh --pinned
+
+      - name: Compiler cache
+        # CNA, its libraries and Studio are some 1500 files, most of them the same from run to run.
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-editor-${{ github.sha }}
+          restore-keys: ccache-editor-
 
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCNA_STUDIO_WITH_CNA=ON
+        run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCNA_STUDIO_WITH_CNA=ON -DCNA_STUDIO_REQUIRE_PINNED=ON
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       - name: Build
-        run: cmake --build build --parallel
+        run: cmake --build build --parallel 4
 
       - name: CTest
         # `slow` compiles CNA again several times: every template and an exported project, each as its user would.
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --test-dir build --output-on-failure --output-junit results.xml
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tests-editor
+          path: |
+            build/results.xml
+            build/dependencies.txt
+          if-no-files-found: ignore
+
+      - name: Package
+        run: |
+          cmake --build build --target cna-game-sdk
+          cmake --build build --target cna-studio-package
+          tools/verify-studio-package.sh build
+          tar -C build/package -cJf cna-studio-linux-x86_64.tar.xz cna-studio
+
+      - name: Keep the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: cna-studio-linux-x86_64
+          path: cna-studio-linux-x86_64.tar.xz
 
       - name: Keep the pictures
         if: always()

@@ -53,6 +53,26 @@ namespace
     const fs::path kExamples = fs::path{CNA_STUDIO_SOURCE_ROOT} / "examples/HelloSprites/Assets";
 }
 
+CNA_STUDIO_TEST(AModelBringsWhatItNeedsIntoAFolderOfItsOwn)
+{
+    Project3D it{"import-model"};
+    const fs::path from = it.folder / "outside";
+    fs::create_directories(from / "maps");
+    std::ofstream{from / "Tower.gltf"} << R"({"asset":{"version":"2.0"},"buffers":[{"byteLength":4,"uri":"Tower.bin"}],)"
+                                          R"("images":[{"uri":"maps/old%20wall.png"},{"uri":"../secret.png"},{"uri":"gone.png"}]})";
+    std::ofstream{from / "Tower.bin"} << "1234";
+    fs::copy_file(kExamples / "Textures/player.png", from / "maps/old wall.png");
+    // The buffer is chosen as well, as whoever takes all files of a folder does. It comes once.
+    const auto made = it.session.importFiles({(from / "Tower.bin").string(), (from / "Tower.gltf").string()}, "Assets/Models");
+    CNA_STUDIO_EXPECT_EQ(made.size(), std::size_t{1});
+    CNA_STUDIO_EXPECT_EQ(it.pathOf(made.front()), std::string{"Assets/Models/Tower/Tower.gltf"});
+    CNA_STUDIO_EXPECT_EQ(read(it.root / "Assets/Models/Tower/Tower.bin"), std::string{"1234"});
+    CNA_STUDIO_EXPECT(it.session.studio().getAssets().findByPath("Assets/Models/Tower/maps/old wall.png") != nullptr);
+    CNA_STUDIO_EXPECT(!fs::exists(it.root / "Assets/Models/Tower.bin"));
+    const auto again = it.session.importFiles({(from / "Tower.gltf").string()}, "Assets/Models");
+    CNA_STUDIO_EXPECT_EQ(it.pathOf(again.front()), std::string{"Assets/Models/Tower 2/Tower.gltf"});
+}
+
 CNA_STUDIO_TEST(FilesAreCopiedIntoTheProjectWithoutReplacingOthers)
 {
     Project3D it{"import"};
@@ -474,4 +494,101 @@ CNA_STUDIO_TEST(AFirstTextBringsAFontAndTheNextOneUsesIt)
     CNA_STUDIO_EXPECT(it.session.scene().findEntity(box) != nullptr && it.session.scene().findEntity(box)->findComponent(BuiltinComponentIds::kText) == nullptr);
     CNA_STUDIO_EXPECT(it.session.redo());
     CNA_STUDIO_EXPECT(fontOf(box) == fontOf(first));
+}
+
+CNA_STUDIO_TEST(ACopyOfAnAssetWithItsSidecarBecomesAnAssetOfItsOwn)
+{
+    Project3D it{"twins"};
+    const Uuid original = it.session.importFiles({(kExamples / "Textures/player.png").string()}).front();
+    const std::string path = it.pathOf(original);
+    // As a file manager does it, to a name that comes before the original's.
+    const std::string twin = "Assets/A/player.png";
+    fs::create_directories(it.root / "Assets/A");
+    fs::copy_file(it.root / path, it.root / twin);
+    fs::copy_file((it.root / path).string() + ".cnaasset", (it.root / twin).string() + ".cnaasset");
+    (void)it.session.importFiles({(kExamples / "Textures/player.png").string()});  // Which looks at the folder anew.
+    CNA_STUDIO_EXPECT_EQ(it.pathOf(original), path);
+    const AssetRecord* copy = it.session.studio().getAssets().findByPath(twin);
+    CNA_STUDIO_EXPECT(copy != nullptr && copy->id != original);
+    if (copy == nullptr) { return; }
+    const Uuid own = copy->id;
+    // Kept on disk: another start, which knows nothing of before, sees the same two.
+    EditorSession again;
+    CNA_STUDIO_EXPECT(again.openProject(it.session.studio().getProject().getFilePath()));
+    CNA_STUDIO_EXPECT(again.studio().getAssets().findByPath(path)->id == original);
+    CNA_STUDIO_EXPECT(again.studio().getAssets().findByPath(twin)->id == own);
+}
+
+CNA_STUDIO_TEST(AnInterruptedMoveKeepsTheIdentityOfTheAsset)
+{
+    // What moving does, one step after another, with the end coming after each.
+    for (int steps = 1; steps <= 3; ++steps)
+    {
+        Project3D it{"cut-" + std::to_string(steps)};
+        const Uuid asset = it.session.importFiles({(kExamples / "Textures/player.png").string()}).front();
+        const fs::path from = it.root / it.pathOf(asset), to = it.root / "Assets/Moved/hero.png";
+        fs::create_directories(to.parent_path());
+        fs::copy_file(from.string() + ".cnaasset", to.string() + ".cnaasset");
+        if (steps > 1) { fs::rename(from, to); }
+        if (steps > 2) { fs::remove(from.string() + ".cnaasset"); }
+        EditorSession next;
+        CNA_STUDIO_EXPECT(next.openProject(it.session.studio().getProject().getFilePath()));
+        const AssetRecord* found = next.studio().getAssets().findByPath(fs::relative(steps > 1 ? to : from, it.root).generic_string());
+        CNA_STUDIO_EXPECT(found != nullptr && found->id == asset);
+        const bool told = std::ranges::any_of(next.log().entries(), [](const StudioLogEntry& entry) { return entry.message.find("was left behind when") != std::string::npos; });
+        CNA_STUDIO_EXPECT_EQ(told, steps < 3);
+    }
+}
+
+CNA_STUDIO_TEST(ASettingOfTheProjectThatCannotBeWrittenIsNotChanged)
+{
+    Project3D it{"settings"};
+    const fs::path project = it.session.studio().getProject().getFilePath();
+    const std::vector<std::string> layers = it.session.studio().getProject().getLayers();
+    const fs::perms mode = fs::status(project).permissions();
+    fs::permissions(project, fs::perms::owner_read);
+    const std::size_t steps = it.session.studio().getHistory().getCount();
+    CNA_STUDIO_EXPECT(!it.session.setLayers({"Only"}));
+    CNA_STUDIO_EXPECT(!it.session.setStartScene("Scenes/Other.cnascene"));
+    CNA_STUDIO_EXPECT(it.session.studio().getProject().getLayers() == layers);
+    CNA_STUDIO_EXPECT(it.session.studio().getProject().getStartupScene() != "Scenes/Other.cnascene");
+    CNA_STUDIO_EXPECT_EQ(it.session.studio().getHistory().getCount(), steps);
+    fs::permissions(project, mode);
+    CNA_STUDIO_EXPECT(it.session.setLayers({"Only"}));
+}
+
+CNA_STUDIO_TEST(ASceneThatAnotherProgramWroteIsNotOverwrittenWithoutAsking)
+{
+    Project3D it{"outside"};
+    const fs::path scene = it.session.studio().getScenePath();
+    const Uuid first = it.session.scene().getEntities().front().getId();
+    const auto writeOutside = [&](const std::string& name) {
+        SceneDocument other;
+        CNA_STUDIO_EXPECT(other.loadFromFile(scene.string(), it.session.studio().getComponentRegistry()).succeeded);
+        other.findEntityForEdit(first)->setName(name);
+        CNA_STUDIO_EXPECT(other.saveToFile(scene.string()));
+    };
+    const auto look = [&] { it.session.poll(); std::this_thread::sleep_for(std::chrono::milliseconds{1050}); it.session.poll(); };
+    const auto name = [&] { return it.session.scene().findEntity(first)->getName(); };
+
+    // Nothing to lose here: it is shown as it is now, with the selection kept.
+    it.session.select(first);
+    writeOutside("Outside");
+    look();
+    CNA_STUDIO_EXPECT_EQ(name(), std::string{"Outside"});
+    CNA_STUDIO_EXPECT(it.session.studio().isSelected(first) && !it.session.isModified());
+
+    CNA_STUDIO_EXPECT(it.session.rename(first, "Mine"));
+    writeOutside("Theirs");
+    look();
+    CNA_STUDIO_EXPECT_EQ(name(), std::string{"Mine"});
+    CNA_STUDIO_EXPECT(!it.session.save() && it.session.isModified());
+    CNA_STUDIO_EXPECT(it.session.studio().isSceneChangedOutside());
+    CNA_STUDIO_EXPECT(read(scene).find("Theirs") != std::string::npos);
+    CNA_STUDIO_EXPECT(it.session.save({}, true) && !it.session.isModified());
+    CNA_STUDIO_EXPECT(read(scene).find("Mine") != std::string::npos);
+    CNA_STUDIO_EXPECT(it.session.rename(first, "Mine again") && it.session.save());
+    // A file that is gone is written anew.
+    fs::remove(scene);
+    CNA_STUDIO_EXPECT(it.session.rename(first, "Back") && it.session.save() && fs::exists(scene));
 }

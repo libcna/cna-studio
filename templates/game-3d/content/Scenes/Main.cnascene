@@ -71,6 +71,7 @@
             229,
             255
           ],
+          "drawDistance": 0,
           "innerAngle": 25,
           "intensity": 2.5,
           "kind": "Directional",

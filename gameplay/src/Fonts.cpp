@@ -80,6 +80,26 @@ namespace CNA::Gameplay
             slot = std::move(made);
             return slot.get();
         }
+
+        std::unordered_map<Uuid, std::unordered_map<char32_t, Uuid>> elsewhere;  ///< By the font that lacks it. Invalid: nobody has it.
+
+        /** @brief The font that shows @p character: @p face, or the project's first that has it when that one does not. */
+        std::pair<Face*, Uuid> faceWith(Face& face, const Uuid& id, char32_t character)
+        {
+            if (character < 0x20 || stbtt_FindGlyphIndex(&face.info, static_cast<int>(character)) != 0) { return {&face, id}; }
+            std::unordered_map<char32_t, Uuid>& known = elsewhere[id];
+            const auto [found, asked] = known.try_emplace(character);
+            if (asked)
+            {
+                for (const Studio::AssetRecord* asset : assets.getAll())
+                {
+                    if (asset->type != Studio::AssetType::Font || asset->id == id) { continue; }
+                    if (Face* other = this->face(asset->id); other != nullptr && stbtt_FindGlyphIndex(&other->info, static_cast<int>(character)) != 0) { found->second = asset->id; break; }
+                }
+            }
+            Face* other = found->second.isValid() ? this->face(found->second) : nullptr;
+            return other != nullptr ? std::pair{other, found->second} : std::pair{&face, id};
+        }
     };
 
     Fonts::Fonts(const Studio::AssetDatabase& assets) : impl_(std::make_unique<Impl>(assets)) {}
@@ -88,7 +108,7 @@ namespace CNA::Gameplay
     TextLayout Fonts::layout(const Text& text)
     {
         TextLayout made;
-        const Face* face = impl_->face(text.font.id);
+        Face* face = impl_->face(text.font.id);
         if (face == nullptr || !(text.size > 0.0f)) { return made; }
         int ascent = 0, descent = 0, gap = 0;
         stbtt_GetFontVMetrics(&face->info, &ascent, &descent, &gap);
@@ -99,26 +119,49 @@ namespace CNA::Gameplay
         std::vector<Line> lines{{0, 0.0f}};
         float x = 0.0f, y = static_cast<float>(ascent) * scale;
         int before = 0;
+        const Face* faceBefore = nullptr;
+        // Where the line can be ended: after its last space. What follows moves down with the word that did not fit.
+        struct { bool possible = false; std::size_t glyph = 0; float x = 0.0f; float width = 0.0f; } space;
+        const auto endLine = [&](std::size_t glyph, float width) {
+            lines.back().width = width;
+            lines.push_back({glyph, 0.0f});
+            y += lineHeight;
+            before = 0;
+            space = {};
+        };
         for (std::size_t at = 0; at < text.text.size();)
         {
             const char32_t character = next(text.text, at);
             if (character == U'\r') { continue; }
-            if (character == U'\n')
-            {
-                lines.back().width = x;
-                lines.push_back({made.glyphs.size(), 0.0f});
-                x = 0.0f;
-                y += lineHeight;
-                before = 0;
-                continue;
-            }
-            const int index = stbtt_FindGlyphIndex(&face->info, static_cast<int>(character));
-            if (before != 0 && face->kerning) { x += static_cast<float>(stbtt_GetGlyphKernAdvance(&face->info, before, index)) * scale; }
-            if (stbtt_IsGlyphEmpty(&face->info, index) == 0) { made.glyphs.push_back({character, x, y}); }
+            if (character == U'\n') { endLine(made.glyphs.size(), x); x = 0.0f; continue; }
+            const auto [own, id] = impl_->faceWith(*face, text.font.id, character);
+            const float size = own == face ? scale : stbtt_ScaleForMappingEmToPixels(&own->info, text.size);
+            const int index = stbtt_FindGlyphIndex(&own->info, static_cast<int>(character));
+            const float kerning = before != 0 && own == faceBefore && own->kerning ? static_cast<float>(stbtt_GetGlyphKernAdvance(&own->info, before, index)) * size : 0.0f;
             int advance = 0, bearing = 0;
-            stbtt_GetGlyphHMetrics(&face->info, index, &advance, &bearing);
-            x += static_cast<float>(advance) * scale;
+            stbtt_GetGlyphHMetrics(&own->info, index, &advance, &bearing);
+            const float step = static_cast<float>(advance) * size;
+            const bool blank = character == U' ' || character == U'\t';
+            // A little more than the width: the sum of the same letters may differ in its last digit.
+            if (text.width > 0.0f && !blank && x > 0.0f && x + kerning + step > text.width * 1.0001f)
+            {
+                if (space.possible)
+                {
+                    const auto from = space;
+                    endLine(from.glyph, from.width);
+                    for (std::size_t i = from.glyph; i < made.glyphs.size(); ++i) { made.glyphs[i].x -= from.x; made.glyphs[i].y = y; }
+                    x -= from.x;
+                }
+                else { endLine(made.glyphs.size(), x); x = 0.0f; }
+            }
+            else { x += kerning; }
+            if (blank && !space.possible) { space.width = x; }
+            else if (blank && space.x < x) { space.width = x; }
+            if (stbtt_IsGlyphEmpty(&own->info, index) == 0) { made.glyphs.push_back({character, x, y, id}); }
+            x += step;
+            if (blank) { space.possible = true; space.glyph = made.glyphs.size(); space.x = x; }
             before = index;
+            faceBefore = own;
         }
         lines.back().width = x;
         for (const Line& line : lines) { made.size.x = std::max(made.size.x, line.width); }
@@ -151,6 +194,7 @@ namespace CNA::Gameplay
 
     void Fonts::invalidate(const Uuid& font)
     {
+        impl_->elsewhere.clear();
         if (font.isValid()) { impl_->faces.erase(font); }
         else { impl_->faces.clear(); }
     }

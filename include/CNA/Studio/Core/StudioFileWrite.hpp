@@ -32,14 +32,16 @@
  *
  * ### What it does not promise
  *
- * **Not durability across a power cut** — that needs an `fsync` of the file *and* of the directory,
- * which the C++ standard library cannot express and which would cost a synchronous disk write on
- * every keystroke-driven save. What is promised is *atomicity*: the path is never observed
- * half-written. A power cut may lose the most recent save; it may not corrupt the document.
+ * **Not that every write survives a power cut.** A rename can reach the disk before the bytes it
+ * renames, and the file is then empty after the restart. @ref StudioWriteCare::Durable prevents
+ * that by waiting for the disk, about 6 ms a file on the machine this was measured on. What the
+ * user saves is written so. What is written many times a second while a slider moves, or a thousand
+ * at once for a new folder of assets, is not. Even then the *directory* is not waited for: a power
+ * cut may bring back the version before the last save, whole.
  *
- * **Not a lock.** Two processes writing one document still race, and the loser's content is simply
- * gone rather than interleaved. Studio has one writer per project, and a scheme that pretended
- * otherwise would be a bigger promise than it could keep.
+ * **Not a lock.** Two processes writing one document at once each write a temporary of their own,
+ * and the last rename wins whole. That somebody else changed a scene is noticed by
+ * `StudioContext::saveScene`; that a project is open twice, by `ProjectLock`.
  */
 
 #include <filesystem>
@@ -79,6 +81,13 @@ namespace CNA::Studio
         std::string error;
     };
 
+    /** @brief How much a write does against a power cut. */
+    enum class StudioWriteCare
+    {
+        Quick,   ///< The system writes the bytes to the disk when it likes.
+        Durable  ///< They are on the disk before they take the place of what was there.
+    };
+
     /**
      * @brief Writes @p bytes to @p path so that the path is never seen half-written.
      *
@@ -93,9 +102,15 @@ namespace CNA::Studio
      *
      * On failure the temporary is removed and **the target is left exactly as it was**, which is
      * the whole point: a failed save must not be worse than no save.
+     *
+     * A file that is there keeps its permissions, and one that nobody may write is refused, though
+     * a rename could replace it. A symbolic link stays one: what it points to is written.
      */
-    [[nodiscard]] StudioFileWriteResult studioWriteFileAtomically(const std::filesystem::path& path,
-                                                                  std::string_view bytes);
+    [[nodiscard]] StudioFileWriteResult studioWriteFileAtomically(const std::filesystem::path& path, std::string_view bytes,
+                                                                  StudioWriteCare care = StudioWriteCare::Quick);
+
+    /** @brief Copies a file likewise: @p to is not there, or there whole. Replaces what is there. */
+    [[nodiscard]] StudioFileWriteResult studioCopyFileAtomically(const std::filesystem::path& from, const std::filesystem::path& to);
 
     /**
      * @brief The same, taking a path as a string, for callers that hold one.
@@ -104,6 +119,6 @@ namespace CNA::Studio
      * returns one -- and making every caller construct a `std::filesystem::path` at the call site
      * would be noise at twelve of them.
      */
-    [[nodiscard]] StudioFileWriteResult studioWriteFileAtomically(const std::string& path,
-                                                                  std::string_view bytes);
+    [[nodiscard]] StudioFileWriteResult studioWriteFileAtomically(const std::string& path, std::string_view bytes,
+                                                                  StudioWriteCare care = StudioWriteCare::Quick);
 }

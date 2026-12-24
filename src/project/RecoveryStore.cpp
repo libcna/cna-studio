@@ -105,7 +105,7 @@ namespace CNA::Studio
         // `studioWriteFileAtomically` and gave the rest of the editor the same guarantee; what is
         // left here is the call and the reason.
         const StudioFileWriteResult wrote =
-            studioWriteFileAtomically(target, Json::write(document, true));
+            studioWriteFileAtomically(target, Json::write(document, true), StudioWriteCare::Durable);
         if (!wrote.succeeded) { return fail(wrote.error); }
 
         return true;
@@ -197,5 +197,14 @@ namespace CNA::Studio
             return "an unknown time";
         }
         return text;
+    }
+
+    std::string formatRecoveryAge(std::int64_t seconds)
+    {
+        const auto count = [](std::int64_t number, const char* unit) { return std::to_string(number) + " " + unit + (number == 1 ? "" : "s") + " ago"; };
+        if (seconds < 60) { return "less than a minute ago"; }
+        if (seconds < 3600) { return count(seconds / 60, "minute"); }
+        if (seconds < 86400) { return count(seconds / 3600, "hour"); }
+        return count(seconds / 86400, "day");
     }
 }

@@ -10,6 +10,7 @@
 
 #include "CNA/Gameplay/PrimitiveMesh.hpp"
 #include "CNA/Gameplay/SceneInstance.hpp"
+#include "CNA/Gameplay/Ui.hpp"
 #include "CNA/Studio/Scene/BuiltinComponents.hpp"
 #include "CNA/Studio/Scene/SceneCommands.hpp"
 #include "CNA/Studio/Scene/SceneLock.hpp"
@@ -150,6 +151,8 @@ namespace CNA::Studio::Editor
         seenScene_ = session_.sceneRevision();
         world_ = std::make_unique<World>(types_, session_.scene().getCoordinates(), WorldMode::Preview);
         world_->setPrefabFactory(prefabFactoryFor(session_.studio().getAssets()));
+        if (otherScene || !scenes_) { scenes_ = sceneReaderFor(session_.studio().getProject().getRootPath(), types_); }
+        world_->setSceneReader(scenes_);
         world_->setModelProvider([this](const Uuid& id) { return meshes_ ? meshes_(id) : nullptr; });
         // Types that only the game has are missing here by design; the Problems panel reports others.
         (void)instantiateScene(*world_, session_.scene());
@@ -343,7 +346,7 @@ namespace CNA::Studio::Editor
             return;
         }
         if (const Handle handle = handleAt(at); handle != Handle::None) { beginGizmo(handle, at); return; }
-        action_ = Action::Click;
+        action_ = beginWindowDrag(at) ? Action::Window : Action::Click;
     }
 
     void SceneViewport::drag(StudioVector2 at, Modifiers modifiers)
@@ -369,6 +372,7 @@ namespace CNA::Studio::Editor
             case Action::Pan: pan(by); break;
             case Action::Dolly: zoom(pressedAt_, by.y * -0.03f); break;
             case Action::Gizmo: dragGizmo(at, snapping != modifiers.control); break;
+            case Action::Window: if (edited_ || length(at - pressedAt_) > kClickSlack) { dragOnWindow(at, snapping != modifiers.control); } break;
             case Action::Paint: if (const auto cell = cellAt(at)) { paintTo(*cell); } break;
             case Action::Fill:
             case Action::Click:
@@ -380,7 +384,7 @@ namespace CNA::Studio::Editor
     {
         if (action_ == Action::None || button != button_) { return; }
         const Action action = std::exchange(action_, Action::None);
-        if (action == Action::Click && length(at - pressedAt_) <= kClickSlack)
+        if ((action == Action::Click || (action == Action::Window && !edited_)) && length(at - pressedAt_) <= kClickSlack)
         {
             session_.select(pick(at), modifiers.control || modifiers.shift);
         }
@@ -390,7 +394,7 @@ namespace CNA::Studio::Editor
             auto command = std::make_unique<PaintTilesCommand>(session_.studio().getScene(), session_.studio().getComponentRegistry(), session_.studio().getPrimarySelection(), stroke_);
             if (cell && command->paintRectangle(lastCell_, *cell, strokeTile_)) { session_.execute(std::move(command)); }
         }
-        if (action == Action::Paint) { session_.endInteraction(); }
+        if (action == Action::Paint || action == Action::Window) { session_.endInteraction(); }
         if (action == Action::Gizmo)
         {
             session_.endInteraction();
@@ -428,6 +432,11 @@ namespace CNA::Studio::Editor
             session_.endInteraction();
             handle_ = Handle::None;
             starts_.clear();
+            if (std::exchange(edited_, false)) { (void)session_.undo(); }
+        }
+        if (action == Action::Window)
+        {
+            session_.endInteraction();
             if (std::exchange(edited_, false)) { (void)session_.undo(); }
         }
         if (action == Action::Paint)
@@ -480,7 +489,7 @@ namespace CNA::Studio::Editor
         const Entity* entity = world_->find(session_.studio().getPrimarySelection());
         if (entity == nullptr || isEntityLocked(session_.scene(), entity->id())) { entity = world_->find(session_.selectedRoots().front()); }
         // What is on the window is not where its position would be in the scene.
-        if (entity == nullptr || onScreen(*entity) != nullptr) { return std::nullopt; }
+        if (entity == nullptr || onScreen(*entity) != nullptr || entity->get<Gameplay::UiElement>() != nullptr) { return std::nullopt; }
         if (const std::vector<Uuid> roots = session_.selectedRoots(); gizmoInMiddle && roots.size() > 1)
         {
             Vector3 middle;
@@ -682,6 +691,97 @@ namespace CNA::Studio::Editor
         auto command = std::make_unique<TransformEntitiesCommand>(session_.studio().getScene(), std::move(edits), "gizmo-" + std::to_string(dragCount_));
         if (!command->isValid()) { return; }
         session_.execute(std::move(command), true);
+        edited_ = true;
+        refresh();
+    }
+
+    // --- what lies on the window ------------------------------------------------------------------
+
+    std::optional<SceneViewport::Frame> SceneViewport::frameOnWindow(const Entity& entity) const
+    {
+        const float aspect = size_.x / std::max(size_.y, 1.0f), unit = size_.y / Gameplay::OnScreen::kScreenHeight;
+        if (entity.get<Gameplay::UiElement>() != nullptr)
+        {
+            for (const Gameplay::UiPlace& place : Gameplay::placeUi(*world_, aspect))
+            {
+                if (place.entity == &entity) { return Frame{{place.box.x * unit, place.box.y * unit}, {(place.box.x + place.box.width) * unit, (place.box.y + place.box.height) * unit}}; }
+            }
+            return std::nullopt;
+        }
+        std::optional<Frame> frame;
+        for (const SpriteQuad& quad : screenQuads(*world_, aspect, textures_, texts_))
+        {
+            if (quad.entity != &entity) { continue; }
+            for (const Vector3& corner : quad.corners)
+            {
+                const Vector2 at = project(screenCamera(aspect), corner, size_).value_or(Vector2{});
+                if (!frame) { frame = Frame{at, at}; }
+                frame->low = {std::min(frame->low.x, at.x), std::min(frame->low.y, at.y)};
+                frame->high = {std::max(frame->high.x, at.x), std::max(frame->high.y, at.y)};
+            }
+        }
+        return frame;
+    }
+
+    bool SceneViewport::beginWindowDrag(StudioVector2 at)
+    {
+        constexpr float kEdge = 6.0f;
+        if (tool_ != Tool::Move && tool_ != Tool::Scale) { return false; }
+        const Entity* entity = world_->find(session_.studio().getPrimarySelection());
+        if (entity == nullptr || isEntityLocked(session_.scene(), entity->id()) || session_.scene().findEntity(entity->id()) == nullptr) { return false; }
+        const std::optional<Frame> frame = frameOnWindow(*entity);
+        if (!frame || at.x < frame->low.x - kEdge || at.y < frame->low.y - kEdge || at.x > frame->high.x + kEdge || at.y > frame->high.y + kEdge) { return false; }
+        const auto edge = [&](float value, float low, float high) { return std::fabs(value - high) <= kEdge ? 1.0f : std::fabs(value - low) <= kEdge ? -1.0f : 0.0f; };
+        edge_ = {};
+        const Gameplay::UiElement* element = entity->get<Gameplay::UiElement>();
+        if (element != nullptr) { edge_ = {edge(at.x, frame->low.x, frame->high.x), edge(at.y, frame->low.y, frame->high.y)}; windowSize_ = element->size; }
+        // Something on the window that lies over it is meant by the click, but not by a hand on the edge. What is in the
+        // scene behind is not: a label is held by all of its box, not only by its letters.
+        if (edge_ == StudioVector2{})
+        {
+            const Entity* other = world_->find(pick(at));
+            if (other != nullptr && other != entity && frameOnWindow(*other)) { return false; }
+        }
+        // In a layout only the size is the element's own.
+        const bool placed = element != nullptr && entity->parent() != nullptr && entity->parent()->get<Gameplay::UiLayout>() != nullptr;
+        if (placed && edge_ == StudioVector2{}) { return false; }
+        windowStart_ = entity->transform().position;
+        ++dragCount_;
+        return true;
+    }
+
+    void SceneViewport::dragOnWindow(StudioVector2 at, bool snap)
+    {
+        const Uuid id = session_.studio().getPrimarySelection();
+        const float unit = Gameplay::OnScreen::kScreenHeight / std::max(size_.y, 1.0f);
+        // Whole units: an interface is not placed by thousandths.
+        const auto rounded = [&](float value) { return snap ? snapped(value, 10.0f, true) : std::round(value); };
+        const Vector2 by{(at.x - pressedAt_.x) * unit, (at.y - pressedAt_.y) * unit};
+        const Entity* entity = world_->find(id);
+        if (entity == nullptr) { return; }
+        const float up = world_->isYUp() ? -1.0f : 1.0f;
+        StudioVector3 position = windowStart_;
+        auto change = std::make_unique<CompositeCommand>(edge_ == StudioVector2{} ? "Move on the window" : "Resize on the window", "window-" + std::to_string(dragCount_));
+        const Gameplay::UiElement* element = entity->get<Gameplay::UiElement>();
+        if (edge_ == StudioVector2{} || element == nullptr)
+        {
+            position.x = rounded(position.x + by.x);
+            position.y = rounded(position.y + by.y * up);
+        }
+        else
+        {
+            // The edge follows the pointer and the one across from it stays: what the box grows by on the side of
+            // its anchor, its position makes up for.
+            const int anchor = static_cast<int>(element->anchor);
+            const Vector2 side{static_cast<float>(anchor % 3 - 1), static_cast<float>(anchor / 3 - 1)};
+            Vector2 size{std::max(edge_.x != 0.0f ? rounded(windowSize_.x + by.x * edge_.x) : windowSize_.x, 1.0f), std::max(edge_.y != 0.0f ? rounded(windowSize_.y + by.y * edge_.y) : windowSize_.y, 1.0f)};
+            position.x += (size.x - windowSize_.x) * edge_.x * (1.0f + side.x * edge_.x) * 0.5f;
+            position.y += (size.y - windowSize_.y) * edge_.y * (1.0f + side.y * edge_.y) * 0.5f * up;
+            change->add(std::make_unique<SetPropertyCommand>(session_.studio().getScene(), id, BuiltinComponentIds::kUiElement, "size", PropertyValue{size}));
+        }
+        // In a layout only the size is the element's own.
+        if (entity->parent() == nullptr || entity->parent()->get<Gameplay::UiLayout>() == nullptr) { change->add(std::make_unique<SetPropertyCommand>(session_.studio().getScene(), id, BuiltinComponentIds::kTransform, "position", PropertyValue{position})); }
+        session_.execute(std::move(change), true);
         edited_ = true;
         refresh();
     }
@@ -1065,17 +1165,28 @@ namespace CNA::Studio::Editor
         }
         const float aspect = size_.x / std::max(size_.y, 1.0f);
         const ViewCamera seen = camera();
-        for (const SpriteQuad& quad : screenQuads(*world_, aspect, textures_, texts_))
-        {
-            if (!session_.studio().isSelected(quad.entity->id()) || quad.entity->get<Gameplay::Tilemap>() != nullptr) { continue; }
+        const auto outline = [&](const std::array<Vector2, 4>& pixels) {
             // Guides are drawn in the scene: at the points that are seen where the corners are.
             std::array<Vector3, 4> corners;
             for (std::size_t i = 0; i < 4; ++i)
             {
-                const Ray through = pointerRay(seen, project(screenCamera(aspect), quad.corners[i], size_).value_or(Vector2{}), size_);
+                const Ray through = pointerRay(seen, pixels[i], size_);
                 corners[i] = through.origin + through.direction;
             }
             for (std::size_t i = 0; i < 4; ++i) { lines.push_back({corners[i], corners[(i + 1) % 4], kSelected, true}); }
+        };
+        for (const SpriteQuad& quad : screenQuads(*world_, aspect, textures_, texts_))
+        {
+            if (quad.entity == nullptr || !session_.studio().isSelected(quad.entity->id()) || quad.entity->get<Gameplay::Tilemap>() != nullptr || quad.entity->get<Gameplay::UiElement>() != nullptr) { continue; }
+            outline({project(screenCamera(aspect), quad.corners[0], size_).value_or(Vector2{}), project(screenCamera(aspect), quad.corners[1], size_).value_or(Vector2{}),
+                     project(screenCamera(aspect), quad.corners[2], size_).value_or(Vector2{}), project(screenCamera(aspect), quad.corners[3], size_).value_or(Vector2{})});
+        }
+        // An element is shown by its box, whether anything is to be seen in it or not.
+        for (const Uuid& id : session_.studio().getSelection())
+        {
+            const Entity* entity = world_->find(id);
+            if (entity == nullptr || entity->get<Gameplay::UiElement>() == nullptr) { continue; }
+            if (const std::optional<Frame> frame = frameOnWindow(*entity)) { outline({frame->low, {frame->high.x, frame->low.y}, frame->high, {frame->low.x, frame->high.y}}); }
         }
         for (const Entity* entity : world_->entities())
         {

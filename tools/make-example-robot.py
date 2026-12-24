@@ -4,7 +4,7 @@
 that can take on two shapes, "Blink" and "Wide".
 
 It is made here rather than drawn, so that the example has no licence but the repository's own.
-Usage: tools/make-example-robot.py [path]
+Usage: tools/make-example-robot.py [path [red,green,blue of its shell]]
 """
 import base64
 import json
@@ -199,7 +199,8 @@ def main():
         if not node["children"]:
             del node["children"]
     nodes += [{"name": "Robot", "mesh": 0, "skin": 0}, {"name": "Eyes", "mesh": 1, "skin": 0}]
-    paint = [("Shell", (0.85, 0.32, 0.12), 0.1, 0.45, (0, 0, 0)), ("Joints", (0.12, 0.14, 0.17), 0.6, 0.5, (0, 0, 0)), ("Eyes", (0.7, 0.95, 1.0), 0.0, 0.3, (0.5, 0.9, 1.0))]
+    shade = tuple(float(c) for c in sys.argv[2].split(",")) if len(sys.argv) > 2 else (0.85, 0.32, 0.12)
+    paint = [("Shell", shade, 0.1, 0.45, (0, 0, 0)), ("Joints", (0.12, 0.14, 0.17), 0.6, 0.5, (0, 0, 0)), ("Eyes", (0.7, 0.95, 1.0), 0.0, 0.3, (0.5, 0.9, 1.0))]
     document = {
         "asset": {"version": "2.0", "generator": "CNA Studio tools/make-example-robot.py"}, "scene": 0, "scenes": [{"nodes": [INDEX["Hips"], len(nodes) - 2, len(nodes) - 1]}], "nodes": nodes,
         "meshes": [{"name": "Robot", "primitives": primitives[:2]}, {"name": "Eyes", "primitives": primitives[2:], "extras": {"targetNames": ["Blink", "Wide"]}}], "skins": [skin], "animations": animations,

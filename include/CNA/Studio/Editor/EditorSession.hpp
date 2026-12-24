@@ -10,6 +10,7 @@
  * Knows nothing of windows, so the workflows are tested without one.
  */
 
+#include <filesystem>
 #include <chrono>
 #include <optional>
 #include <set>
@@ -27,6 +28,7 @@
 #include "CNA/Studio/Core/StudioJobs.hpp"
 #include "CNA/Studio/GameWorkflow.hpp"
 #include "CNA/Studio/Project/ProjectValidation.hpp"
+#include "CNA/Studio/Project/ProjectLock.hpp"
 #include "CNA/Studio/Project/RecentProjects.hpp"
 #include "CNA/Studio/Scene/MissingReferences.hpp"
 #include "CNA/Studio/Scene/PrefabCommands.hpp"
@@ -63,8 +65,16 @@ namespace CNA::Studio::Editor
         bool openScene(const std::string& path);
         /** @brief An empty scene with a camera, and in 3D with a sun: enough for something added to be seen. */
         void newScene(const std::string& name, SceneCoordinates coordinates);
-        /** @brief Saves, to @p path if given. @return False when there is no path yet, or writing failed. */
-        bool save(const std::string& path = {});
+        /**
+         * @brief Saves, to @p path if given.
+         * @param overwrite Even when another program changed the file meanwhile.
+         * @return False when there is no path yet, the file was changed, or writing failed.
+         */
+        bool save(const std::string& path = {}, bool overwrite = false);
+        /** @brief The user gives up the unsaved changes of the scene; they will not be offered after the next start. */
+        void giveUpChanges() { recovery_.discardForCurrentScene(); }
+        /** @brief Whether the project is open in another Studio as well, and which process that is. */
+        [[nodiscard]] const ProjectLock& projectLock() const { return projectLock_; }
         [[nodiscard]] bool isModified() const { return studio_.getHistory().isDirty(); }
         [[nodiscard]] std::string title() const;
 
@@ -250,6 +260,8 @@ namespace CNA::Studio::Editor
         [[nodiscard]] AssetDependencyIndex indexUses();
         void applyPreferences();
         void pollAssets(double seconds);
+        /** @brief Once a second: the scene's file, and another Studio, that may have changed or gone. */
+        void pollOutside(double seconds);
         /** @brief After a command was undone or done again that may have changed files. */
         void filesMayHaveChanged(const StudioCommand* command);
         [[nodiscard]] std::string assetFolder(const std::string& folder) const;
@@ -259,6 +271,10 @@ namespace CNA::Studio::Editor
         StudioContext studio_;
         GameWorkflow game_{studio_};
         StudioRecoverySession recovery_{studio_};
+        ProjectLock projectLock_;
+        /** @brief When the scene's file was written that was last found changed. */
+        std::filesystem::file_time_type seenScene_{};
+        double sinceOutside_ = 0.0;
         StudioPreferencesStore preferencesStore_{StudioPreferencesStore::defaultPath()};
         StudioPreferences preferences_;
         /** @brief The map as it was before a size that is still being dragged, so that a smaller one on the way costs nothing. */
@@ -266,6 +282,9 @@ namespace CNA::Studio::Editor
         std::optional<ResizedTilemap> resized_;
         StudioRecentProjectsStore recent_{StudioRecentProjectsStore::defaultPath()};
         AssetWatcher watcher_;
+        /** @brief Copies a model and what it needs into a new folder. @return The model's path in the project, or empty. */
+        std::string importModelWithFiles(const std::filesystem::path& from, const std::vector<std::string>& needed, const std::string& folder, std::set<std::filesystem::path>& brought);
+
         StudioImportQueue imports_;
         std::uint64_t seenImports_ = 0;
         std::set<std::string> toldFailures_;

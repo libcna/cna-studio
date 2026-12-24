@@ -15,6 +15,16 @@
 
 Sibling repositories are read-only here. Nothing is patched in them.
 
+## Working beside siblings, and releasing
+
+`tools/fetch-dependencies.sh` links the checkouts that lie beside this repository, whatever revision they are at: that is
+how one works on several of them at once. `tools/fetch-dependencies.sh --pinned` makes checkouts of its own at the pins
+instead, and `--check` says what differs from them, a local change too.
+
+Every configuration writes `dependencies.txt` into the build directory: Studio's version, the compiler, and the revision
+of each dependency, with a mark where it is not the pin or has local changes. The SDK and the package carry it. With
+`-DCNA_STUDIO_REQUIRE_PINNED=ON` a difference is an error instead of a warning. CI and a release use both.
+
 ## Why CNA is pinned
 
 The commit after v0.3.0 (`ef352b6a0`) makes the static members `Vector2::Zero`, `One`, `UnitX` and

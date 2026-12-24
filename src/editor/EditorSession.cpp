@@ -67,7 +67,14 @@ namespace CNA::Studio::Editor
             (void)imports_.request(studioAssetsNeedingReimport(studio_.getAssets()));
             shortcuts_ = StudioAssetShortcutStore{StudioAssetShortcutStore::defaultPathFor(studio_.getProject().getFilePath())}.load();
             if (shortcuts_.prune(studio_.getAssets()) > 0) { keepShortcuts(); }
-            (void)recovery_.scan();
+            if (!projectLock_.take(studio_.getProject().getFilePath()))
+            {
+                studio_.log(LogSeverity::Warning, "The project is open in another Studio too" + (projectLock_.otherProcess() > 0 ? " (process " + std::to_string(projectLock_.otherProcess()) + ")" : std::string{})
+                                                      + ". Each of the two overwrites what the other saves.");
+            }
+            // The other one is alive, and what it has not saved is no work left behind.
+            if (projectLock_.isHeldElsewhere()) { recovery_.reset(); } else { (void)recovery_.scan(); }
+            seenScene_ = {};
             (void)recent_.remember(studio_.getProject().getFilePath(), studio_.getProject().getName(), std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()));
         }
         ++sceneRevision_;
@@ -89,6 +96,7 @@ namespace CNA::Studio::Editor
     {
         std::string problem;
         const bool opened = studio_.openScene(path, &problem);
+        if (opened && !projectLock_.isHeldElsewhere() && !recovery_.hasRecoverable()) { (void)recovery_.scan(); }
         if (!opened) { studio_.log(LogSeverity::Error, "Cannot open '" + path + "': " + problem); }
         ++sceneRevision_;
         changed();
@@ -102,10 +110,10 @@ namespace CNA::Studio::Editor
         changed();
     }
 
-    bool EditorSession::save(const std::string& path)
+    bool EditorSession::save(const std::string& path, bool overwrite)
     {
         if (path.empty() && studio_.getScenePath().empty()) { return false; }
-        const bool saved = path.empty() ? studio_.saveScene() : studio_.saveSceneAs(path);
+        const bool saved = path.empty() ? studio_.saveScene({}, overwrite) : studio_.saveSceneAs(path);
         if (saved) { recovery_.discardForCurrentScene(); studio_.log(LogSeverity::Info, "Saved " + studio_.getScenePath()); }
         changed();
         return saved;
@@ -254,13 +262,26 @@ namespace CNA::Studio::Editor
         if (found == nullptr) { return {}; }
         StudioEntity entity = studioMakeArchetypeEntity(*found, studio_.getComponentRegistry());
         entity.setParentId(parent);
+        const bool interface_ = entity.findComponent(BuiltinComponentIds::kUiElement) != nullptr;
+        if (interface_ && !parent.isValid())
+        {
+            // Into the panel or menu that is selected, or beside the button that is.
+            for (const StudioEntity* above = scene().findEntity(studio_.getPrimarySelection()); above != nullptr; above = scene().findEntity(above->getParentId()))
+            {
+                const auto has = [&](const char* type) { return above->findComponent(type) != nullptr; };
+                if (!has(BuiltinComponentIds::kUiElement) || has(BuiltinComponentIds::kUiButton) || has(BuiltinComponentIds::kText) || has(BuiltinComponentIds::kUiSlider) || has(BuiltinComponentIds::kUiProgress)) { continue; }
+                entity.setParentId(above->getId());
+                break;
+            }
+        }
         if (scene().getCoordinates() == SceneCoordinates::YUp) { studioPrepareFor3D(entity); }
         if (StudioComponent* transform = entity.findComponent(BuiltinComponentIds::kTransform); transform != nullptr && position)
         {
-            transform->setProperty("position", *position);
+            transform->setProperty("position", interface_ ? StudioVector3{} : *position);
             // Counted from a corner of the window: a little inside it.
             if (entity.findComponent(BuiltinComponentIds::kOnScreen) != nullptr)
             {
+                // (An element of the interface hangs on the middle.)
                 transform->setProperty("position", StudioVector3{20.0f, scene().getCoordinates() == SceneCoordinates::YUp ? -20.0f : 20.0f, 0.0f});
             }
         }
@@ -406,6 +427,12 @@ namespace CNA::Studio::Editor
         if (shown == nullptr) { return {}; }
         const Uuid id = shown->getPropertyOrDefault("model", studio_.getComponentRegistry().find(shown->getTypeId())).get<PropertyValue::AssetReference>().id;
         const MeshData* model = studio_.getMeshes().get(studio_.getAssets(), id);
+        // One that plays the animations of another model has the names of those.
+        if (const StudioComponent* animation = joints ? nullptr : entity->findComponent(BuiltinComponentIds::kModelAnimation))
+        {
+            const Uuid other = animation->getPropertyOrDefault("movesFrom", studio_.getComponentRegistry().find(animation->getTypeId())).get<PropertyValue::AssetReference>().id;
+            if (const MeshData* moves = other.isValid() ? studio_.getMeshes().get(studio_.getAssets(), other) : nullptr) { model = moves; }
+        }
         std::vector<std::pair<std::string, std::string>> choices;
         if (model == nullptr || (joints ? model->nodes.empty() : model->clips.empty())) { return choices; }
         choices.emplace_back(joints ? "(none)" : "(the first)", "");
@@ -422,6 +449,10 @@ namespace CNA::Studio::Editor
         const auto set = [&](const char* property, PropertyValue value) {
             plan.add(std::make_unique<SetPropertyCommand>(studio_.getScene(), entity, typeId, property, std::move(value)));
         };
+        if (typeId.starts_with("CNA.Ui") && typeId != BuiltinComponentIds::kUiElement && scene().findEntity(entity)->findComponent(BuiltinComponentIds::kUiElement) == nullptr)
+        {
+            (void)planComponent(plan, entity, BuiltinComponentIds::kUiElement);
+        }
         if (typeId == BuiltinComponentIds::kText) { set("font", PropertyValue{PropertyValue::AssetReference{defaultFont()}}); }
         if (typeId == BuiltinComponentIds::kRigidBody && !hasCollider(scene(), entity))
         {
@@ -705,8 +736,7 @@ namespace CNA::Studio::Editor
         if (!studio_.hasProject()) { return false; }
         auto command = std::make_unique<SetStartupSceneCommand>(studio_.getProject(), scene);
         if (!command->isValid()) { return false; }
-        execute(std::move(command));
-        return true;
+        return execute(std::move(command));
     }
 
     std::vector<Uuid> EditorSession::entitiesOnLayer(const std::string& layer) const
@@ -727,10 +757,7 @@ namespace CNA::Studio::Editor
     {
         auto command = std::make_unique<SetProjectLayersCommand>(studio_.getProject(), studio_.getComponentRegistry(), std::move(layers), std::move(separate));
         if (!command->isValid()) { return false; }
-        const SetProjectLayersCommand* made = command.get();
-        execute(std::move(command));
-        if (!made->wasSavedToDisk()) { studio_.log(LogSeverity::Warning, "The project file could not be written; the layers are changed until Studio is closed."); }
-        return true;
+        return execute(std::move(command));
     }
 
     StudioNewBehaviourResult EditorSession::createBehaviour(const std::string& name, const Uuid& entity)
@@ -751,6 +778,32 @@ namespace CNA::Studio::Editor
         return true;
     }
 
+    void EditorSession::pollOutside(double seconds)
+    {
+        sinceOutside_ += seconds;
+        if (sinceOutside_ < 1.0 || !studio_.hasProject()) { return; }
+        sinceOutside_ = 0.0;
+        if (projectLock_.isHeldElsewhere() && projectLock_.take(studio_.getProject().getFilePath())) { studio_.log(LogSeverity::Info, "The other Studio has closed the project."); }
+
+        if (!studio_.isSceneChangedOutside()) { return; }
+        std::error_code gone;
+        const auto written = std::filesystem::last_write_time(studio_.getScenePath(), gone);
+        // Once for each time it is written: it may be half way through, or stay as it is for hours.
+        if (gone || written == seenScene_) { return; }
+        seenScene_ = written;
+        const std::string path = studio_.getScenePath();
+        if (isModified())
+        {
+            studio_.log(LogSeverity::Warning, "Another program has changed '" + path + "', which has unsaved changes here. Saving will ask which of the two to keep.");
+            return;
+        }
+        const std::vector<Uuid> selection = studio_.getSelection();
+        if (!openScene(path)) { return; }
+        studio_.setSelection(selection);
+        studio_.log(LogSeverity::Info, "Another program has changed '" + path + "'. It was loaded anew.");
+        changed();
+    }
+
     void EditorSession::poll()
     {
         const GameWorkflow::State before = game_.state();
@@ -759,6 +812,7 @@ namespace CNA::Studio::Editor
         const double seconds = std::chrono::duration<double>(now - std::exchange(lastPoll_, now)).count();
         pollAssets(seconds);
         recovery_.update(seconds);
+        pollOutside(seconds);
         // A finished build may have brought other component types.
         if (before == GameWorkflow::State::Building && game_.state() != before) { changed(); }
     }

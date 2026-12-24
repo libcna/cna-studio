@@ -206,13 +206,17 @@ namespace CNA::Studio::Editor
     std::vector<MenuItemPtr> EditorWindow::createItems()
     {
         std::vector<MenuItemPtr> items;
+        auto interface_ = std::make_shared<Menu>("Interface");
+        interface_->setId("create-interface");
         for (const StudioEntityArchetype& archetype : studioEntityArchetypes())
         {
-            items.push_back(menuItem(archetype.name, "create/" + archetype.id, "", [this, id = archetype.id] {
+            const auto add = [&](MenuItemPtr item) { if (archetype.id.starts_with("ui.")) { interface_->getItems().add(std::move(item)); } else { items.push_back(std::move(item)); } };
+            add(menuItem(archetype.name, "create/" + archetype.id, "", [this, id = archetype.id] {
                 view_.refresh();
                 (void)session_.create(id, {}, view_.placeForNew());
             }));
         }
+        items.push_back(interface_);
         return items;
     }
 
@@ -1100,6 +1104,7 @@ namespace CNA::Studio::Editor
         assetPane_.update();
         refreshRecent();
         offerRecovery();
+        warnOpenElsewhere();
         refreshToolbar();
         refreshConsole();
         if (seenGame_ != session_.game().state() || session_.game().state() == GameWorkflow::State::Building)
@@ -1281,21 +1286,54 @@ namespace CNA::Studio::Editor
 
     void EditorWindow::offerRecovery()
     {
-        const RecoverySnapshot* snapshot = session_.recovery().recoverable();
-        if (snapshot == nullptr || offered_ == session_.sceneRevision() || (dialog_ != nullptr && dialog_->isShowing())) { return; }
+        const bool scene = session_.recovery().hasRecoverable();
+        const std::optional<UnsavedCode>& code = code_.unsavedCode();
+        if ((!scene && !code) || offered_ == session_.sceneRevision() || (dialog_ != nullptr && dialog_->isShowing())) { return; }
         offered_ = session_.sceneRevision();
         static const ButtonType kRecover{"Recover", ButtonBar::ButtonData::OK_DONE};
         static const ButtonType kDiscard{"Discard", ButtonBar::ButtonData::NO};
-        auto alert = std::make_shared<Alert>(Alert::AlertType::CONFIRMATION, "Studio ended before '" + snapshot->sceneName + "' was saved. What was there on " + formatRecoveryTime(snapshot->savedAtSeconds)
-                                                                                  + " can be shown again. The file does not change until you save.",
-                                             std::vector<ButtonType>{kRecover, kDiscard, ButtonType::CANCEL});
+        std::string text = session_.recovery().describe();
+        if (code)
+        {
+            std::string names;
+            for (const auto& [name, bytes] : code->files) { names += (names.empty() ? "" : ", ") + name; }
+            text += (text.empty() ? "" : "\n\n") + std::string{"Code that was not saved on "} + formatRecoveryTime(code->savedAtSeconds) + ": " + names + ".";
+        }
+        auto alert = std::make_shared<Alert>(Alert::AlertType::CONFIRMATION, text, std::vector<ButtonType>{kRecover, kDiscard, ButtonType::CANCEL});
         alert->setHeaderText("Recover unsaved work?");
         alert->initOwner(&stage_);
         alert->setOnHidden([this, raw = alert.get()](DialogEvent&) {
             const std::optional<ButtonType> answer = raw->getResult();
-            if (answer == kRecover) { later([this] { (void)session_.recover(); offered_ = session_.sceneRevision(); }); }
-            else if (answer == kDiscard) { later([this] { (void)session_.recovery().discard(); }); }
+            if (answer == kRecover)
+            {
+                later([this] {
+                    if (session_.recovery().hasRecoverable()) { (void)session_.recover(); }
+                    if (code_.unsavedCode()) { code_.recoverCode(); showCode(true); }
+                    offered_ = session_.sceneRevision();
+                });
+            }
+            else if (answer == kDiscard)
+            {
+                later([this] {
+                    (void)session_.recovery().discard();
+                    code_.discardUnsavedCode();
+                    offered_ = 0;  // There may be another scene's.
+                });
+            }
         });
+        dialog_ = alert;
+        alert->show();
+    }
+
+    void EditorWindow::warnOpenElsewhere()
+    {
+        const std::string project = session_.projectLock().isHeldElsewhere() ? session_.studio().getProject().getFilePath() : std::string{};
+        if (project == warnedElsewhere_ || (dialog_ != nullptr && dialog_->isShowing())) { return; }
+        warnedElsewhere_ = project;
+        if (project.empty()) { return; }
+        auto alert = std::make_shared<Alert>(Alert::AlertType::WARNING, "Each of the two overwrites the settings and assets the other saves. Close one of them before you go on.");
+        alert->setHeaderText(session_.studio().getProject().getName() + " is open in another Studio");
+        alert->initOwner(&stage_);
         dialog_ = alert;
         alert->show();
     }
@@ -1389,6 +1427,7 @@ namespace CNA::Studio::Editor
                 if (changed == files.end()) { break; }
                 code_.close(changed->get());
             }
+            session_.giveUpChanges();
             go();
         });
     }
@@ -1496,7 +1535,37 @@ namespace CNA::Studio::Editor
         if (coding_ && !session_.isModified()) { if (then) { then(); } return; }
         if (session_.studio().getScenePath().empty()) { saveAs(std::move(then)); return; }
         if (session_.save()) { if (then) { then(); } }
+        else if (session_.studio().isSceneChangedOutside()) { askWhichToKeep(std::move(then)); }
         else { tell("The scene was not saved.", session_.log().entries().empty() ? std::string{} : session_.log().entries().back().message); }
+    }
+
+    void EditorWindow::askWhichToKeep(std::function<void()> then)
+    {
+        static const ButtonType kMine{"Overwrite the File", ButtonBar::ButtonData::YES};
+        static const ButtonType kTheirs{"Load the File", ButtonBar::ButtonData::NO};
+        auto alert = std::make_shared<Alert>(Alert::AlertType::CONFIRMATION, "Another program, or another Studio, has written it since it was opened here. Overwriting loses what is in the file; loading it loses the changes made here.",
+                                             std::vector<ButtonType>{kMine, kTheirs, ButtonType::CANCEL});
+        alert->setHeaderText("The scene's file has changed. Which one is to stay?");
+        alert->initOwner(&stage_);
+        alert->setOnHidden([this, then = std::move(then), raw = alert.get()](DialogEvent&) {
+            const std::optional<ButtonType> answer = raw->getResult();
+            if (answer == kMine)
+            {
+                later([this, then] {
+                    if (!session_.save({}, true)) { tell("The scene was not saved.", session_.log().entries().empty() ? std::string{} : session_.log().entries().back().message); }
+                    else if (then) { then(); }
+                });
+            }
+            else if (answer == kTheirs)
+            {
+                later([this, then] {
+                    session_.giveUpChanges();
+                    if (session_.openScene(session_.studio().getScenePath()) && then) { then(); }
+                });
+            }
+        });
+        dialog_ = alert;
+        alert->show();
     }
 
     void EditorWindow::saveAs(std::function<void()> then)

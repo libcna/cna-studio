@@ -19,6 +19,12 @@ namespace CNA::Studio
         // the two renderers have an asset slot the Content Browser can fill. `CNA.Tilemap`,
         // `CNA.SpriteAnimation`, `CNA.Tags`, `CNA.Layer` and `CNA.AudioListener` are components a
         // user adds *to* something rather than kinds of thing, so they are not rows here.
+        namespace Ids = BuiltinComponentIds;
+        using Preset = StudioEntityArchetype::Preset;
+        const auto size = [](float width, float height) { return Preset{Ids::kUiElement, "size", PropertyValue{StudioVector2{width, height}}}; };
+        const auto color = [](StudioColor value) { return Preset{Ids::kUiImage, "color", PropertyValue{value}}; };
+        const auto words = [](const char* text) { return Preset{Ids::kText, "text", PropertyValue{std::string{text}}}; };
+        const auto choice = [](const char* name) { return PropertyValue{PropertyValue::EnumValue{name}}; };
         static const std::vector<StudioEntityArchetype> kArchetypes = {
             {"empty", "Entity", {}, {}},
             {"camera", "Camera", {BuiltinComponentIds::kCamera}, {}},
@@ -52,6 +58,20 @@ namespace CNA::Studio
               {BuiltinComponentIds::kMeshRenderer, "castShadows", PropertyValue{false}}}},
             {"model", "Model", {BuiltinComponentIds::kModelRenderer}, {}},
             {"audio", "Audio Source", {BuiltinComponentIds::kAudioSource}, {}},
+            // What menus are made of. Each is one entity, so that its picture, its words and what it does are found together.
+            {"ui.panel", "Panel", {Ids::kUiElement, Ids::kUiImage}, {size(400, 300), color({25, 30, 42, 230})}},
+            {"ui.menu", "Menu", {Ids::kUiElement, Ids::kUiImage, Ids::kUiLayout},
+             {size(320, 360), color({25, 30, 42, 230}), {Ids::kUiLayout, "gather", choice("Middle")}, {Ids::kUiLayout, "padding", PropertyValue{StudioVector2{20.0f, 20.0f}}}}},
+            {"ui.button", "Button", {Ids::kUiElement, Ids::kUiImage, Ids::kUiButton, Ids::kText},
+             {size(240, 50), color({60, 78, 112, 255}), words("Button"), {Ids::kText, "alignment", choice("Center")}, {Ids::kText, "origin", choice("Middle")}}},
+            {"ui.label", "Label", {Ids::kUiElement, Ids::kText},
+             {size(240, 40), words("Label"), {Ids::kText, "alignment", choice("Center")}, {Ids::kText, "origin", choice("Middle")}}},
+            {"ui.image", "Image", {Ids::kUiElement, Ids::kUiImage}, {size(128, 128)}},
+            {"ui.toggle", "Toggle", {Ids::kUiElement, Ids::kUiToggle, Ids::kText}, {size(240, 32), words("Toggle"), {Ids::kText, "origin", choice("Middle")}}},
+            {"ui.slider", "Slider", {Ids::kUiElement, Ids::kUiSlider}, {size(240, 28)}},
+            {"ui.progress", "Progress Bar", {Ids::kUiElement, Ids::kUiProgress}, {size(240, 20)}},
+            {"ui.input", "Text Input", {Ids::kUiElement, Ids::kUiImage, Ids::kUiTextInput, Ids::kText},
+             {size(280, 44), color({25, 30, 42, 255}), words("Write here"), {Ids::kText, "origin", choice("Middle")}}},
         };
         return kArchetypes;
     }
@@ -106,7 +126,7 @@ namespace CNA::Studio
             transform->setProperty("rotation", quaternionFromEulerDegrees({-26.0f, 0.0f, 0.0f}));
         }
         else if (StudioComponent* text = entity.findComponent(BuiltinComponentIds::kText);
-                 text != nullptr && entity.findComponent(BuiltinComponentIds::kOnScreen) == nullptr)
+                 text != nullptr && entity.findComponent(BuiltinComponentIds::kOnScreen) == nullptr && entity.findComponent(BuiltinComponentIds::kUiElement) == nullptr)
         {
             text->setProperty("size", PropertyValue{0.5f});  // Half a metre, not 24.
         }

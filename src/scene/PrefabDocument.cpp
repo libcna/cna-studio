@@ -226,7 +226,7 @@ namespace CNA::Studio
         // written, so a crash inside that window loses it -- and this is exactly the file the
         // crash-recovery snapshot was written safely to protect.
         const StudioFileWriteResult wrote =
-            studioWriteFileAtomically(path, Json::write(toJson(), true));
+            studioWriteFileAtomically(path, Json::write(toJson(), true), StudioWriteCare::Durable);
         if (!wrote.succeeded)
         {
             if (errorMessage != nullptr) { *errorMessage = wrote.error; }

@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "values": {
+    "time": 51.200002670288086,
+    "cell.shore": true,
+    "met": true,
+    "can": true,
+    "cell.keeper": true,
+    "arrival": "From Island",
+    "scene": "Scenes/Cave.cnascene"
+  }
+}
+

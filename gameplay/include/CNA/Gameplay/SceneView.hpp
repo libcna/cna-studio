@@ -87,6 +87,8 @@ namespace CNA::Gameplay
         float layerDepth = 0.0f;
         const Text* text = nullptr;      ///< With `layout`: draw these characters, not the quad.
         TextLayout layout;
+        bool plain = false;              ///< Without a picture: only `tint`.
+        std::optional<std::array<Vector3, 2>> cut;  ///< Of a text: nothing left of or above the first, right of or below the second.
         const ParticleEmitter* emitter = nullptr;  ///< Draw its particles instead; the corners are where it is.
     };
 
@@ -105,7 +107,9 @@ namespace CNA::Gameplay
      */
     [[nodiscard]] std::vector<SpriteQuad> spriteQuads(const World& world, const TextureSizeProvider& sizes, const TextLayoutProvider& texts = {});
 
-    /** @brief What `OnScreen` puts on a window of the given width / height, as screenCamera() sees it. */
+    /** @brief The elements of the interface, in the order they are drawn; see `Ui.hpp`. */
+    [[nodiscard]] std::vector<SpriteQuad> uiQuads(const World& world, float aspectRatio, const TextureSizeProvider& sizes, const TextLayoutProvider& texts = {});
+    /** @brief What `OnScreen` puts on a window of the given width / height, and the interface over it, as screenCamera() sees them. */
     [[nodiscard]] std::vector<SpriteQuad> screenQuads(const World& world, float aspectRatio, const TextureSizeProvider& sizes, const TextLayoutProvider& texts = {});
     [[nodiscard]] ViewCamera screenCamera(float aspectRatio);
     /** @return The nearest OnScreen that is on, of @p entity or what it is in. */
@@ -138,6 +142,7 @@ namespace CNA::Gameplay
         float range = 0.0f;
         float innerAngle = 0.0f;  ///< Half-angles in radians.
         float outerAngle = 0.0f;
+        float drawDistance = 0.0f;  ///< Of the camera; 0: always.
     };
     [[nodiscard]] std::vector<ViewLight> collectLights(const World& world);
 }

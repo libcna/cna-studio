@@ -18,7 +18,7 @@ apt install g++ git ninja-build pkg-config zlib1g-dev libzstd-dev libfreetype-de
 ```bash
 tools/fetch-dependencies.sh
 cmake -S . -B build -G Ninja -DCNA_STUDIO_WITH_CNA=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo
-cmake --build build --parallel 3
+cmake --build build --parallel 4
 cmake --build build --target cna-game-sdk
 build/cna-studio-editor
 ```

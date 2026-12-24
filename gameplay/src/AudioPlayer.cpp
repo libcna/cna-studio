@@ -24,7 +24,11 @@ namespace CNA::Gameplay
             std::uint32_t stops = 0;
             bool seen = false;
             bool started = false;
+            Uuid clip;
+            bool loops = false;
         };
+        /** @brief What plays on when the scene changes, until the next one has said whether it plays the same. */
+        std::unordered_map<Uuid, CnaEngine::Audio::VoiceId> carried;
 
         const Studio::AssetDatabase& assets;
         // Declared before the voices that use them, so destroyed after.
@@ -70,7 +74,16 @@ namespace CNA::Gameplay
             options.pitch = std::clamp(source.pitch, -1.0f, 1.0f);
             options.pan = std::clamp(source.pan, -1.0f, 1.0f);
             options.loop = source.loop;
+            options.category = source.group;
             if (source.is3D) { options.position = toXna(toRender(world, source.entity().transform().worldPosition())); }
+            playing.clip = source.clip.id;
+            playing.loops = source.loop && !source.is3D;
+            if (const auto same = carried.find(source.clip.id); same != carried.end() && source.loop && !source.is3D)
+            {
+                playing.voice = same->second;
+                carried.erase(same);
+                return;
+            }
             playing.voice = sounds.Play(*sound, options);
         }
     };
@@ -93,6 +106,13 @@ namespace CNA::Gameplay
             listener.up = toXna(toRender(world, ears->transform().up()));
         }
         self.sounds.SetListener(listener);
+
+        // The player's volumes, by the groups in use.
+        const Progress& settings = world.settings();
+        self.sounds.SetMasterVolume(std::clamp(static_cast<float>(settings.number("volume", 1.0)), 0.0f, 1.0f));
+        world.each<AudioSource>([&](const AudioSource& source) {
+            self.sounds.SetCategoryVolume(source.group, std::clamp(static_cast<float>(settings.number("volume." + source.group, 1.0)), 0.0f, 1.0f));
+        });
 
         for (auto& [source, playing] : self.sources) { playing.seen = false; }
         world.each<AudioSource>([&](AudioSource& source) {
@@ -125,11 +145,26 @@ namespace CNA::Gameplay
             if (entry.second.voice != 0) { self.sounds.Stop(entry.second.voice); }
             return true;
         });
+        for (const auto& [clip, voice] : std::exchange(self.carried, {})) { self.sounds.Stop(voice); }
         self.sounds.Update(seconds);
         if (self.sounds.State() == CnaEngine::Audio::AudioState::Silent) { self.problem("no sound: " + self.sounds.SilentReason()); }
     }
 
-    void AudioPlayer::stopAll() { impl_->sounds.StopAll(); impl_->sources.clear(); }
+    void AudioPlayer::stopAll() { impl_->sounds.StopAll(); impl_->sources.clear(); impl_->carried.clear(); }
+
+    void AudioPlayer::changeScene(const World& next)
+    {
+        // The old sources are gone: only what was noted of them can be used. Music that the next scene
+        // begins with as well does not begin anew.
+        std::unordered_set<Uuid> wanted;
+        next.each<AudioSource>([&](const AudioSource& source) { if (source.playOnAwake && source.loop && !source.is3D) { wanted.insert(source.clip.id); } });
+        for (const auto& [source, playing] : impl_->sources)
+        {
+            if (playing.voice == 0) { continue; }
+            if (!playing.loops || !wanted.contains(playing.clip) || !impl_->carried.emplace(playing.clip, playing.voice).second) { impl_->sounds.Stop(playing.voice); }
+        }
+        impl_->sources.clear();
+    }
     void AudioPlayer::setPaused(bool paused) { impl_->sounds.SetMuted(paused); }
 
     void AudioPlayer::preview(const Uuid& clip, float volume, float pitch, float pan)

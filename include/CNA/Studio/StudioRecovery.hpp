@@ -79,9 +79,16 @@ namespace CNA::Studio
          * the alternative reading of the state is that the last session ended without saving, and
          * either way there is work on disk that the document in front of the user does not have.
          *
+         * That of the open scene comes first, else the newest one of the project.
          * @return True when something was found and is now being offered.
          */
         bool scan();
+
+        /**
+         * @brief What is offered, for the question: how old it is, whose file it belongs to, and
+         *        whether that file was written later. Empty when nothing is.
+         */
+        [[nodiscard]] std::string describe() const;
 
         /** @brief Whether work from a previous session is waiting to be recovered or discarded. */
         [[nodiscard]] bool hasRecoverable() const { return recoverable_.has_value(); }
@@ -95,6 +102,7 @@ namespace CNA::Studio
         /**
          * @brief Loads the waiting snapshot into the open scene.
          *
+         * It belongs to the file it came from, which need not be the one that is open.
          * The file on disk is left alone and the history is cleared and marked unsaved, because the
          * recovered document has never been written anywhere — saying otherwise would let the user
          * close the editor believing it had.
@@ -107,7 +115,7 @@ namespace CNA::Studio
         bool recover();
 
         /**
-         * @brief Throws the waiting snapshot away.
+         * @brief Throws the waiting snapshot away, and offers the next one of the project if there is any.
          * @return True when there was one.
          */
         bool discard();
@@ -123,7 +131,11 @@ namespace CNA::Studio
          */
         void update(double deltaSeconds);
 
-        /** @brief Drops the snapshot for the open scene, e.g. because it has just been saved. */
+        /**
+         * @brief Drops the snapshot for the open scene, because it was saved or given up by the user.
+         *
+         * Not one of an earlier session that still waits for an answer.
+         */
         void discardForCurrentScene();
 
         /** @brief The store, for a host that needs to point at its directory. */
@@ -144,8 +156,8 @@ namespace CNA::Studio
 
         std::optional<RecoverySnapshot> recoverable_;
 
-        /** @brief Whether this session has a snapshot of its own on disk. */
-        bool written_ = false;
+        /** @brief The scene this session has a snapshot of on disk. */
+        Uuid written_;
 
         /** @brief Whether the "autosave is suspended" warning has already been said. */
         bool suspensionReported_ = false;

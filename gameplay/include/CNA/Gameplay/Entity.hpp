@@ -93,6 +93,13 @@ namespace CNA::Gameplay
         }
 
         [[nodiscard]] Studio::WorldTransform world() const;
+        /**
+         * @brief Where it is in an entity above it, as if that one stood unturned at the origin with the scale it has.
+         *
+         * Found from the places of the entities between the two, so it is the same wherever in the world they are.
+         * The difference of two places in the world is not: far from the origin it wavers by a hair with every step.
+         */
+        [[nodiscard]] Studio::WorldTransform within(const Entity& above) const;
         [[nodiscard]] Vector3 worldPosition() const { return world().position; }
         void setWorldPosition(const Vector3& position);
 

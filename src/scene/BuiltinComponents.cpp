@@ -105,7 +105,9 @@ namespace CNA::Studio
             layerDepth.minimum = 0.0;
             layerDepth.maximum = 1.0;
             descriptor.properties = {std::move(text), std::move(font), std::move(size), makeProperty("color", "Color", PropertyType::Color, PropertyValue{StudioColor{}}),
-                                     std::move(alignment), std::move(origin), std::move(layerDepth)};
+                                     std::move(alignment), std::move(origin), std::move(layerDepth),
+                                     makeProperty("width", "Width", PropertyType::Float, PropertyValue{0.0f},
+                                                  "Longer lines go on in the next one. 0 ends a line only where you do. In an interface element its box is the width.")};
             return descriptor;
         }
 
@@ -121,6 +123,72 @@ namespace CNA::Studio
             anchor.enumOptions = {"TopLeft", "Top", "TopRight", "Left", "Center", "Right", "BottomLeft", "Bottom", "BottomRight"};
             descriptor.properties = {std::move(anchor)};
             return descriptor;
+        }
+
+        /** @brief What menus are made of; see `CNA/Gameplay/Ui.hpp`. */
+        std::vector<ComponentDescriptor> makeInterface()
+        {
+            const auto color = [](const char* name, const char* label, StudioColor value, const char* tip = "") { return makeProperty(name, label, PropertyType::Color, PropertyValue{value}, tip); };
+            const auto choice = [](const char* name, const char* label, std::vector<std::string> options, const char* chosen, const char* tip = "") {
+                PropertyDescriptor property = makeProperty(name, label, PropertyType::Enum, PropertyValue{PropertyValue::EnumValue{chosen}}, tip);
+                property.enumOptions = std::move(options);
+                return property;
+            };
+            const auto whole = [](const char* name, const char* label, int value, double low, double high, const char* tip = "") {
+                PropertyDescriptor property = makeProperty(name, label, PropertyType::Integer, PropertyValue{value}, tip);
+                property.minimum = low;
+                property.maximum = high;
+                return property;
+            };
+            const auto usable = [] { return makeProperty("interactable", "Interactable", PropertyType::Boolean, PropertyValue{true}, "Whether the player can use it now."); };
+            const auto make = [](const char* id, const char* name, std::vector<PropertyDescriptor> properties) {
+                ComponentDescriptor descriptor;
+                descriptor.typeId = id;
+                descriptor.displayName = name;
+                descriptor.category = "Interface";
+                descriptor.properties = std::move(properties);
+                return descriptor;
+            };
+            const StudioColor dark{50, 60, 80, 255}, blue{120, 160, 220, 255}, green{120, 200, 130, 255};
+            PropertyDescriptor texture = makeProperty("texture", "Texture", PropertyType::AssetReference, PropertyValue{PropertyValue::AssetReference{}}, "Without one it is a plain box.");
+            texture.assetType = "Texture2D";
+            return {
+                make(BuiltinComponentIds::kUiElement, "Interface Element",
+                     {makeProperty("size", "Size", PropertyType::Vector2, PropertyValue{StudioVector2{200.0f, 50.0f}}, "The window counts as 720 units high whatever its size."),
+                      choice("anchor", "Anchor", {"TopLeft", "Top", "TopRight", "Left", "Center", "Right", "BottomLeft", "Bottom", "BottomRight"}, "Center",
+                             "The point of its box that lies on the same point of the element around it, or of the window. Its position moves it from there."),
+                      choice("stretch", "Stretch", {"None", "Width", "Height", "Both"}, "None", "As wide or as high as what it is in."),
+                      makeProperty("margin", "Margin", PropertyType::Vector2, PropertyValue{StudioVector2{}}, "What is left free on either side where it stretches."),
+                      makeProperty("focused", "Focused", PropertyType::Boolean, PropertyValue{false},
+                                   "Has the arrow keys and the gamepad as soon as it appears. For the first button of a menu.")}),
+                make(BuiltinComponentIds::kUiLayout, "Interface Layout",
+                     {choice("direction", "Direction", {"Column", "Row", "Grid"}, "Column", "How the elements inside follow each other. Their own positions do not count."),
+                      choice("gather", "Gather", {"Begin", "Middle", "End"}, "Begin", "Where they stand when there is more room than they need."),
+                      makeProperty("spacing", "Spacing", PropertyType::Float, PropertyValue{10.0f}),
+                      makeProperty("padding", "Padding", PropertyType::Vector2, PropertyValue{StudioVector2{10.0f, 10.0f}}),
+                      whole("columns", "Columns", 3, 1, 100, "Of a grid."),
+                      makeProperty("scrolls", "Scrolls", PropertyType::Boolean, PropertyValue{false}, "Shows only what fits; the wheel and the focus move the rest. Not for a row.")}),
+                make(BuiltinComponentIds::kUiImage, "Interface Image",
+                     {std::move(texture), color("color", "Color", StudioColor{}, "Multiplied into the picture."),
+                      whole("border", "Border", 0, 0, 1024, "So many pixels of the picture along its edges keep their size when the box is larger."),
+                      makeProperty("keepShape", "Keep Shape", PropertyType::Boolean, PropertyValue{false}, "Rather smaller than the box than out of proportion.")}),
+                make(BuiltinComponentIds::kUiButton, "Button",
+                     {usable(), color("highlighted", "Highlighted", blue, "Takes the place of the image's colour."), color("pressed", "Pressed", {70, 110, 170, 255}),
+                      color("disabled", "Disabled", {90, 90, 90, 160}),
+                      makeProperty("opens", "Opens Scene", PropertyType::String, PropertyValue{std::string{}}, "Such as Scenes/Level1.cnascene. Needs no code.")}),
+                make(BuiltinComponentIds::kUiToggle, "Toggle",
+                     {makeProperty("on", "On", PropertyType::Boolean, PropertyValue{false}), usable(), color("box", "Box", dark), color("mark", "Mark", green)}),
+                make(BuiltinComponentIds::kUiSlider, "Slider",
+                     {makeProperty("value", "Value", PropertyType::Float, PropertyValue{0.5f}), makeProperty("minimum", "Minimum", PropertyType::Float, PropertyValue{0.0f}),
+                      makeProperty("maximum", "Maximum", PropertyType::Float, PropertyValue{1.0f}), makeProperty("step", "Step", PropertyType::Float, PropertyValue{0.0f}, "0 allows any value."),
+                      usable(), color("track", "Track", dark), color("fill", "Fill", blue), color("handle", "Handle", StudioColor{})}),
+                make(BuiltinComponentIds::kUiProgress, "Progress Bar",
+                     {makeProperty("value", "Value", PropertyType::Float, PropertyValue{1.0f}), makeProperty("maximum", "Maximum", PropertyType::Float, PropertyValue{1.0f}),
+                      color("background", "Background", dark), color("fill", "Fill", green)}),
+                make(BuiltinComponentIds::kUiTextInput, "Text Input",
+                     {makeProperty("value", "Value", PropertyType::String, PropertyValue{std::string{}}, "What the player wrote. The words of the Text beside it are the hint while this is empty."),
+                      whole("maximumLength", "Maximum Length", 32, 1, 100000, "In characters."), usable()}),
+            };
         }
 
         ComponentDescriptor makeCamera()
@@ -193,6 +261,8 @@ namespace CNA::Studio
                 std::move(pitch),
                 makeProperty("is3D", "3D Positioned", PropertyType::Boolean, PropertyValue{false},
                              "When set, the source is positioned by its Transform via AudioEmitter."),
+                makeProperty("group", "Group", PropertyType::String, PropertyValue{std::string{"Sounds"}},
+                             "Which of the player's volumes counts, such as Music. A game sets them in its settings."),
             };
             descriptor.unique = false;
             return descriptor;
@@ -239,12 +309,20 @@ namespace CNA::Studio
             materials.elementType = PropertyType::Structure;
             materials.structureFields = {std::move(part), std::move(partMaterial)};
 
+            PropertyDescriptor farModel = makeProperty("farModel", "Far Model", PropertyType::AssetReference, PropertyValue{PropertyValue::AssetReference{}},
+                                                       "A simpler model that is drawn in its place when it is far.");
+            farModel.assetType = "Model";
+
             descriptor.properties = {
                 std::move(model),
                 std::move(material),
                 std::move(materials),
                 makeProperty("castShadows", "Cast Shadows", PropertyType::Boolean, PropertyValue{true}),
                 makeProperty("receiveShadows", "Receive Shadows", PropertyType::Boolean, PropertyValue{true}),
+                makeProperty("drawDistance", "Draw Distance", PropertyType::Float, PropertyValue{0.0},
+                             "Farther from the camera than this it is not drawn. 0 draws it always."),
+                std::move(farModel),
+                makeProperty("farDistance", "Far From", PropertyType::Float, PropertyValue{60.0}, "How far from the camera the Far Model takes its place."),
             };
             return descriptor;
         }
@@ -279,8 +357,12 @@ namespace CNA::Studio
             descriptor.typeId = BuiltinComponentIds::kModelAnimation;
             descriptor.displayName = "Model Animation";
             descriptor.category = "Rendering (3D)";
+            PropertyDescriptor movesFrom = makeProperty("movesFrom", "Animations From", PropertyType::AssetReference, PropertyValue{PropertyValue::AssetReference{}},
+                                                        "Another model whose animations this one plays: joints of the same names move alike.");
+            movesFrom.assetType = "Model";
             descriptor.properties = {
                 makeProperty("clip", "Animation", PropertyType::String, PropertyValue{std::string{}}, "By its name in the model's file. The first one when this is empty."),
+                movesFrom,
                 makeProperty("speed", "Speed", PropertyType::Float, PropertyValue{1.0f}, "2 is twice as fast, -1 backwards."),
                 makeProperty("loop", "Loop", PropertyType::Boolean, PropertyValue{true}),
                 makeProperty("playing", "Playing", PropertyType::Boolean, PropertyValue{true}),
@@ -297,6 +379,45 @@ namespace CNA::Studio
             descriptor.category = "Rendering (3D)";
             descriptor.properties = {makeProperty("joint", "Joint", PropertyType::String, PropertyValue{std::string{}},
                                                   "The joint of the parent's animated model that this entity is held by.")};
+            return descriptor;
+        }
+
+        ComponentDescriptor makeSceneInclude()
+        {
+            ComponentDescriptor descriptor;
+            descriptor.typeId = BuiltinComponentIds::kSceneInclude;
+            descriptor.displayName = "Scene Include";
+            descriptor.category = "Core";
+            descriptor.properties = {makeProperty("scene", "Scene", PropertyType::String, PropertyValue{std::string{}},
+                                                  "A scene of the project that is part of this one, such as \"Scenes/City.cnascene\".")};
+            return descriptor;
+        }
+
+        ComponentDescriptor makeSequence()
+        {
+            ComponentDescriptor descriptor;
+            descriptor.typeId = BuiltinComponentIds::kSequence;
+            descriptor.displayName = "Sequence";
+            descriptor.category = "Core";
+            descriptor.properties = {
+                makeProperty("script", "Script", PropertyType::String, PropertyValue{std::string{}},
+                             "A line for each thing that happens: wait 2, move Gate to GateOpen in 2, say \"Guard\" \"It is open.\""),
+                makeProperty("autoStart", "Start with the Scene", PropertyType::Boolean, PropertyValue{true}),
+            };
+            return descriptor;
+        }
+
+        ComponentDescriptor makeTrigger()
+        {
+            ComponentDescriptor descriptor;
+            descriptor.typeId = BuiltinComponentIds::kTrigger;
+            descriptor.displayName = "Trigger";
+            descriptor.category = "Core";
+            descriptor.properties = {
+                makeProperty("signal", "Signal", PropertyType::String, PropertyValue{std::string{}}, "What a Sequence's \"wait for\" waits for."),
+                makeProperty("tag", "Tag", PropertyType::String, PropertyValue{std::string{}}, "Only what has this tag counts. Empty: everything."),
+                makeProperty("once", "Once", PropertyType::Boolean, PropertyValue{false}, "It stays said when they have left."),
+            };
             return descriptor;
         }
 
@@ -418,9 +539,13 @@ namespace CNA::Studio
             descriptor.typeId = BuiltinComponentIds::kModelCollider;
             descriptor.displayName = "Model Collider";
             descriptor.category = "Physics";
+            PropertyDescriptor model = makeProperty("model", "Model", PropertyType::AssetReference, PropertyValue{PropertyValue::AssetReference{}},
+                                                    "One of simpler shapes, in place of the one that is seen. Without a Model Renderer it is all there is.");
+            model.assetType = "Model";
             descriptor.properties = colliderProperties({
                 makeProperty("convex", "Convex", PropertyType::Boolean, PropertyValue{false},
                              "A hull round the model that leaves out its hollows. What has a Rigid Body, a trigger, and everything in a 2D scene gets one anyway."),
+                std::move(model),
             });
             return descriptor;
         }
@@ -594,6 +719,8 @@ namespace CNA::Studio
                 std::move(range),
                 std::move(inner),
                 std::move(outer),
+                makeProperty("drawDistance", "Draw Distance", PropertyType::Float, PropertyValue{0.0f},
+                             "Farther from the camera than this it gives no light. 0: always."),
             };
             return descriptor;
         }
@@ -785,6 +912,7 @@ namespace CNA::Studio
         registry.registerComponent(makeSpriteRenderer());
         registry.registerComponent(makeText());
         registry.registerComponent(makeOnScreen());
+        for (ComponentDescriptor& descriptor : makeInterface()) { registry.registerComponent(std::move(descriptor)); }
         registry.registerComponent(makeCamera());
         registry.registerComponent(makeAudioSource());
         registry.registerComponent(makeAudioListener());
@@ -792,6 +920,9 @@ namespace CNA::Studio
         registry.registerComponent(makeMeshRenderer());
         registry.registerComponent(makeModelAnimation());
         registry.registerComponent(makeFollowJoint());
+        registry.registerComponent(makeSceneInclude());
+        registry.registerComponent(makeSequence());
+        registry.registerComponent(makeTrigger());
         registry.registerComponent(makeParticleEmitter());
         registry.registerComponent(makeBoxCollider());
         registry.registerComponent(makeSphereCollider());

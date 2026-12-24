@@ -55,6 +55,7 @@ namespace CNA::Gameplay
         if (std::string why = readJson(path, json); !why.empty()) { return why; }
         if (!json.isObject()) { return "'" + projectFile + "' is not a project"; }
         projectRoot_ = path.parent_path().generic_string();
+        scenes_ = sceneReaderFor(projectRoot_, types_);
         projectName_ = json["name"].asString(path.stem().generic_string());
         startupScene_ = json["startupScene"].asString();
         assetDirectory_ = json["assetDirectory"].asString("Assets");
@@ -64,6 +65,15 @@ namespace CNA::Gameplay
         for (const JsonValue& pair : json["separateLayers"].getElements())
         {
             if (pair.getElements().size() == 2) { separateLayers_.emplace_back(pair.getElements()[0].asString(), pair.getElements()[1].asString()); }
+        }
+
+        if (saveDirectory_.empty()) { saveDirectory_ = saveDirectory(projectName_); }
+        progress_ = std::make_shared<Progress>(saveDirectory_);
+        settings_ = std::make_shared<Progress>(saveDirectory_, "settings");
+        if (settings_->isSaved())
+        {
+            // Not a reason to refuse the game: it begins with the settings it was made with.
+            if (const std::string why = settings_->load(); !why.empty()) { report(LogLevel::Warning, "the settings were not read: " + why); }
         }
 
         for (const std::string& problem : types_->problems()) { report(LogLevel::Error, problem); }
@@ -100,6 +110,8 @@ namespace CNA::Gameplay
         const Studio::SceneLoadResult loaded = scene.loadFromFile(path.generic_string(), registry);
         if (!loaded.succeeded) { return "cannot load scene: " + loaded.errorMessage; }
 
+        // What is held stays held: a key that ended one scene is not pressed anew in the next.
+        Input input = world_ ? std::move(world_->input()) : Input{};
         world_.reset();
         world_ = std::make_unique<World>(types_, scene.getCoordinates());
         world_->setLogSink(log_);
@@ -108,8 +120,13 @@ namespace CNA::Gameplay
         world_->setModelProvider([this](const Uuid& id) { return models_ ? models_(id) : readModels_.get(assets_, id); });
         if (!layers_.empty()) { world_->setDefaultLayer(layers_.front()); }
         for (const auto& [one, other] : separateLayers_) { world_->setLayersCollide(one, other, false); }
-        world_->input().setMap(inputMap_);
+        input.setMap(inputMap_);
+        input.holdPointer(false);
+        world_->input() = std::move(input);
+        world_->keepValuesIn(progress_, settings_);
+        world_->applyBindings();
         world_->setPrefabFactory(prefabFactoryFor(assets_));
+        world_->setSceneReader(scenes_);
         const SceneInstance made = instantiateScene(*world_, scene);
         for (const SceneProblem& problem : made.problems)
         {
@@ -141,10 +158,22 @@ namespace CNA::Gameplay
         }
         world_->input().update(std::move(devices));
         world_->advance(elapsedSeconds);
-        if (const std::string next = world_->takeRequestedScene(); !next.empty())
+        const auto go = [this](const std::string& scene) { if (const std::string why = openScene(scene); !why.empty()) { report(LogLevel::Error, why); } };
+        if (std::string next = world_->takeRequestedScene(); !next.empty())
         {
-            if (const std::string why = openScene(next); !why.empty()) { report(LogLevel::Error, why); }
+            if (world_->requestedFade() > 0.0f) { if (!fade_ || fade_->opens) { fade_ = Fade{std::move(next), world_->requestedFade()}; } }
+            else { fade_.reset(); go(next); }
         }
+        if (!fade_) { return; }
+        fade_->passed += elapsedSeconds;
+        const float share = std::min(fade_->passed / fade_->seconds, 1.0f);
+        world_->setCurtain(fade_->opens ? 1.0f - share : share);
+        if (share < 1.0f) { return; }
+        if (fade_->opens) { fade_.reset(); return; }
+        go(fade_->scene);
+        fade_->opens = true;
+        fade_->passed = 0.0f;
+        world_->setCurtain(1.0f);
     }
 
     StudioMessage PlaySession::readyMessage(const std::string& renderer) const

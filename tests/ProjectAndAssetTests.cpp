@@ -1854,6 +1854,25 @@ CNA_STUDIO_TEST(ABuildSaysWhyItCannotRunBeforeItIsOffered)
     std::filesystem::remove_all(directory);
 }
 
+CNA_STUDIO_TEST(AProjectThatWasCopiedIsBuiltWhereItIsNow)
+{
+    // A project copied with its build directory brings a cache that CMake made elsewhere, and refuses.
+    const std::filesystem::path directory = makeScratchDirectory("buildmoved"), build = directory / "build" / "probe";
+    std::filesystem::create_directories(build / "CMakeFiles");
+    writeFile(build / "CMakeCache.txt", "CMAKE_CACHEFILE_DIR:INTERNAL=/somewhere/else/build/probe\nCMAKE_HOME_DIRECTORY:INTERNAL=/somewhere/else\n");
+    writeFile(build / "CMakeFiles" / "rules", "old");
+    writeFile(build / "game.o", "compiled");
+    CNA_STUDIO_EXPECT_EQ(forgetBuildMadeElsewhere(build.generic_string()), std::string{"/somewhere/else/build/probe"});
+    CNA_STUDIO_EXPECT(!std::filesystem::exists(build / "CMakeCache.txt") && !std::filesystem::exists(build / "CMakeFiles"));
+    // What was built stays; only what CMake wrote for the other place goes.
+    CNA_STUDIO_EXPECT(std::filesystem::exists(build / "game.o"));
+    // One that was made here is left alone, and so is a directory without any.
+    writeFile(build / "CMakeCache.txt", "CMAKE_CACHEFILE_DIR:INTERNAL=" + build.generic_string() + "\n");
+    CNA_STUDIO_EXPECT(forgetBuildMadeElsewhere(build.generic_string()).empty() && std::filesystem::exists(build / "CMakeCache.txt"));
+    CNA_STUDIO_EXPECT(forgetBuildMadeElsewhere((directory / "none").generic_string()).empty());
+    std::filesystem::remove_all(directory);
+}
+
 CNA_STUDIO_TEST(ABuildRunsItsStepsAndReportsTheOutcome)
 {
     const std::filesystem::path directory = makeScratchDirectory("buildrun");
@@ -2017,7 +2036,7 @@ CNA_STUDIO_TEST(SettingTheGridSnapUndoesAndReachesTheFile)
     CNA_STUDIO_EXPECT(command.isValid());
     command.execute();
     CNA_STUDIO_EXPECT_EQ(project.getGridSnap(), 16.0f);
-    CNA_STUDIO_EXPECT(command.wasSavedToDisk());
+    CNA_STUDIO_EXPECT(command.takeFailure().empty());
 
     // Written through rather than held in memory: the recovery snapshot holds the scene, not the
     // project, so a project change that never reached disk is one a crash loses entirely.

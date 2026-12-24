@@ -66,12 +66,17 @@ add_library(cna-gameplay-core STATIC
     src/PrimitiveMesh.cpp
     src/Collision.cpp
     src/Physics.cpp
+    src/Navigation.cpp
     src/Particles.cpp
     src/ModelAnimation.cpp
+    src/Sequence.cpp
     src/ComponentMetadata.cpp
     src/PlaySession.cpp
     src/SceneView.cpp
     src/Fonts.cpp
+    src/Ui.cpp
+    src/UiPicture.cpp
+    src/Progress.cpp
     src/EnvironmentLight.cpp)
 target_include_directories(cna-gameplay-core PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -146,6 +151,8 @@ if(CNA_STUDIO_WITH_CNA)
         cmake/CnaGameplayGame.cmake
         cmake/windows.cmake
         DESTINATION "${_cna_gameplay_package_dir}")
+    # Which revisions it was built from, for whoever has to find out why a game behaves otherwise elsewhere.
+    install(FILES "${CMAKE_BINARY_DIR}/dependencies.txt" DESTINATION "${CMAKE_INSTALL_DATADIR}/CnaGameplay")
     install(FILES "${CNA_STUDIO_SOURCE_ROOT}/LICENSE" DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/CnaGameplay")
     if(MINGW AND EXISTS /usr/share/doc/mingw-w64-common/copyright)
         install(FILES /usr/share/doc/mingw-w64-common/copyright DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/MinGW-w64")
@@ -181,8 +188,9 @@ if(CNA_STUDIO_WITH_CNA)
                 COMMAND "${CMAKE_COMMAND}" -S "${CMAKE_SOURCE_DIR}" -B "${CMAKE_BINARY_DIR}/${system}" -G Ninja
                     "-DCMAKE_TOOLCHAIN_FILE=${toolchain}" -DCMAKE_BUILD_TYPE=Release ${_launchers}
                     -DCNA_STUDIO_WITH_CNA=ON "-DCNA_STUDIO_CNA_ROOT=${CNA_STUDIO_CNA_ROOT}" "-DCNA_STUDIO_ENGINE_ROOT=${CNA_STUDIO_ENGINE_ROOT}"
-                    "-DCNA_STUDIO_JOLT_ROOT=${CNA_STUDIO_JOLT_ROOT}" "-DCNA_STUDIO_SDK_DIR=${CMAKE_BINARY_DIR}/sdk-${system}"
-                COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}/${system}" --parallel 3 --target cna-game-sdk
+                    "-DCNA_STUDIO_JOLT_ROOT=${CNA_STUDIO_JOLT_ROOT}" "-DCNA_STUDIO_REQUIRE_PINNED=${CNA_STUDIO_REQUIRE_PINNED}"
+                    "-DCNA_STUDIO_SDK_DIR=${CMAKE_BINARY_DIR}/sdk-${system}"
+                COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}/${system}" --parallel 4 --target cna-game-sdk
                 USES_TERMINAL
                 VERBATIM)
         endfunction()

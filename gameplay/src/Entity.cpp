@@ -33,6 +33,16 @@ namespace CNA::Gameplay
         return compose(parent != nullptr ? parent->transform().world() : Studio::WorldTransform{}, *this);
     }
 
+    Studio::WorldTransform Transform::within(const Entity& above) const
+    {
+        std::vector<const Transform*> chain;
+        for (const Entity* at = entity_; at != nullptr && at != &above; at = at->parent()) { chain.push_back(&at->transform()); }
+        Studio::WorldTransform inside;
+        inside.scale = above.transform().world().scale;
+        for (auto link = chain.rbegin(); link != chain.rend(); ++link) { inside = compose(inside, **link); }
+        return inside;
+    }
+
     void Transform::setWorldPosition(const Vector3& target)
     {
         const Entity* parent = entity_->parent();
@@ -111,6 +121,7 @@ namespace CNA::Gameplay
         added.entity_ = this;
         added.type_ = type != nullptr ? type : world_->types().find(typeid(added));
         components_.push_back(std::move(component));
+        ++world_->censusOf_;
         if (auto* behaviour = dynamic_cast<Behaviour*>(&added)) { world_->adopt(*behaviour); }
         return added;
     }

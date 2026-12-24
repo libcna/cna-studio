@@ -394,6 +394,24 @@ namespace CNA::Studio
                 "Add a 3D model renderer with no mesh yet.", C::Entity, StudioShortcut{});
         command("studio.entity.create.audio", "Create Audio Source",
                 "Add a sound the game can play from a place.", C::Entity, StudioShortcut{});
+        command("studio.entity.create.ui.panel", "Create Panel",
+                "Add a box on the window that other elements of the interface can lie in.", C::Entity, StudioShortcut{});
+        command("studio.entity.create.ui.menu", "Create Menu",
+                "Add a box that puts the elements inside it below each other.", C::Entity, StudioShortcut{});
+        command("studio.entity.create.ui.button", "Create Button",
+                "Add a button for mouse, keys and gamepad.", C::Entity, StudioShortcut{});
+        command("studio.entity.create.ui.label", "Create Label",
+                "Add words of the interface.", C::Entity, StudioShortcut{});
+        command("studio.entity.create.ui.image", "Create Image",
+                "Add a picture of the interface.", C::Entity, StudioShortcut{});
+        command("studio.entity.create.ui.toggle", "Create Toggle",
+                "Add a box to tick.", C::Entity, StudioShortcut{});
+        command("studio.entity.create.ui.slider", "Create Slider",
+                "Add a slider, for a volume.", C::Entity, StudioShortcut{});
+        command("studio.entity.create.ui.progress", "Create Progress Bar",
+                "Add a bar that shows how much there is.", C::Entity, StudioShortcut{});
+        command("studio.entity.create.ui.input", "Create Text Input",
+                "Add a line the player can write.", C::Entity, StudioShortcut{});
 
         // Parenting from the viewport (`plan.md` STUDIO-12010). Unbound, for the reason the six
         // standard views are: there is no chord every editor agrees on -- Unreal's Ctrl+P and

@@ -56,6 +56,13 @@ namespace CNA::Studio::Editor
         std::string line;
     };
 
+    /** @brief Source text that was not saved when Studio ended. */
+    struct UnsavedCode
+    {
+        std::int64_t savedAtSeconds = 0;
+        std::vector<std::pair<std::string, std::string>> files;  ///< Each as the project names it, and its bytes.
+    };
+
     class CodeWorkspace
     {
     public:
@@ -116,6 +123,16 @@ namespace CNA::Studio::Editor
         /** @brief Where breakpoints are kept from one run to the next; nowhere when it is empty. */
         std::string breakpointFile;
 
+        /**
+         * @brief Unsaved text an earlier run of Studio left for this project, or nothing.
+         *
+         * While files are modified their text is written beside the scenes' snapshots, as often as those.
+         */
+        [[nodiscard]] const std::optional<UnsavedCode>& unsavedCode() const { return unsaved_; }
+        /** @brief Opens those files with the text they had. They stay modified, and undo leads to what is saved. */
+        void recoverCode();
+        void discardUnsavedCode();
+
         /** @brief Used instead of looking for clangd; "-" for none. */
         std::string serverExecutable;
 
@@ -127,6 +144,9 @@ namespace CNA::Studio::Editor
         void lookOutside();
         void readBreakpoints();
         void keepBreakpoints();
+        [[nodiscard]] std::filesystem::path unsavedFile() const;
+        void readUnsaved();
+        void keepUnsaved();
         [[nodiscard]] std::filesystem::path root() const;
         [[nodiscard]] CodeFile* find(const std::string& absolute) const;
 
@@ -143,6 +163,10 @@ namespace CNA::Studio::Editor
         std::string compileCommands_;   ///< What the server was started with.
         std::filesystem::file_time_type commandsWritten_;
         std::uint64_t revision_ = 1;
+        std::optional<UnsavedCode> unsaved_;
+        std::vector<std::pair<const CodeFile*, std::int64_t>> unsavedKept_;  ///< What the file on disk holds: which texts, and which state of each.
+        std::chrono::steady_clock::time_point nextKeep_;
+        bool unsavedFailed_ = false;
         std::chrono::steady_clock::time_point nextLook_;
     };
 }

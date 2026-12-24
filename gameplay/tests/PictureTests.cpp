@@ -14,6 +14,8 @@
 #include "CNA/Studio/Core/Json.hpp"
 
 #include "AnimatedModel.hpp"
+#include <array>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -94,22 +96,22 @@ namespace
     struct Rgb { int r, g, b; };
 
     /** @brief A picture of 32 x 16 pixels, every column in its colour. @return Its asset id. */
-    std::string columns(const std::function<Rgb(int)>& colourOf, const std::string& settings = {})
+    std::string columns(const std::function<Rgb(int)>& colourOf, const std::string& settings = {}, int wide = 32)
     {
         const std::string id = newId(), file = "Textures/" + id + ".bmp";
         std::string data(54, '\0');
         const auto put = [&data](std::size_t at, unsigned value) { for (int i = 0; i < 4; ++i) { data[at + static_cast<std::size_t>(i)] = static_cast<char>(value >> (8 * i)); } };
         data[0] = 'B';
         data[1] = 'M';
-        put(2, 54 + 32 * 16 * 3);
+        put(2, static_cast<unsigned>(54 + wide * 16 * 3));
         put(10, 54);
         put(14, 40);
-        put(18, 32);
+        put(18, static_cast<unsigned>(wide));
         put(22, 16);
         put(26, 1 | 24 << 16);
-        for (int i = 0; i < 32 * 16; ++i)
+        for (int i = 0; i < wide * 16; ++i)
         {
-            const Rgb colour = colourOf(i % 32);
+            const Rgb colour = colourOf(i % wide);
             for (const int channel : {colour.b, colour.g, colour.r}) { data += static_cast<char>(channel); }
         }
         std::ofstream{work / "Assets" / file, std::ios::binary} << data;
@@ -369,6 +371,67 @@ int main(int argc, char** argv)
     const Rgb mirror = pixel(draw("sky-mirror", true, perspective() + block(back, metal), 2, under(dayMap)), 80, 60), below = pixel(draw("sky-mirror-down", true, perspective() + block(forth, metal), 2, under(dayMap)), 80, 60);
     expect(mirror.r > 230 && below.r < 25, "metal reflects what is there: " + tell(mirror) + " above, " + tell(below) + " below");
 
+    // A model's own pictures: beside it, named from where it lies, and inside its file. The plane shows them side by side.
+    {
+        const std::string beside = picture({255, 0, 0}, {0, 0, 255});
+        std::ifstream bmp{work / "Assets/Textures" / (beside + ".bmp"), std::ios::binary};
+        const std::string bytes{std::istreambuf_iterator<char>{bmp}, {}};
+        std::string data;
+        const auto put = [&data](const auto& values) { data.append(reinterpret_cast<const char*>(values.data()), sizeof values); };
+        put(std::array<float, 12>{-40, -30, 0, 40, -30, 0, 40, 30, 0, -40, 30, 0});
+        put(std::array<float, 12>{0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1});
+        put(std::array<float, 8>{0, 1, 1, 1, 1, 0, 0, 0});
+        put(std::array<std::uint16_t, 6>{0, 1, 2, 0, 2, 3});
+        const std::size_t geometry = data.size();
+        data += bytes;
+        fs::create_directories(work / "Assets/Models/Own");
+        std::ofstream{work / "Assets/Models/Own/Own.bin", std::ios::binary} << data;
+        const auto plane = [&](const std::string& file, const std::string& image, const std::string& more = {}) {
+            std::ofstream{work / "Assets/Models/Own" / (file + ".gltf")} << R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0}]}],)"
+                << R"("materials":[{)" << more << R"("pbrMetallicRoughness":{"metallicFactor":0,"baseColorTexture":{"index":0}}}],"textures":[{"source":0}],"images":[)" << image << R"(],"buffers":[{"byteLength":)" << data.size() << R"(,"uri":"Own.bin"}],)"
+                << R"("bufferViews":[{"buffer":0,"byteLength":48},{"buffer":0,"byteOffset":48,"byteLength":48},{"buffer":0,"byteOffset":96,"byteLength":32},{"buffer":0,"byteOffset":128,"byteLength":12},{"buffer":0,"byteOffset":)" << geometry << R"(,"byteLength":)" << bytes.size() << R"(}],)"
+                << R"("accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-40,-30,0],"max":[40,30,0]},{"bufferView":1,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":2,"componentType":5126,"count":4,"type":"VEC2"},{"bufferView":3,"componentType":5123,"count":6,"type":"SCALAR"}]})";
+            const std::string id = newId();
+            asset("Models/Own/" + file + ".gltf", id, "Model", "CNA.ModelImporter");
+            return id;
+        };
+        for (const auto& [name, id] : {std::pair{std::string{"beside"}, plane("beside", R"({"uri":"../../Textures/)" + beside + R"(.bmp"})")}, {std::string{"inside"}, plane("inside", R"({"bufferView":4,"mimeType":"image/bmp"})")}})
+        {
+            const StudioDecodedImage own = draw("own-" + name, true, camera(triple(0, 0, 100), 60) + entity(triple(0, 0, 0), kUpright, "[1,1,1]", "\"CNA.ModelRenderer\":{\"model\":\"" + id + "\"}"), 2, "\"ambientColor\":[255,255,255,255]");
+            const auto left = pixel(own, 50, 60), right = pixel(own, 110, 60);
+            expect(left.r > left.b + 60 && right.b > right.r + 60, "a picture " + name + " the model is on it: " + tell(left) + " and " + tell(right));
+        }
+
+        // The same plane with its back to the camera. It has one side unless its material says two, and
+        // then the picture is seen from behind: its red half on the right. The background is blue, so
+        // the other half is green here.
+        const std::string image = R"({"uri":"../../Textures/)" + picture({255, 0, 0}, {0, 255, 0}) + R"(.bmp"})";
+        const auto fromBehind = [&](const std::string& name, const std::string& id, const char* turned = "[0,1,0,0]") {
+            return draw(name, true, camera(triple(0, 0, 100), 60) + entity(triple(0, 0, 0), turned, "[1,1,1]", "\"CNA.ModelRenderer\":{\"model\":\"" + id + "\"}"), 2,
+                        "\"ambientColor\":[255,255,255,255]");
+        };
+        const StudioDecodedImage gone = fromBehind("one-sided", plane("one", image));
+        expect(pixel(gone, 50, 60).r < 5 && pixel(gone, 110, 60).r < 5, "a surface is not seen from behind: " + tell(pixel(gone, 50, 60)) + " and " + tell(pixel(gone, 110, 60)));
+        const StudioDecodedImage there = fromBehind("two-sided", plane("two", image, R"("doubleSided":true,)"));
+        expect(pixel(there, 110, 60).r > pixel(there, 110, 60).g + 60 && pixel(there, 50, 60).g > pixel(there, 50, 60).r + 60,
+               "unless its material has two sides: " + tell(pixel(there, 50, 60)) + " and " + tell(pixel(there, 110, 60)));
+        // Under light that comes evenly from everywhere its back is as bright as its front, and its front as
+        // that of a surface with one side. It was not: the front was lit as if it looked away.
+        const Rgb front = pixel(fromBehind("two-sided-front", plane("two-front", image, R"("doubleSided":true,)"), kUpright), 50, 60);
+        const Rgb plain = pixel(fromBehind("one-sided-front", plane("one-front", image), kUpright), 50, 60);
+        expect(front.r > 60 && std::abs(front.r - plain.r) <= 4 && std::abs(front.r - pixel(there, 110, 60).r) <= 4,
+               "and both its sides are lit as a front is: " + tell(plain) + " with one side, " + tell(front) + " in front, " + tell(pixel(there, 110, 60)) + " behind");
+        // A material of the project says it with the same word. A plane lies flat and looks up; turned
+        // to look away from the camera it is seen only so.
+        const auto away = [&](const std::string& name, const std::string& fields) {
+            return draw(name, true, camera(triple(0, 0, 100), 60)
+                                        + entity(triple(0, 0, 0), "[-0.7071068,0,0,0.7071068]", triple(160, 1, 160),
+                                                 "\"CNA.MeshRenderer\":{\"shape\":\"Plane\",\"color\":[255,255,255,255],\"material\":\"" + material("\"diffuseColor\":[0,0,0],\"emissiveColor\":[1,0,0]" + fields) + "\"}"));
+        };
+        expect(pixel(away("material-one-sided", ""), 80, 60).r < 5, "nor is a shape with a material of the project");
+        expect(pixel(away("material-two-sided", ",\"doubleSided\":true"), 80, 60).r > 200, "unless that one has two sides");
+    }
+
     // Text in the scene and on the window. An "I" of 100 units is a bar, and its box tells where.
     fs::create_directories(work / "Assets/Fonts");
     fs::copy_file(CNA_STUDIO_SOURCE_ROOT "/third_party/fonts/IBMPlexSans-Regular.ttf", work / "Assets/Fonts/Plex.ttf");
@@ -406,6 +469,50 @@ int main(int argc, char** argv)
     int upper = 0, lower = 0;
     for (int x = 0; x < kWidth; ++x) { for (int y = 0; y < kHeight; ++y) { if (at(lines, x, y) >= 128) { ++(y < 62 ? upper : lower); } } }
     expect(upper > 200 && lower > 150 && all.left < 20 && all.right > 90, "a text has lines, and letters beyond ASCII: " + std::to_string(upper) + " and " + std::to_string(lower) + " pixels");
+
+    // The interface. The window counts 960 x 720 here, so 6 are a pixel.
+    for (const bool yUp : {true, false})
+    {
+        const std::string in = yUp ? " (+Y up)" : " (+Y down)", suffix = yUp ? "up" : "down", eye = camera(triple(5000, 0, yUp ? 100 : -100), 120);
+        const auto element = [](const std::string& size, const std::string& more, const std::string& parent = {}) {
+            std::string made = entity(triple(0, 0, 0), kUpright, "[1,1,1]", "\"CNA.UiElement\":{\"size\":" + size + "}" + more);
+            if (!parent.empty()) { made.insert(made.find(",\"name\""), ",\"parent\":\"" + parent + "\""); }
+            return made;
+        };
+        // Eight of the picture's 32 columns are its edge on each side. They stay so narrow when the panel is a hundred pixels wide.
+        const std::string frame = columns([](int x) { return x < 8 ? Rgb{255, 0, 0} : x < 24 ? Rgb{0, 255, 0} : Rgb{255, 255, 0}; });
+        const StudioDecodedImage panel = draw("ui-panel-" + suffix, yUp, eye + element("[600,360]", ",\"CNA.UiImage\":{\"texture\":\"" + frame + "\",\"border\":8}"));
+        const Rgb edge = pixel(panel, 30, 60), inside = pixel(panel, 34, 60), far = pixel(panel, 126, 60), other = pixel(panel, 129, 60), beside = pixel(panel, 26, 60);
+        expect(edge.r > 200 && edge.g < 60 && inside.g > 200 && inside.r < 60 && far.g > 200 && far.r < 60 && other.r > 200 && other.g > 200 && beside.b > 250,
+               "a panel is as large as it says, and its edge is not stretched" + in + ": " + tell(edge) + tell(inside) + tell(far) + tell(other) + tell(beside));
+
+        const StudioDecodedImage bar = draw("ui-bar-" + suffix, yUp, eye + element("[600,120]", ",\"CNA.UiProgress\":{\"value\":0.25,\"background\":[0,0,0,255],\"fill\":[255,0,0,255]}"));
+        const Rgb full = pixel(bar, 45, 60), empty = pixel(bar, 65, 60);
+        expect(full.r > 200 && empty.r < 60 && empty.b < 60, "a bar is as full as its value" + in + ": " + tell(full) + tell(empty));
+
+        // Two rows of 300 in a list of 360: the second is cut where the list ends.
+        const std::string list = element("[300,360]", ",\"CNA.UiLayout\":{\"direction\":\"Column\",\"padding\":[0,0],\"spacing\":0,\"scrolls\":true}");
+        const std::string id = list.substr(list.find("\"id\":\"") + 6, 36);
+        const auto row = [&](const char* color) { return element("[300,300]", std::string{",\"CNA.UiImage\":{\"color\":"} + color + "}", id); };
+        const StudioDecodedImage rows = draw("ui-list-" + suffix, yUp, eye + list + row("[255,0,0,255]") + row("[0,255,0,255]"));
+        const Rgb first = pixel(rows, 80, 70), second = pixel(rows, 80, 85), below = pixel(rows, 80, 95);
+        expect(first.r > 200 && second.g > 200 && below.b > 250 && below.g < 60, "a list ends where it ends" + in + ": " + tell(first) + tell(second) + tell(below));
+    }
+
+    // Tiles beside each other in the sheet: none shows a hair of the other, at whatever size they are drawn.
+    {
+        const std::string sheet = columns([](int x) { return x < 24 || x >= 32 ? Rgb{255, 0, 0} : Rgb{0, 255, 0}; }, "\"filterMode\":\"Point\",\"wrapMode\":\"Clamp\"", 56);
+        std::string tiles = "3";
+        for (int i = 1; i < 60 * 20; ++i) { tiles += ",3"; }
+        int stained = 0;
+        for (const auto& [height, aside] : {std::pair{120.0, 0.0}, {120.0, 0.5}, {60.0, 0.25}, {240.0, 0.5}, {109.0, 0.0}, {96.5, 0.0}, {90.0, 0.0}, {71.3, 0.1}})
+        {
+            const StudioDecodedImage map = draw("tiles-" + std::to_string(static_cast<int>(height)) + "-" + std::to_string(static_cast<int>(aside * 100)), false, camera(triple(120 + aside, 96 + aside, -100), height)
+                + entity(triple(-120, -64, 0), kUpright, "[1,1,1]", "\"CNA.Tilemap\":{\"tileSet\":\"" + sheet + "\",\"tileWidth\":8,\"tileHeight\":16,\"sheetColumns\":7,\"columns\":60,\"rows\":20,\"tiles\":[" + tiles + "]}"));
+            for (int y = 0; y < kHeight; ++y) { for (int x = 0; x < kWidth; ++x) { const Rgb at = pixel(map, x, y); if (at.r > 5 || at.g < 250) { ++stained; } } }
+        }
+        expect(stained == 0, "a tile shows nothing of the one beside it in the sheet: " + std::to_string(stained) + " pixels");
+    }
 
     // Particles: one large dot, soft towards its edge, over a blue background.
     for (const bool yUp : {true, false})

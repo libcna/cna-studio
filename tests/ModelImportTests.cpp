@@ -154,6 +154,9 @@ namespace
         /** @brief The `alphaCutoff` the material declares. Written only with a `MASK` mode. */
         float alphaCutoff = 0.5f;
 
+        /** @brief Whether the material says `doubleSided`. Left out of the file when it does not. */
+        bool doubleSided = false;
+
         /**
          * @brief How many animations to declare. None of them is ever imported.
          *
@@ -315,6 +318,7 @@ namespace
                     json << R"("alphaCutoff":)" << fixture.alphaCutoff << ",";
                 }
             }
+            if (fixture.doubleSided) { json << R"("doubleSided":true,)"; }
             json << R"("emissiveFactor":[0.1,0.2,0.3]}],)"
                  << R"("textures":[{"source":0}],"images":[{"uri":"paint.png"}],)";
         }
@@ -1575,5 +1579,58 @@ CNA_STUDIO_TEST(AnImportedMaterialKeepsTheAlphaModeItsFileDeclares)
     CNA_STUDIO_EXPECT(leaf.mesh.materials[0].alphaMode == MeshAlphaMode::Mask);
     CNA_STUDIO_EXPECT(std::fabs(leaf.mesh.materials[0].alphaCutoff - 0.25f) < 0.001f);
 
+    // Whether it is seen from behind is a fact of the same kind: the file says it, absent is no.
+    CNA_STUDIO_EXPECT(!plain.mesh.materials[0].doubleSided);
+    GltfFixture sheet = makeTriangleFixture();
+    sheet.withMaterial = true;
+    sheet.doubleSided = true;
+    const ModelImportResult flag = loadModel(writeGltf(directory, sheet).string());
+    CNA_STUDIO_EXPECT(flag.succeeded);
+    CNA_STUDIO_EXPECT_EQ(flag.mesh.materials.size(), std::size_t{1});
+    CNA_STUDIO_EXPECT(flag.mesh.materials[0].doubleSided);
+
     std::filesystem::remove_all(directory);
+}
+
+// --- pictures and other files of a model ----------------------------------------------------------
+
+namespace
+{
+    std::string picturedGltf(const std::string& images, const std::string& more = {})
+    {
+        return R"({"asset":{"version":"2.0"},"materials":[{"name":"A","pbrMetallicRoughness":{"baseColorTexture":{"index":0}},"normalTexture":{"index":1},"emissiveTexture":{"index":2}}],)"
+               R"("textures":[{"source":0},{"source":1},{"source":2}],"images":)" + images + more + "}";
+    }
+}
+
+CNA_STUDIO_TEST(APictureInsideTheModelComesWithIt)
+{
+    const std::filesystem::path directory = makeScratchDirectory("gltfpictures");
+    const std::string buffer = "xxPICTURE";
+    writeBinaryFile(directory / "inside.gltf", picturedGltf(
+        R"([{"uri":"data:image/png;base64,)" + toBase64("first one") + R"("},{"name":"Bumps","bufferView":0,"mimeType":"image/png"},{"uri":"my%20paint.png"}])",
+        R"(,"buffers":[{"byteLength":9,"uri":"data:application/octet-stream;base64,)" + toBase64(buffer) + R"("}],"bufferViews":[{"buffer":0,"byteOffset":2,"byteLength":7}])"));
+    const ModelImportResult imported = loadModel((directory / "inside.gltf").string());
+    CNA_STUDIO_EXPECT(imported.succeeded);
+    CNA_STUDIO_EXPECT_EQ(imported.mesh.images.size(), std::size_t{3});
+    const auto text = [&](std::size_t i) { return std::string(imported.mesh.images[i].bytes.begin(), imported.mesh.images[i].bytes.end()); };
+    CNA_STUDIO_EXPECT_EQ(text(0), std::string{"first one"});
+    CNA_STUDIO_EXPECT_EQ(text(1), std::string{"PICTURE"});
+    CNA_STUDIO_EXPECT_EQ(imported.mesh.images[1].name, std::string{"Bumps"});
+    CNA_STUDIO_EXPECT(imported.mesh.images[2].bytes.empty());
+    const MeshMaterial& material = imported.mesh.materials.at(0);
+    CNA_STUDIO_EXPECT_EQ(material.diffuseTexturePath, std::string{"#0"});
+    CNA_STUDIO_EXPECT_EQ(material.normalTexturePath, std::string{"#1"});
+    CNA_STUDIO_EXPECT_EQ(material.emissiveTexturePath, std::string{"my paint.png"});
+    CNA_STUDIO_EXPECT(modelFiles((directory / "inside.gltf").string()) == std::vector<std::string>{"my paint.png"});
+}
+
+CNA_STUDIO_TEST(ADamagedPictureInsideAModelIsNoPicture)
+{
+    const std::filesystem::path directory = makeScratchDirectory("gltfpictures");
+    writeBinaryFile(directory / "bad.gltf", picturedGltf(R"([{"uri":"data:image/png;base64,*!*!"},{"uri":"data:image/png;base64,"},{"uri":"data:nothing"}])"));
+    const ModelImportResult imported = loadModel((directory / "bad.gltf").string());
+    CNA_STUDIO_EXPECT(imported.succeeded);
+    for (const MeshImage& image : imported.mesh.images) { CNA_STUDIO_EXPECT(image.bytes.empty()); }
+    CNA_STUDIO_EXPECT(modelFiles((directory / "none.gltf").string()).empty());
 }

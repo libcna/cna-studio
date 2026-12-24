@@ -118,10 +118,10 @@ namespace CNA::Gameplay
         const ModelShapes::Shape* shapeOf(const ModelCollider& collider, bool flat, bool moves)
         {
             const auto* shown = collider.entity().get<ModelRenderer>();
-            if (shown == nullptr) { return nullptr; }
+            if (shown == nullptr && !collider.model.isSet()) { return nullptr; }
             World& world = collider.entity().world();
             using Kind = ModelShapes::Kind;
-            return world.modelShapes().get(world.model(shown->model), flat ? Kind::Silhouette : needsHull(collider, moves) ? Kind::Hull : Kind::Triangles);
+            return world.modelShapes().get(world.model(collider.model.isSet() ? collider.model : shown->model), flat ? Kind::Silhouette : needsHull(collider, moves) ? Kind::Hull : Kind::Triangles);
         }
 
         /** @brief One of the shapes a collider consists of, and where in its entity, before the scale. */
@@ -247,7 +247,7 @@ namespace CNA::Gameplay
 
         bool same(const std::vector<float>& a, const std::vector<float>& b)
         {
-            // Not exactly: the place of a child in its body is computed from two that both move.
+            // Not exactly: sizes and places go through a few multiplications on the way here.
             return std::ranges::equal(a, b, [](float x, float y) { return std::fabs(x - y) <= 1.0e-4f * std::max(1.0f, std::fabs(x)); });
         }
         bool samePlace(const Studio::WorldTransform& a, const Studio::WorldTransform& b)
@@ -480,7 +480,7 @@ namespace CNA::Gameplay
                 for (const Piece& piece : piecesOf(*colliders[i], transform.scale, metres, flat, !flat, moves))
                 {
                     edges = edges || piece.size.hollow;
-                    const Place middle = relative(piece, colliders[i]->entity().id() == record.entity, transform, at);
+                    const Place middle = relative(piece, *colliders[i], record.entity, transform);
                     parts.AddShape(middle.position, middle.rotation, piece.size.make(), static_cast<JPH::uint32>(i + 1));
                 }
             }
@@ -574,12 +574,15 @@ namespace CNA::Gameplay
         }
 
         /** @brief A piece's middle as its body sees it. Exact for those on the body's own entity, which are most. */
-        Place relative(const Piece& piece, bool own, const Studio::WorldTransform& transform, const Place& body) const
+        Place relative(const Piece& piece, const Collider& collider, const Uuid& owner, const Studio::WorldTransform& transform) const
         {
-            if (own) { return middleOf(piece, {}, transform.scale, metres, flat); }
-            const Place middle = middleOf(piece, placeOf(transform, metres, flat), transform.scale, metres, flat);
-            const JPH::Quat back = body.rotation.Conjugated();
-            return {back * (middle.position - body.position), (back * middle.rotation).Normalized()};
+            const Entity* body = collider.entity().id() == owner ? nullptr : world.find(owner);
+            if (body == nullptr) { return middleOf(piece, {}, transform.scale, metres, flat); }
+            // By the entities between the two, not by where both are in the world. A kilometre from the origin that
+            // difference wavers by more than a shape may, the body would be made anew every few steps, and a vehicle
+            // with it: it would lose its wheels' turning each time and brake by itself.
+            const Studio::WorldTransform inside = collider.transform().within(*body);
+            return middleOf(piece, placeOf(inside, metres, flat), inside.scale, metres, flat);
         }
 
         const std::string& layerOf(const Collider& collider, const RigidBody* rigid) const
@@ -587,7 +590,7 @@ namespace CNA::Gameplay
             return world.layerOf(rigid != nullptr && collider.entity().get<Layer>() == nullptr ? rigid->entity() : collider.entity());
         }
 
-        std::vector<float> ingredients(const std::vector<Collider*>& colliders, const RigidBody* rigid, const Character* character, const Uuid& owner, const Place& at) const
+        std::vector<float> ingredients(const std::vector<Collider*>& colliders, const RigidBody* rigid, const Character* character, const Uuid& owner) const
         {
             std::vector<float> made{static_cast<float>(world.separations_)};
             const auto put = [&](JPH::Vec3Arg v) { made.insert(made.end(), {v.GetX(), v.GetY(), v.GetZ()}); };
@@ -600,7 +603,7 @@ namespace CNA::Gameplay
                 }
                 for (const Piece& piece : piecesOf(*collider, transform.scale, metres, flat, !flat, rigid != nullptr || character != nullptr))
                 {
-                    const Place middle = relative(piece, collider->entity().id() == owner, transform, at);
+                    const Place middle = relative(piece, *collider, owner, transform);
                     made.push_back(static_cast<float>(piece.size.kind));
                     made.push_back(piece.size.model != nullptr ? static_cast<float>(piece.size.model->number) : 0.0f);
                     put(piece.size.half);
@@ -667,7 +670,7 @@ namespace CNA::Gameplay
 
                 const Studio::WorldTransform transform = owner.entity->transform().world();
                 const Place at = placeOf(transform, metres, flat);
-                std::vector<float> made = ingredients(owner.colliders, owner.rigid, character, record.entity, at);
+                std::vector<float> made = ingredients(owner.colliders, owner.rigid, character, record.entity);
                 if (isNew || !same(record.made, made))
                 {
                     create(record, owner.colliders, owner.rigid, character, at, std::move(made));
@@ -935,13 +938,16 @@ namespace CNA::Gameplay
                 const float steering = std::clamp(vehicle->steering, -1.0f, 1.0f);
                 const JPH::Body& body = *drive.constraint->GetVehicleBody();
                 const float rolls = body.GetLinearVelocity().Dot(body.GetRotation() * drive.constraint->GetLocalForward());
-                if (throttle * rolls < 0.0f && std::fabs(rolls) > 0.5f)
+                // Who changes gears himself gives gas and nothing else with it: which way that drives is the gear's to say.
+                const bool own = vehicle->manual;
+                if (own) { throttle = std::fabs(throttle); }
+                else if (throttle * rolls < 0.0f && std::fabs(rolls) > 0.5f)
                 {
                     brake = std::max(brake, std::fabs(throttle));
                     throttle = 0.0f;
                 }
                 // No gas for more than the top speed, which backwards is a quarter.
-                const float most = throttle < 0.0f ? 0.25f * drive.topSpeed : drive.topSpeed;
+                const float most = (own ? vehicle->shift < 0 : throttle < 0.0f) ? 0.25f * drive.topSpeed : drive.topSpeed;
                 throttle *= std::clamp((most - std::fabs(rolls)) / (0.04f * most), 0.0f, 1.0f);
                 // The brakes work where the weight is, and never harder than a sliding tyre holds: a locked wheel could not be steered.
                 float loads = 0.0f;
@@ -954,11 +960,22 @@ namespace CNA::Gameplay
                 }
                 const std::array<float, 4> driver{throttle, steering, brake, std::clamp(vehicle->handBrake, 0.0f, 1.0f)};
                 // Who brakes takes the engine off, which would push against it.
-                const float holds = shift(drive, throttle, std::fabs(rolls), seconds) * (brake > 0.0f || driver[3] > 0.0f ? 0.0f : 1.0f);
+                float holds = 0.0f;
+                if (own)
+                {
+                    // The driver's gear, and as much of the engine as the pedal lets through.
+                    drive.gear = std::clamp(vehicle->shift, -1, static_cast<int>(kGears.size()));
+                    drive.shifting = 0.0f;
+                    holds = drive.gear == 0 ? 0.0f : 1.0f - std::clamp(vehicle->clutch, 0.0f, 1.0f);
+                }
+                else { holds = shift(drive, throttle, std::fabs(rolls), seconds) * (brake > 0.0f || driver[3] > 0.0f ? 0.0f : 1.0f); }
                 auto& engine = *static_cast<JPH::WheeledVehicleController*>(drive.constraint->GetController());
                 engine.GetTransmission().Set(drive.gear, holds);
-                engine.GetEngine().mAngularDamping = throttle * holds != 0.0f ? 0.2f : 3.0f;  // Without gas it soon turns slowly.
-                engine.SetDriverInput(throttle * holds, steering, brake, driver[3]);
+                // Without gas it soon turns slowly. With a driver who changes gears the gas is the engine's whether it drives or
+                // not: in no gear, or with the pedal down, it is heard to turn up.
+                const float gas = own ? throttle : throttle * holds;
+                engine.GetEngine().mAngularDamping = gas != 0.0f ? 0.2f : 3.0f;
+                engine.SetDriverInput(gas, steering, brake, driver[3]);
                 if (throttle != 0.0f || driver != drive.driver) { system.GetBodyInterface().ActivateBody(drive.body); }
                 drive.driver = driver;
                 for (Rolling& rolling : drive.wheels)

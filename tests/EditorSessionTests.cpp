@@ -826,3 +826,52 @@ CNA_STUDIO_TEST(ACollidersSizeIsThatOfWhatIsSeen)
     CNA_STUDIO_EXPECT(near(value(floor, BuiltinComponentIds::kBoxCollider, "size").get<StudioVector3>(), {1, 0.1f, 1}, 1e-4f));
     CNA_STUDIO_EXPECT(near(value(floor, BuiltinComponentIds::kBoxCollider, "center").get<StudioVector3>(), {0, -0.05f, 0}, 1e-4f));
 }
+
+CNA_STUDIO_TEST(ElementsOfTheInterfaceAreMovedAndResizedOnTheWindow)
+{
+    for (const SceneCoordinates coordinates : {SceneCoordinates::YUp, SceneCoordinates::YDown})
+    {
+        Editing edit{coordinates};
+        const float up = coordinates == SceneCoordinates::YUp ? -1.0f : 1.0f, unit = kSize.y / 720.0f;
+        const auto place = [&](float x, float y) { return StudioVector2{kSize.x * 0.5f + x * unit, kSize.y * 0.5f + y * unit}; };  // From the middle, down.
+        const auto extent = [&](const Uuid& id) { return edit.session.scene().findEntity(id)->findComponent(BuiltinComponentIds::kUiElement)->getProperty("size").get<StudioVector2>(); };
+        const Uuid panel = edit.add("ui.panel", {500, 500, 0});
+        CNA_STUDIO_EXPECT(edit.position(panel) == StudioVector3{});  // On the middle of the window, wherever the view looks.
+        CNA_STUDIO_EXPECT(edit.view.pick(place(15, 3)) == panel);
+
+        edit.view.setTool(Tool::Move);
+        const std::size_t steps = edit.session.studio().getHistory().getCount();
+        edit.dragFrom(place(20, 20), place(50, 60));
+        CNA_STUDIO_EXPECT(edit.position(panel) == (StudioVector3{30.0f, 40.0f * up, 0.0f}));
+        // The edge that is dragged follows, the others stay.
+        edit.dragFrom(place(230, 40), place(290, 40));
+        CNA_STUDIO_EXPECT(extent(panel) == (StudioVector2{460.0f, 300.0f}) && edit.position(panel) == (StudioVector3{60.0f, 40.0f * up, 0.0f}));
+        CNA_STUDIO_EXPECT_EQ(edit.session.studio().getHistory().getCount(), steps + 2);
+        (void)edit.session.undo();
+        CNA_STUDIO_EXPECT(extent(panel) == (StudioVector2{400.0f, 300.0f}) && edit.position(panel) == (StudioVector3{30.0f, 40.0f * up, 0.0f}));
+        edit.view.refresh();
+        edit.view.press(PointerButton::Left, place(50, 60), {});
+        edit.view.drag(place(150, 160), {});
+        CNA_STUDIO_EXPECT(edit.view.cancelDrag() && edit.position(panel) == (StudioVector3{30.0f, 40.0f * up, 0.0f}));
+
+        // What is made while a menu is selected goes into it; what is made beside a button does not go into the button.
+        const Uuid menu = edit.add("ui.menu", {});
+        CNA_STUDIO_EXPECT(edit.session.scene().findEntity(menu)->getParentId() == panel);
+        const Uuid one = edit.add("ui.button", {}), two = edit.add("ui.button", {});
+        CNA_STUDIO_EXPECT(edit.session.scene().findEntity(one)->getParentId() == menu && edit.session.scene().findEntity(two)->getParentId() == menu);
+        // There the layout says where they are, and a drag leaves them alone.
+        const StudioVector3 before = edit.position(two);
+        edit.dragFrom(place(30, 40 + 30), place(80, 90));
+        CNA_STUDIO_EXPECT(edit.position(two) == before);
+    }
+}
+
+CNA_STUDIO_TEST(APartOfTheInterfaceBringsItsBoxAlong)
+{
+    Editing edit{SceneCoordinates::YUp};
+    const Uuid id = edit.add("empty", {});
+    CNA_STUDIO_EXPECT(edit.session.addComponentToSelected(BuiltinComponentIds::kUiSlider));
+    CNA_STUDIO_EXPECT(edit.session.scene().findEntity(id)->findComponent(BuiltinComponentIds::kUiElement) != nullptr);
+    (void)edit.session.undo();
+    CNA_STUDIO_EXPECT(edit.session.scene().findEntity(id)->findComponent(BuiltinComponentIds::kUiElement) == nullptr);
+}

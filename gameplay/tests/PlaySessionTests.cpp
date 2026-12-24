@@ -67,6 +67,79 @@ CNA_STUDIO_TEST(TheSavedSceneRunsAndMovesByInput)
     CNA_STUDIO_EXPECT(!std::filesystem::exists(project.root / "Assets/new.txt.cnaasset"));
 }
 
+CNA_STUDIO_TEST(AKeyHeldFromOneSceneToTheNextIsNotPressedAnew)
+{
+    const ProjectOnDisk project;
+    Session session{gameTypes()};
+    CNA_STUDIO_EXPECT_EQ(session.openProject(project.file()), std::string{});
+    CNA_STUDIO_EXPECT_EQ(session.openScene(), std::string{});
+    InputSnapshot jump = right();
+    jump.down.insert("Space");
+    session.frame(kFrame, jump);
+    CNA_STUDIO_EXPECT(session.world()->input().wasPressed("Jump"));
+    CNA_STUDIO_EXPECT_EQ(session.openScene(), std::string{});
+    session.frame(kFrame, jump);
+    CNA_STUDIO_EXPECT(session.world()->input().isDown("Jump"));
+    CNA_STUDIO_EXPECT(!session.world()->input().wasPressed("Jump"));
+    session.frame(kFrame, {});
+    CNA_STUDIO_EXPECT(session.world()->input().wasReleased("Jump"));
+}
+
+CNA_STUDIO_TEST(TheMouseThatIsHeldTellsHowFarItWent)
+{
+    const ProjectOnDisk project;
+    Session session{gameTypes()};
+    (void)session.openProject(project.file());
+    (void)session.openScene();
+    InputSnapshot mouse;
+    mouse.pointer = {100.0f, 50.0f};
+    mouse.moved = {7.0f, -3.0f};
+    session.frame(kFrame, mouse);
+    CNA_STUDIO_EXPECT(session.world()->input().pointerDelta() == (Vector2{100.0f, 50.0f}));
+    session.world()->input().holdPointer(true);
+    session.frame(kFrame, mouse);
+    CNA_STUDIO_EXPECT(session.world()->input().pointerDelta() == (Vector2{7.0f, -3.0f}));
+    // The next scene may be a menu, which needs the pointer.
+    (void)session.openScene();
+    CNA_STUDIO_EXPECT(!session.world()->input().holdsPointer());
+
+    session.world()->input().rumble(2.0f, 0.5f, 0.25f);
+    const auto wanted = session.world()->input().takeRumble();
+    CNA_STUDIO_EXPECT(wanted && wanted->heavy == 1.0f && wanted->light == 0.5f && wanted->seconds == 0.25f);
+    CNA_STUDIO_EXPECT(!session.world()->input().takeRumble());
+}
+
+CNA_STUDIO_TEST(ThePlayerChoosesTheKeysAndTheyStayChosen)
+{
+    const ProjectOnDisk project;
+    Session session{gameTypes()};
+    (void)session.openProject(project.file());
+    (void)session.openScene();
+    InputSnapshot keys;
+    keys.down.insert("K");
+    session.frame(kFrame, keys);
+    CNA_STUDIO_EXPECT_EQ(session.world()->input().pressedKey(), std::string{"K"});
+    CNA_STUDIO_EXPECT(!session.world()->input().isDown("Jump"));
+    CNA_STUDIO_EXPECT(session.world()->rebind("Jump", {"K"}));
+    CNA_STUDIO_EXPECT(session.world()->rebind("MoveX-", {"L"}));
+    CNA_STUDIO_EXPECT(!session.world()->rebind("Nothing", {"K"}));
+    CNA_STUDIO_EXPECT(!session.world()->rebind("MoveX", {"K"}));
+    CNA_STUDIO_EXPECT(session.world()->input().isDown("Jump"));
+    session.frame(kFrame, keys);
+    CNA_STUDIO_EXPECT(session.world()->input().pressedKey().empty());
+
+    (void)session.openScene();
+    keys.down.insert("L");
+    session.frame(kFrame, keys);
+    CNA_STUDIO_EXPECT(session.world()->input().isDown("Jump"));
+    CNA_STUDIO_EXPECT_EQ(session.world()->input().axis("MoveX"), -1.0f);
+
+    CNA_STUDIO_EXPECT(session.world()->rebind("Jump", {}));
+    (void)session.openScene();
+    CNA_STUDIO_EXPECT(!(session.world()->input().keysOf("Jump") == std::vector<std::string>{"K"}));
+    CNA_STUDIO_EXPECT(session.world()->input().keysOf("MoveX-") == std::vector<std::string>{"L"});
+}
+
 CNA_STUDIO_TEST(TwoRunsWithTheSameInputEndTheSame)
 {
     const ProjectOnDisk project;

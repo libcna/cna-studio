@@ -1,0 +1,18 @@
+{
+  "formatVersion": 1,
+  "id": "0a841ad5-f3e0-5824-be16-1d39d326ce20",
+  "type": "Font",
+  "importer": "CNA.FontImporter",
+  "settings": {
+    "family": "IBM Plex Sans",
+    "style": "Regular",
+    "sourceFormat": "TrueType",
+    "glyphCount": 1019,
+    "unitsPerEm": 1000,
+    "hasKerning": true
+  },
+  "sourceStamp": {
+    "size": 200500,
+    "modifiedTime": -4639628312
+  }
+}

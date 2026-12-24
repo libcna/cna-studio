@@ -144,6 +144,8 @@ namespace CNA::Studio::Editor
                     });
                 number("alpha", "Alpha", &MaterialDocument::alpha, "For Blend: 0 cannot be seen.");
                 number("alphaCutoff", "Alpha Cutoff", &MaterialDocument::alphaCutoff, "For Mask: what has less alpha is a hole.");
+                add(describe("doubleSided", "Double Sided", PropertyType::Boolean, {}, "Seen from behind as well: a leaf, a flag, a pane, a fence."),
+                    [](const MaterialDocument& m) { return PropertyValue{m.doubleSided}; }, [](MaterialDocument& m, const PropertyValue& v) { m.doubleSided = v.get<bool>(); });
                 return made;
             }();
             return fields;
@@ -296,6 +298,9 @@ namespace CNA::Studio::Editor
         add(describe("fogColor", "Fog Colour", PropertyType::Color, {}, "What they fade into."), &SceneEnvironment::fogColor);
         add(describe("fogStart", "Fog Start", PropertyType::Float, {}, "How far from the camera the fog begins."), &SceneEnvironment::fogStart);
         add(describe("fogEnd", "Fog End", PropertyType::Float, {}, "Where nothing else is seen any more."), &SceneEnvironment::fogEnd);
+        add(describe("shadowDistance", "Shadow Distance", PropertyType::Float, {}, "How far round the camera there are shadows, in a scene too large for one shadow map. 0 for all of it.", 0.0, 1000.0), &SceneEnvironment::shadowDistance);
+        add(describe("lightsPerSurface", "Lamps per Surface", PropertyType::Integer, {}, "How many point and spot lights reach one part of a model. Each beyond the first draws it once more.", 1.0, 16.0), &SceneEnvironment::lightsPerSurface);
+        add(describe("glow", "Glow", PropertyType::Float, {}, "Multiplies the light that materials give off: 0 for the windows of a city by day.", 0.0, 16.0), &SceneEnvironment::glow);
         add(describe("gravityScale", "Gravity", PropertyType::Float, {}, "Of what a scene has by itself. 0 is space, 0.17 the Moon."), &SceneEnvironment::gravityScale);
     }
 

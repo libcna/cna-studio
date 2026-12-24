@@ -1335,6 +1335,87 @@ namespace
     }
 
     /** @brief A project of Studio 1.0: it plays without being built, and can become a game with code. */
+    /** @brief examples/Ember: a button and a label made in the picture, and the game's menu used by keyboard and mouse. */
+    void menus(Hand& hand, const fs::path& work)
+    {
+        EditorGame& editor = hand.editor();
+        // Without what somebody built there: it is large, and it is not the example.
+        fs::create_directories(work / "Ember");
+        for (const fs::directory_entry& entry : fs::directory_iterator{fs::path{CNA_STUDIO_SOURCE_ROOT} / "examples/Ember"})
+        {
+            if (entry.path().filename() != "build") { fs::copy(entry.path(), work / "Ember" / entry.path().filename(), fs::copy_options::recursive); }
+        }
+        (void)hand.ask([&] { return editor.session().openProject((work / "Ember/Ember.cnaproject").string()); });
+        hand.until("the example is open", [&] { return editor.session().scene().getName() == "Menu" && editor.view().mode() == ViewMode::TwoD && editor.view().size().x > 300.0f; });
+        hand.shoot("ember");
+        // The wall is dark all over; beside its tiles in the sheet lie a bright plank and brighter spikes.
+        hand.press("F12");
+        const fs::path captured = work / "Ember/Captures/Menu-1.png";
+        hand.until("a picture of the view is saved", [&] { return !studioDecodeImageFile(captured.string()).image.isEmpty(); });
+        {
+            const StudioDecodedImage image = studioDecodeImageFile(captured.string()).image;
+            const auto bright = [&](std::size_t x, std::size_t y) { const std::size_t at = (y * image.width + x) * 4; return image.pixels[at] + image.pixels[at + 1] + image.pixels[at + 2]; };
+            int hairs = 0;
+            for (std::size_t y = image.height / 10; y < image.height * 4 / 10; ++y)
+            {
+                for (std::size_t x = image.width * 7 / 10; x + 1 < image.width * 9 / 10; ++x) { if (bright(x, y) > bright(x - 1, y) + 60 && bright(x, y) > bright(x + 1, y) + 60) { ++hairs; } }
+            }
+            hand.until("no tile shows a hair of the one beside it in the sheet", [&] { return hairs == 0; });
+        }
+
+        (void)hand.ask([&] { editor.session().select({named(editor, "Main")->getId()}); return 0; });
+        const auto made = [&](const std::string& what) { hand.clickText("E_ntity"); hand.click("create-interface"); hand.click("create/" + what); };
+        made("ui.button");
+        hand.until("a button is made inside the panel that was selected", [&] {
+            const StudioEntity* button = named(editor, selected(editor));
+            return button != nullptr && button->findComponent("CNA.UiButton") != nullptr && button->getParentId() == named(editor, "Main")->getId();
+        });
+        hand.press("ctrl+z");
+        hand.until("one step takes it back", [&] { return editor.session().scene().getEntityCount() == 24; });
+
+        (void)hand.ask([&] { editor.session().select({}); return 0; });
+        made("ui.label");
+        hand.until("a label stands on the window", [&] { const StudioEntity* label = named(editor, selected(editor)); return label != nullptr && label->findComponent("CNA.UiElement") != nullptr; });
+        const std::string label = hand.ask([&] { return selected(editor); });
+        const StudioVector3 before = hand.ask([&] { return vectorOf(editor, label, "position"); });
+        const auto place = [&](float right, float down) {
+            return hand.ask([&] {
+                const float unit = editor.view().size().y / CNA::Gameplay::OnScreen::kScreenHeight;
+                const auto area = editor.window().viewArea();
+                return Hand::Point{area.getMinX() + area.getWidth() / 2 + right * unit, area.getMinY() + area.getHeight() / 2 + down * unit};
+            });
+        };
+        hand.click("mode-2d");
+        // By its left part: the panel lies over the right one, and a click there means the panel.
+        hand.drag(place(before.x - 80.0f, before.y), place(before.x - 280.0f, before.y + 200.0f));
+        hand.until("the mouse moves it", [&] { const StudioVector3 now = vectorOf(editor, label, "position"); return near(now.x, before.x - 200.0f, 12.0f) && near(now.y, before.y + 200.0f, 12.0f); });
+        hand.shoot("label");
+        hand.press("ctrl+s");
+        hand.until("all is saved", [&] { return !editor.session().isModified(); });
+
+        GameWorkflow& game = editor.session().game();
+        const fs::path saves = work / "saves";
+        (void)hand.ask([&] { game.setGameArguments({"--save-directory=" + saves.string()}); return 0; });
+        hand.click("play");
+        hand.until("the game runs", [&] { return game.state() == GameWorkflow::State::Playing; }, 300);
+        hand.until("and reports its frames", [&] { return game.frameStats()["framesPerSecond"].asNumber() > 0.0; }, 30);
+        hand.focus(hand.otherWindow());
+        const auto wait = [] { std::this_thread::sleep_for(std::chrono::milliseconds{250}); };
+        const auto key = [&](KeySym which) { hand.hold(which, true); std::this_thread::sleep_for(std::chrono::milliseconds{120}); hand.hold(which, false); wait(); };
+        for (const KeySym which : {XK_Down, XK_Return, XK_Left, XK_Down, XK_Down, XK_Down, XK_a, XK_d, XK_a, XK_Down, XK_Return}) { key(which); }
+        hand.until("the keyboard goes through the menu, and a name is typed", [&] {
+            const JsonParseResult kept = Json::parse(read(saves / "settings.json"));
+            return kept.succeeded && kept.value["values"]["player"].asString() == "ada" && std::abs(kept.value["values"]["volume.Music"].asNumber() - 0.7) < 0.01;
+        });
+        const auto scene = [&] { for (const StudioLogEntry& entry : editor.session().log().entries()) { if (entry.message.find("loaded scene 'Level1'") != std::string::npos) { return true; } } return false; };
+        for (const KeySym which : {XK_Up, XK_Return}) { key(which); }
+        hand.until("a new game begins", scene);
+        hand.focusWindow();
+        hand.click("stop");
+        hand.until("Stop ends it", [&] { return game.state() == GameWorkflow::State::Idle && !game.player().isRunning(); });
+        hand.until("and the menu is as it was", [&] { return editor.session().scene().getName() == "Menu" && !editor.session().isModified(); });
+    }
+
     void oldProject(Hand& hand, const fs::path& work)
     {
         EditorGame& editor = hand.editor();
@@ -2068,7 +2149,7 @@ int main(int argc, char** argv)
         else if (argument.starts_with("--graphics=")) { graphics = argument.substr(11); }
         else { scenario = argument; }
     }
-    const std::map<std::string, void (*)(Hand&, const fs::path&)> scenarios{{"editing", editing}, {"assets", assets}, {"upkeep", upkeep}, {"recovery", recovery}, {"layout", layout}, {"code", writing}, {"behaviour", behaviour}, {"debugging", debugging}, {"sprites", sprites}, {"tiles", tiles}, {"plugins", plugins}, {"leaving", leaving}, {"old", oldProject}};
+    const std::map<std::string, void (*)(Hand&, const fs::path&)> scenarios{{"editing", editing}, {"assets", assets}, {"upkeep", upkeep}, {"recovery", recovery}, {"layout", layout}, {"code", writing}, {"behaviour", behaviour}, {"debugging", debugging}, {"sprites", sprites}, {"interface", menus}, {"tiles", tiles}, {"plugins", plugins}, {"leaving", leaving}, {"old", oldProject}};
     if (work.empty() || (!scenarios.contains(scenario))) { std::cerr << "usage: SCENARIO --work-dir=DIRECTORY\n"; return 2; }
     fs::remove_all(work);
     fs::create_directories(work);
@@ -2084,7 +2165,7 @@ int main(int argc, char** argv)
         (void)studioLoadPlugins(host, session.studio(), CNA_STUDIO_TEST_PLUGIN_DIR, {});
         addTestPanel(session.studio());
     }
-    if (scenario != "behaviour" && scenario != "sprites" && scenario != "debugging")
+    if (scenario != "behaviour" && scenario != "sprites" && scenario != "interface" && scenario != "debugging")
     {
         for (const char* example : {"MovingCube", "HelloSprites"}) { fs::copy(examples / example, work / example, fs::copy_options::recursive); }
         const std::string project = (work / "MovingCube" / "MovingCube.cnaproject").string();

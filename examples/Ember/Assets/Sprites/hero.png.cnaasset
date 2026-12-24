@@ -1,0 +1,20 @@
+{
+  "formatVersion": 1,
+  "id": "8e3db064-c602-58a5-8d9e-1a2f65631c29",
+  "type": "Texture2D",
+  "importer": "CNA.TextureImporter",
+  "settings": {
+    "filterMode": "Point",
+    "wrapMode": "Clamp",
+    "pixelSize": [
+      288,
+      32
+    ],
+    "sourceFormat": "PNG",
+    "sourceAlpha": true
+  },
+  "sourceStamp": {
+    "size": 756,
+    "modifiedTime": -4639628577
+  }
+}

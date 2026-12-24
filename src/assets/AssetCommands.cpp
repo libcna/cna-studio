@@ -541,8 +541,7 @@ namespace CNA::Studio
     {
         if (!valid_) { return; }
 
-        const std::optional<std::string> bytes =
-            readWholeFile(assets_->resolvePath(sourcePath_));
+        const std::optional<std::string> bytes = contents_ ? contents_ : readWholeFile(assets_->resolvePath(sourcePath_));
         if (!bytes.has_value())
         {
             error_ = "cannot read '" + sourcePath_ + "'";
@@ -592,10 +591,11 @@ namespace CNA::Studio
     {
         if (!valid_) { return; }
 
-        std::error_code error;
-        std::filesystem::remove(assets_->resolvePath(copyPath_), error);
-        std::filesystem::remove(assets_->resolvePath(copyPath_) + AssetDatabase::kSidecarExtension,
-                                error);
+        // Kept, for a copy that was changed since: doing it again must bring back that one.
+        const std::string absolute = assets_->resolvePath(copyPath_);
+        contents_ = readWholeFile(absolute);
+        if (error_ = removeWholeFile(absolute); !error_.empty()) { fail(error_); return; }
+        (void)removeWholeFile(absolute + AssetDatabase::kSidecarExtension);
 
         // The one case removeRecord() exists for: the editor itself wrote this asset, the file is
         // going away with it, and nothing ever referenced it.
@@ -646,6 +646,10 @@ namespace CNA::Studio
         if (!valid_) { return; }
 
         const std::string absolute = assets_->resolvePath(record_.sourcePath);
+        // Read anew when it is done again: another program may have changed the file since.
+        if (const std::optional<std::string> now = readWholeFile(absolute)) { contents_ = *now; }
+        else { error_ = "cannot read '" + record_.sourcePath + "'"; fail(error_); return; }
+        if (const std::optional<std::string> now = readWholeFile(absolute + AssetDatabase::kSidecarExtension)) { sidecar_ = *now; hadSidecar_ = true; }
         if (error_ = removeWholeFile(absolute); !error_.empty()) { fail(error_); return; }
         (void)removeWholeFile(absolute + AssetDatabase::kSidecarExtension);
 

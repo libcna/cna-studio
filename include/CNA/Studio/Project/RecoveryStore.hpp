@@ -138,4 +138,7 @@ namespace CNA::Studio
      * whether the snapshot is the work they remember doing, and no one remembers seconds.
      */
     [[nodiscard]] std::string formatRecoveryTime(std::int64_t unixSeconds);
+
+    /** @brief How long ago that was, roughly, such as "12 minutes ago". */
+    [[nodiscard]] std::string formatRecoveryAge(std::int64_t seconds);
 }

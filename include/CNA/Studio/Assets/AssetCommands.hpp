@@ -12,6 +12,7 @@
  */
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -159,6 +160,8 @@ namespace CNA::Studio
         Uuid copyId_;
         std::string sourcePath_;
         std::string copyPath_;
+        /** @brief What the copy held when it was undone. */
+        std::optional<std::string> contents_;
         std::string error_;
         bool valid_ = false;
     };

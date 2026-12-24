@@ -15,3 +15,4 @@ imgui.ini
 
 # Pinned dependency checkouts made by tools/fetch-dependencies.sh.
 /.deps/
+__pycache__/

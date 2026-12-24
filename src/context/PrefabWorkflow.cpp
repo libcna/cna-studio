@@ -160,20 +160,21 @@ namespace CNA::Studio
     {
         if (!valid_) { return; }
 
+        // The file first: it is what can fail. It and its sidecar are the ones this command wrote a
+        // moment ago and nothing has referenced them since; leaving them behind would make a second
+        // "create prefab" pick the suffixed name for no reason the user can see.
+        std::error_code errorCode;
+        const std::string absolute = assets_->resolvePath(relativePath_);
+        std::filesystem::remove(absolute, errorCode);
+        if (errorCode) { error_ = "cannot remove '" + relativePath_ + "': " + errorCode.message(); fail(error_); return; }
+        std::filesystem::remove(absolute + AssetDatabase::kSidecarExtension, errorCode);
+
         // The subtree goes back exactly as it was, which is what removes the links -- rather than
         // erasing the two keys by name and hoping nothing else touched them meanwhile.
         scene_->removeEntityRecursive(rootId_);
         for (const StudioEntity& entity : before_) { scene_->addEntity(entity); }
 
         assets_->removeRecord(assetId_);
-
-        // The file and its sidecar go too. They are the ones this command wrote a moment ago and
-        // nothing has referenced them since; leaving them behind would make a second "create
-        // prefab" pick the suffixed name for no reason the user can see.
-        std::error_code errorCode;
-        const std::string absolute = assets_->resolvePath(relativePath_);
-        std::filesystem::remove(absolute, errorCode);
-        std::filesystem::remove(absolute + AssetDatabase::kSidecarExtension, errorCode);
     }
 
     std::string CreatePrefabCommand::getDescription() const

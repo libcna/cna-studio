@@ -69,6 +69,21 @@ switches off that behaviour only.
 `input().axis("MoveX")`, `MoveY`, and the actions `Jump` and `Fire` exist without any setup (WASD,
 arrows, gamepad). `Settings/Input.json` replaces them; see `Input.hpp` for the names.
 
+To look about with the mouse, let the game hold it. The pointer is hidden then and meets no edge of the screen, and the
+interface leaves it alone; let it go for a menu. Studio's pause and a new scene let it go as well. A browser hides the
+pointer only after a click into the page, and gives it back at Escape.
+
+```cpp
+input().holdPointer(world().timeScale() > 0.0f);
+heading -= input().pointerDelta().x * 0.0025f;
+input().rumble(0.8f, 0.3f, 0.2f);  // The heavy and the light motor of the gamepad, and for how many seconds.
+```
+
+`world().rebind("Jump", {"K", "PadA"})` gives an action other keys, at once and in every scene after; `"MoveX+"` and
+`"MoveX-"` are the two sides of an axis. It is kept with the settings: `world().settings().save()`. `input().pressedKey()`
+is the key that went down in this frame, for a menu that asks for one, and `input().keysOf("Jump")` what to write there.
+`Hud.cpp` of `examples/Beacon` does all of this.
+
 ## Bodies
 
 A `RigidBody` is moved by the physics after each `onFixedUpdate`, and its transform is written then. A behaviour steers
@@ -138,6 +153,30 @@ A body with `smooth` set is also moved between two fixed steps: `onUpdate` then 
 A `ParticleEmitter` can be made in code as well, and `emit(20)` lets twenty more begin at once; the dust in
 `examples/Crates` is one.
 
+## Finding the way
+
+`Navigation.hpp` finds the way round what stands about. `NavigationMap` looks once at a part of the scene and notes, square
+by square, where somebody of that size can stand; `PathWalk` goes along what it found. In a scene seen from above, whose Y
+points down, the map lies in the picture, and tiles and walls are what is in the way.
+
+```cpp
+#include "CNA/Gameplay/Navigation.hpp"
+
+void Guard::onUpdate(float)
+{
+    if (!walk_.isWalking())  // `PathWalk walk_;` in the class
+    {
+        const NavigationMap map{world(), {0, 2, 0}, {40, 8, 40}, 0.5f};  // Middle, size, and the side of a square.
+        walk_.begin(map.path(transform().worldPosition(), world().find("Post")->transform().worldPosition()));
+    }
+    entity().get<Character>()->walk = walk_.direction(entity()) * 2.0f;
+}
+```
+
+A map costs a ray and two questions to the scene for every square: keep it, and make it anew when a door has opened.
+Bodies and characters are not on it, as they move. It knows one floor, the highest under each square. The keeper of
+`examples/Beacon` walks this way.
+
 ## Models that move
 
     ModelAnimation* animation = entity().get<ModelAnimation>();
@@ -156,6 +195,38 @@ and only when a weight changed.
 
 `animation->joint("HandLeft")` tells where a joint is in the scene.
 
+Many figures on one skeleton need the walk only once: give their Model Animation another model in **Animations From**
+(`movesFrom`), and they play its animations in place of their own. Joints of the same names turn alike; only the
+topmost joint that moves from its place there, the hips, moves here, by as much as this figure is larger or smaller.
+
+## Things that happen one after another
+
+A **Sequence** runs lines from the top; one that takes time holds the others back:
+
+    camera GateCamera
+    move Gate to GateOpen in 2
+    say "Guard" "It is open." 2.5 GuardVoice
+    wait for inside
+    scene Scenes/Yard.cnascene 0.5
+
+`CNA/Gameplay/Sequence.hpp` lists them all: wait, signal, enable, disable, move, turn, camera, play, sound, silence,
+text, say, fade, scene, set, if, unless, label, goto, speed, save, stop. `say` writes into the Text of the entity named
+`Subtitle`. `wait for NAME` waits for `Sequence::signal(world(), "NAME")`, or for a **Trigger**: a component beside a
+trigger collider that says a signal when something comes in. A game adds lines of its own:
+
+    Sequence::addCommand(world(), "near", [this](Sequence&, const std::vector<std::string>& words, bool first, float elapsed) {
+        return isNear(words[0], words[1]);   // called every frame until it says true
+    });
+
+`sequence.run("label")` begins at a label: so a mission goes on from where it was saved. What is wrong with a script
+is said in the log when the scene begins.
+
+## One scene in another
+
+A **Scene Include** makes another scene of the project part of this one: its entities are created below the entity
+that has it, with ids that are the same every time. A town is made once and included by every mission; what a mission
+adds lies in the mission's own scene. The sky, the fog and the lamps per surface are those of the scene that includes.
+
 ## Text and what lies on the window
 
 A **Text** shows words in a TrueType or OpenType font of the project. **On Screen** beside it, or on an entity
@@ -169,7 +240,63 @@ its size, and the position is counted from the anchor. A behaviour writes the sc
 if (Entity* score = world().find("Score")) { score->get<Text>()->text = "Score " + std::to_string(points); }
 ```
 
-There is no wrapping of long lines, and no shaping: scripts such as Arabic or Devanagari come out wrong.
+`width` wraps the lines at words. A letter the font lacks is taken from another font of the project that has it. There
+is no shaping: scripts such as Arabic or Devanagari come out wrong.
+
+## Buttons, menus, and what else is used by hand
+
+Everything of the kind has a **Ui Element**: its size and which corner, edge or middle it keeps to. **Ui Button**,
+**Ui Toggle**, **Ui Slider** and **Ui Text Input** can be used, **Ui Progress** and **Ui Image** are only seen, and a
+**Ui Layout** arranges what is inside it in a column, a row or a grid, which may scroll. The mouse, the keyboard
+(arrows, Tab, Enter, Escape is the game's) and a gamepad work without a line of code. What happened is told to the
+element and to everything above it, so that one behaviour at the top serves a whole menu:
+
+```cpp
+#include "CNA/Gameplay/Ui.hpp"
+
+void Menu::onUi(const UiEvent& event)
+{
+    if (event.kind == UiEvent::Kind::Changed && event.element.name() == "Music")
+    {
+        world().settings().set("volume.Music", static_cast<double>(event.element.get<UiSlider>()->value));
+    }
+    if (event.kind == UiEvent::Kind::Clicked && event.element.name() == "New Game") { world().loadScene("Scenes/Level1.cnascene", 0.4f); }
+}
+```
+
+A button that only opens a scene needs none of it: its field `opens` names the scene. `world().ui().focus(entity)`
+says where the keys begin; the field `focused` of an element does the same when it appears. Keys and clicks that the
+interface used do not reach `input()` until they are let go. Disable an entity to hide a panel with all it holds.
+
+## From scene to scene
+
+`world().loadScene(path, 0.4f)` goes dark, changes, and becomes light again in so many seconds. A key held meanwhile
+is still held afterwards, and not pressed anew. Music goes on when the next scene has a looping sound of the same
+file that plays from the start.
+
+What has to outlive a scene, and the program, has two places:
+
+```cpp
+world().progress().set("lives", 3);                       // this game: kept from scene to scene
+world().progress().save();                                // and on the disk, when you say so
+if (world().progress().isSaved()) { world().progress().load(); }
+world().settings().set("volume.Sounds", 0.5);             // this player: read when the game starts
+```
+
+`save` returns what went wrong, or nothing. Several saved games are kept under names: `save("second")`. They lie in the
+user's own directory (`~/.local/share/<game>`, `%APPDATA%\<game>`, the browser's storage); `--save-directory=DIR` names
+another, for tests. The settings `volume` and `volume.<group>` are obeyed by themselves: an Audio Source has a **Group**,
+`Sounds` unless you say otherwise.
+
+The setting `fullscreen` makes the game fill the screen, at the size the desktop has; F11 and Alt+Enter change it and
+save it. A menu sets it with `world().settings().set("fullscreen", true)`.
+
+`world().setTimeScale(0.0f)` holds the game: bodies, animations, particles, and the `elapsed` that behaviours get. The
+interface goes on; `world().realElapsed()` is the time for what should move all the same.
+
+`examples/Ember` is a whole game made of this: a menu with settings, three levels, a pause, a saved game, an end.
+`examples/Beacon` is one in 3D: an island, a cave and a lighthouse, somebody to talk to, a goal, and doors that lead from
+one scene to a place in another.
 
 ## CNA itself
 
@@ -188,7 +315,11 @@ cmake --install build --prefix dist --strip
 ```
 
 `dist` runs on its own. `./MyGame --help` lists the options for automated tests: `--headless`,
-`--lockstep`, `--frames`, `--input-script`, `--dump-world`, `--screenshot`.
+`--lockstep`, `--frames`, `--input-script`, `--dump-world`, `--screenshot`, `--save-directory`.
+
+Where the graphics driver fails before the first picture, a game that was installed goes on with the renderer `SOFTWARE`,
+which needs none and is slow: a few pictures a second in 2D, about one in 3D. It says so on the standard error output.
+`--graphics=NAME` chooses a renderer and then takes no other.
 
 ### For the browser
 
@@ -204,8 +335,8 @@ python3 -m http.server -d dist-web
 ```
 
 `dist-web` holds `index.html` and what it loads. A browser does not open it from the disk; it has to come from a
-server. The assets are in one file that is loaded before the game begins. What the game writes to files is gone
-when the page is closed. Options go into the address: `?arg=--frames&arg=600`.
+server. The assets are in one file that is loaded before the game begins. What `progress()` and `settings()` save stays
+in the browser; other files the game writes are gone when the page is closed. Options go into the address: `?arg=--frames&arg=600`.
 
 ### For Windows, on Linux
 

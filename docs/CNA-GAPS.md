@@ -344,6 +344,21 @@ says which one it cannot give and why, and the sixth has a real if lesser answer
 
 ---
 
+## 🔴 G-15 — DIRECTX9 needs textures in a format that not every driver has, and does without no other
+
+**New, 2026-12-23, found by playing `examples/Beacon` and `examples/Ember` on Windows 10 in VirtualBox.**
+
+| Field | Value |
+|-------|-------|
+| Affected API | `Texture2D` with `SurfaceFormat::Color` on the renderer DIRECTX9 |
+| Current behaviour | `D3D9TextureRenderer: CreateTexture failed, hr=0x8876086C`. The renderer stores `Color` as `D3DFMT_A8B8G8R8`, which a Direct3D 9 driver may lack; VirtualBox's does. The device itself was made without complaint |
+| Expected behaviour | Ask `CheckDeviceFormat`, and store `D3DFMT_A8R8G8B8` with red and blue exchanged where the first is missing; every driver has that one |
+| Studio impact | A game shows no picture through the graphics driver on such a machine |
+| Workaround | `runGame` starts the game again with SOFTWARE when the graphics fail before the first picture. That is right but slow: about 7 pictures a second for a 2D level and one for a 3D scene, at 1280x720 |
+| Test needed in CNA | A texture made and drawn with the first format reported as missing |
+
+---
+
 ## ⊘ G-13 — WITHDRAWN: filed in error. CNA has point and spot lights, with cones and shadows
 
 **This entry was wrong and is kept rather than deleted, because a register that quietly loses its

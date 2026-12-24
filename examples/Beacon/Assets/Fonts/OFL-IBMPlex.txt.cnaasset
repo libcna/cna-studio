@@ -1,0 +1,10 @@
+{
+  "formatVersion": 1,
+  "id": "09bed589-38e8-4a82-93a0-b1e522144d27",
+  "type": "RawData",
+  "importer": "CNA.RawDataImporter",
+  "sourceStamp": {
+    "size": 4456,
+    "modifiedTime": -4639628312
+  }
+}

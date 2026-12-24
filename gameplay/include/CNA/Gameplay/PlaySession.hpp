@@ -50,6 +50,8 @@ namespace CNA::Gameplay
         using LogSink = World::LogSink;
         void setLogSink(LogSink sink) { log_ = std::move(sink); }
         void setHost(void* host) { host_ = host; }
+        /** @brief Where the game saves. To be said before `openProject`; else it is a directory of the user's. */
+        void setSaveDirectory(std::filesystem::path directory) { saveDirectory_ = std::move(directory); }
         /** @brief Shares the models of a renderer; without it they are read once more when something asks for them. */
         void setModelProvider(Studio::MeshProvider provider) { models_ = std::move(provider); }
         /** @brief Lets every world measure where its time goes. */
@@ -68,8 +70,14 @@ namespace CNA::Gameplay
         std::string scenePath_;
         Studio::AssetDatabase assets_;
         InputMap inputMap_ = InputMap::defaults();
+        World::SceneReader scenes_;
         std::unique_ptr<World> world_;
         std::uint64_t worldRevision_ = 0;
+        std::filesystem::path saveDirectory_;
+        std::shared_ptr<Progress> progress_ = std::make_shared<Progress>();
+        std::shared_ptr<Progress> settings_ = std::make_shared<Progress>();
+        struct Fade { std::string scene; float seconds = 0.0f; float passed = 0.0f; bool opens = false; };
+        std::optional<Fade> fade_;
         bool paused_ = false;
         int pendingSteps_ = 0;
         bool quit_ = false;

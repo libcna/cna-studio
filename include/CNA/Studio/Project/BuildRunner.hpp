@@ -104,6 +104,16 @@ namespace CNA::Studio
         [[nodiscard]] bool empty() const { return steps.empty(); }
     };
 
+    /**
+     * @brief Makes a build directory usable again that CMake configured in another place.
+     *
+     * A project that was copied or moved brings its build directory along, and CMake refuses the cache in it.
+     * This removes that cache and CMake's own files beside it, so that the next configure step starts anew.
+     *
+     * @return Where the cache was made, or nothing when it was made here or there is none.
+     */
+    std::string forgetBuildMadeElsewhere(const std::string& buildDirectory);
+
     /** @brief Where a build has got to. */
     enum class BuildState
     {

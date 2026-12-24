@@ -34,6 +34,7 @@
 namespace CNA::Gameplay
 {
     class Input;
+    struct UiEvent;
 
     class Component
     {
@@ -87,6 +88,8 @@ namespace CNA::Gameplay
         virtual void onLateUpdate(float /*elapsed*/) {}
         virtual void onCollisionEnter(const Collision&) {}
         virtual void onCollisionExit(const Collision&) {}
+        /** @brief The player used an element of the interface: this entity's, or one inside it. See `Ui.hpp`. */
+        virtual void onUi(const UiEvent&) {}
         virtual void onDisable() {}
         virtual void onDestroy() {}
 

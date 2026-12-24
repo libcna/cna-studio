@@ -194,6 +194,36 @@ CNA_STUDIO_TEST(AMaterialsAlphaModeSurvivesTheFileAndDefaultsToOpaque)
     CNA_STUDIO_EXPECT(material.toMeshMaterial().alphaMode == MeshAlphaMode::Blend);
 }
 
+/**
+ * @brief A material that is seen from behind says so in its file, and only then.
+ *
+ * glTF's `doubleSided`. Absent means one side, which is what every material written before this
+ * existed has to go on meaning.
+ */
+CNA_STUDIO_TEST(AMaterialSeenFromBothSidesSurvivesTheFile)
+{
+    MaterialDocument material;
+    CNA_STUDIO_EXPECT(!material.doubleSided);
+    CNA_STUDIO_EXPECT(!material.toJson().contains("doubleSided"));
+    CNA_STUDIO_EXPECT(!material.toMeshMaterial().doubleSided);
+
+    material.doubleSided = true;
+    MaterialDocument reloaded;
+    CNA_STUDIO_EXPECT(reloaded.loadFromJson(material.toJson()));
+    CNA_STUDIO_EXPECT(reloaded.doubleSided);
+    CNA_STUDIO_EXPECT(reloaded.toMeshMaterial().doubleSided);
+
+    // An instance takes it from its parent unless it states its own, and may state "one side".
+    MaterialDocument parent = material;
+    MaterialDocument instance;
+    instance.overridden.clear();
+    applyMaterialOverrides(parent, instance);
+    CNA_STUDIO_EXPECT(parent.doubleSided);
+    instance.overridden.insert("doubleSided");
+    applyMaterialOverrides(parent, instance);
+    CNA_STUDIO_EXPECT(!parent.doubleSided);
+}
+
 // ------------------------------------------------------------------------------------------------
 // Renderer capability diagnostics (STUDIO-19008)
 // ------------------------------------------------------------------------------------------------

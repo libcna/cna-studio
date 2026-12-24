@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "actions": [
+    { "name": "Jump", "buttons": ["Space", "PadA"] },
+    { "name": "Use", "buttons": ["E", "Enter", "PadX"] },
+    { "name": "Pause", "buttons": ["Escape", "P", "PadStart"] }
+  ],
+  "axes": [
+    { "name": "MoveX", "negative": ["A"], "positive": ["D"], "axes": ["PadLeftX"] },
+    { "name": "MoveY", "negative": ["S"], "positive": ["W"], "axes": ["PadLeftY"] },
+    { "name": "LookX", "negative": ["Left"], "positive": ["Right"], "axes": ["PadRightX"] },
+    { "name": "LookY", "negative": ["Down"], "positive": ["Up"], "axes": ["PadRightY"] }
+  ]
+}

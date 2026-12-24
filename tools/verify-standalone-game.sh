@@ -24,7 +24,7 @@ done
 cd "$work"
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo "-DCMAKE_PREFIX_PATH=$sdk" \
     -DCMAKE_CXX_COMPILER_LAUNCHER=ccache > configure.log
-cmake --build build --parallel 3 > build.log || { cat build.log; exit 1; }
+cmake --build build --parallel 4 > build.log || { cat build.log; exit 1; }
 rm -rf dist
 touch Assets/spare.txt
 cmake --install build --prefix dist > /dev/null

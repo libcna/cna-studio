@@ -3,10 +3,14 @@
 
 #include <algorithm>
 #include <chrono>
+#include <ctime>
 #include <fstream>
 #include <iterator>
 #include <tuple>
+#include <utility>
 
+#include "CNA/Studio/Core/FormatMigration.hpp"
+#include "CNA/Studio/Core/Sha256.hpp"
 #include "CNA/Studio/Core/StudioFileWrite.hpp"
 #include "CNA/Studio/Editor/EditorSession.hpp"
 #include "CNA/Studio/Project/LanguageAdapter.hpp"
@@ -36,6 +40,13 @@ namespace CNA::Studio::Editor
         }
 
         bool isCpp(const std::string& path) { return rankOf(path) == 0; }
+
+        constexpr int kUnsavedFormat = 1;
+        const FormatMigrator& unsavedMigrator()
+        {
+            static const FormatMigrator migrator{"unsaved code", kUnsavedFormat};
+            return migrator;
+        }
     }
 
     CodeWorkspace::CodeWorkspace(EditorSession& session) : session_(session)
@@ -45,7 +56,11 @@ namespace CNA::Studio::Editor
         });
     }
 
-    CodeWorkspace::~CodeWorkspace() { keepBreakpoints(); }
+    CodeWorkspace::~CodeWorkspace()
+    {
+        keepBreakpoints();
+        if (!isModified()) { keepUnsaved(); }
+    }
 
     fs::path CodeWorkspace::root() const { return session_.studio().hasProject() ? fs::path{session_.studio().getProject().getRootPath()} : fs::path{}; }
 
@@ -132,7 +147,7 @@ namespace CNA::Studio::Editor
     std::string CodeWorkspace::save(CodeFile& file)
     {
         if (file.readOnly) { return file.name + " is not part of the project."; }
-        const StudioFileWriteResult result = studioWriteFileAtomically(fs::path{file.path}, file.text.bytes());
+        const StudioFileWriteResult result = studioWriteFileAtomically(fs::path{file.path}, file.text.bytes(), StudioWriteCare::Durable);
         if (!result.succeeded) { return "'" + file.name + "' could not be saved: " + result.error; }
         std::error_code code;
         file.written_ = fs::last_write_time(file.path, code);
@@ -164,13 +179,97 @@ namespace CNA::Studio::Editor
         if (now == project_) { return; }
         server_.stop();
         files_.clear();
+        keepUnsaved();
         trail_.clear();
         active_ = nullptr;
         compileCommands_.clear();
         keepBreakpoints();
         project_ = now;
         readBreakpoints();
+        readUnsaved();
         ++revision_;
+    }
+
+    fs::path CodeWorkspace::unsavedFile() const
+    {
+        const std::string& directory = session_.recovery().store().getDirectory();
+        return directory.empty() || project_.empty() ? fs::path{} : fs::path{directory} / (studioSha256Hex(project_).substr(0, 32) + ".cnacode");
+    }
+
+    void CodeWorkspace::readUnsaved()
+    {
+        unsaved_.reset();
+        // Of a Studio that still runs it is no work left behind.
+        if (session_.projectLock().isHeldElsewhere()) { return; }
+        const fs::path path = unsavedFile();
+        const std::optional<std::string> bytes = path.empty() ? std::nullopt : readFile(path);
+        JsonParseResult parsed = bytes ? Json::parse(*bytes) : JsonParseResult{};
+        if (!parsed.succeeded || !unsavedMigrator().migrate(parsed.value).succeeded) { return; }
+        UnsavedCode found;
+        found.savedAtSeconds = static_cast<std::int64_t>(parsed.value["savedAt"].asNumber(0.0));
+        for (const JsonValue& file : parsed.value["files"].getElements()) { found.files.emplace_back(file["path"].asString(), file["text"].asString()); }
+        if (!found.files.empty()) { unsaved_ = std::move(found); }
+    }
+
+    void CodeWorkspace::keepUnsaved()
+    {
+        const fs::path path = unsavedFile();
+        // What waits for an answer is worth more than what was typed since.
+        if (path.empty() || unsaved_ || session_.projectLock().isHeldElsewhere()) { return; }
+        std::vector<std::pair<const CodeFile*, std::int64_t>> now;
+        for (const auto& file : files_) { if (file->text.isModified()) { now.emplace_back(file.get(), file->text.revision()); } }
+        if (now == unsavedKept_) { return; }
+        std::error_code code;
+        if (now.empty()) { fs::remove(path, code); unsavedKept_.clear(); return; }
+        const double interval = session_.recovery().intervalSeconds();
+        const auto time = std::chrono::steady_clock::now();
+        if (interval <= 0.0 || time < nextKeep_) { return; }
+        nextKeep_ = time + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>{interval});
+
+        JsonValue list = JsonValue::makeArray();
+        for (const auto& file : files_)
+        {
+            if (!file->text.isModified()) { continue; }
+            JsonValue one = JsonValue::makeObject();
+            one.set("path", JsonValue{file->name});
+            one.set("text", JsonValue{file->text.bytes()});
+            list.append(std::move(one));
+        }
+        JsonValue all = JsonValue::makeObject();
+        all.set("formatVersion", JsonValue{kUnsavedFormat});
+        all.set("project", JsonValue{project_});
+        all.set("savedAt", JsonValue{static_cast<std::int64_t>(std::time(nullptr))});
+        all.set("files", std::move(list));
+        const StudioFileWriteResult result = studioWriteFileAtomically(path, Json::write(all, true), StudioWriteCare::Durable);
+        if (result.succeeded) { unsavedKept_ = std::move(now); unsavedFailed_ = false; }
+        else if (!std::exchange(unsavedFailed_, true)) { session_.studio().log(LogSeverity::Error, "Unsaved code cannot be kept for the case of a crash: " + result.error); }
+    }
+
+    void CodeWorkspace::recoverCode()
+    {
+        if (!unsaved_) { return; }
+        const UnsavedCode found = *std::exchange(unsaved_, std::nullopt);
+        unsavedKept_.assign(1, {nullptr, 0});  // It is still on disk, and goes when all is saved.
+        for (const auto& [name, bytes] : found.files)
+        {
+            std::error_code code;
+            // A file that was removed since comes back with what was written in it.
+            if (const fs::path path = root() / name; !fs::exists(path, code)) { (void)studioWriteFileAtomically(path, bytes); }
+            CodeFile* file = open(name);
+            TextDocument read;
+            if (file == nullptr || !read.load(bytes) || file->text.bytes() == bytes) { continue; }
+            (void)file->text.replace({{}, file->text.end()}, read.text({{}, read.end()}));
+            session_.studio().log(LogSeverity::Info, "Recovered the unsaved text of " + name + ". The file does not change until you save.");
+        }
+        ++revision_;
+    }
+
+    void CodeWorkspace::discardUnsavedCode()
+    {
+        unsaved_.reset();
+        std::error_code code;
+        fs::remove(unsavedFile(), code);
+        unsavedKept_.clear();
     }
 
     void CodeWorkspace::startServer()
@@ -230,6 +329,7 @@ namespace CNA::Studio::Editor
         nextLook_ = now + std::chrono::seconds{1};
         lookOutside();
         keepBreakpoints();
+        keepUnsaved();
         // A build writes the commands anew, and may be half way through.
         if (!files_.empty() && session_.game().state() != GameWorkflow::State::Building) { startServer(); }
     }

@@ -8,6 +8,7 @@
 #include <cctype>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <set>
 #include <sstream>
 
@@ -318,29 +319,31 @@ namespace CNA::Studio
         std::filesystem::create_directories(to.parent_path(), errorCode);
         if (errorCode) { return fail("cannot create '" + to.parent_path().generic_string() + "'"); }
 
-        errorCode.clear();
-        std::filesystem::rename(from, to, errorCode);
-        if (errorCode) { return fail("cannot move '" + record->sourcePath + "': " + errorCode.message()); }
-
-        // The sidecar follows the file. If it will not, the move is undone rather than left half
-        // done: an orphaned source file gets a fresh id on the next scan, which silently breaks
-        // every reference to it.
+        // The sidecar goes first, as a copy, and the old one last. Whoever ends this in the middle --
+        // a crash, a power cut -- leaves the file with its identity beside it, wherever it then is:
+        // a file without one gets a new id at the next scan, which breaks every reference to it.
         const std::filesystem::path sidecarFrom{from.generic_string() + kSidecarExtension};
         const std::filesystem::path sidecarTo{to.generic_string() + kSidecarExtension};
-
         errorCode.clear();
-        if (std::filesystem::exists(sidecarFrom, errorCode))
+        const bool hasSidecar = std::filesystem::exists(sidecarFrom, errorCode);
+        if (hasSidecar)
         {
-            errorCode.clear();
-            std::filesystem::rename(sidecarFrom, sidecarTo, errorCode);
-            if (errorCode)
+            if (const StudioFileWriteResult copied = studioCopyFileAtomically(sidecarFrom, sidecarTo); !copied.succeeded)
             {
-                std::error_code rollback;
-                std::filesystem::rename(to, from, rollback);
-                return fail("cannot move the sidecar for '" + record->sourcePath + "': "
-                            + errorCode.message());
+                return fail("cannot move the sidecar for '" + record->sourcePath + "': " + copied.error);
             }
         }
+
+        errorCode.clear();
+        std::filesystem::rename(from, to, errorCode);
+        std::error_code ignored;
+        if (errorCode)
+        {
+            if (hasSidecar) { std::filesystem::remove(sidecarTo, ignored); }
+            return fail("cannot move '" + record->sourcePath + "': " + errorCode.message());
+        }
+        // One that stays is found by the next scan, which says so.
+        if (hasSidecar) { std::filesystem::remove(sidecarFrom, ignored); }
 
         idsByPath_.erase(record->sourcePath);
         countPath(record->sourcePath, false);
@@ -692,7 +695,8 @@ namespace CNA::Studio
         // is how a test running with no project root came to write into the source tree.
         const std::filesystem::path sidecarFolder =
             std::filesystem::path{sidecarPath}.parent_path();
-        if (!sidecarFolder.empty() && !std::filesystem::exists(sidecarFolder))
+        std::error_code unknown;
+        if (!sidecarFolder.empty() && !std::filesystem::exists(sidecarFolder, unknown))
         {
             if (errorMessage != nullptr)
             {
@@ -714,6 +718,17 @@ namespace CNA::Studio
             return false;
         }
         return true;
+    }
+
+    bool AssetDatabase::ownsIdentity(const Uuid& id, const std::string& path, const std::string& other, const std::map<Uuid, std::string>& pathsBefore) const
+    {
+        if (const auto before = pathsBefore.find(id); before != pathsBefore.end() && (before->second == path || before->second == other)) { return before->second == path; }
+        // Nobody knows. A copy is as a rule written later than what it is a copy of.
+        std::error_code failed, failedToo;
+        const auto written = std::filesystem::last_write_time(resolvePath(path) + kSidecarExtension, failed);
+        const auto writtenToo = std::filesystem::last_write_time(resolvePath(other) + kSidecarExtension, failedToo);
+        if (!failed && !failedToo && written != writtenToo) { return written < writtenToo; }
+        return path.size() != other.size() ? path.size() < other.size() : path < other;
     }
 
     AssetScanResult AssetDatabase::scan(const std::string& relativeAssetDirectory,
@@ -750,13 +765,37 @@ namespace CNA::Studio
         }
 
         const std::filesystem::path rootPath{projectRoot_};
-        for (const std::filesystem::directory_entry& entry : iterator)
+        // In the order of their names, not in the directory's, so that two scans say the same.
+        std::vector<std::filesystem::directory_entry> entries;
+        for (const std::filesystem::recursive_directory_iterator end; iterator != end; iterator.increment(errorCode))
+        {
+            if (errorCode) { break; }
+            entries.push_back(*iterator);
+        }
+        if (errorCode)
+        {
+            result.warnings.push_back("not all of '" + toPortablePath(assetRoot) + "' could be read: " + errorCode.message());
+            errorCode.clear();
+        }
+        std::ranges::sort(entries, {}, [](const std::filesystem::directory_entry& entry) -> const std::filesystem::path& { return entry.path(); });
+
+        // Where each asset was before, to tell an asset from its copy.
+        std::map<Uuid, std::string> pathsBefore;
+        for (const auto& [id, known] : recordsById_) { pathsBefore.emplace(id, known.sourcePath); }
+        std::vector<std::filesystem::path> alone;
+
+        for (const std::filesystem::directory_entry& entry : entries)
         {
             if (!entry.is_regular_file(errorCode)) { continue; }
 
             const std::filesystem::path& path = entry.path();
             // Sidecars describe assets; they are not assets themselves.
-            if (path.extension() == kSidecarExtension) { continue; }
+            if (path.extension() == kSidecarExtension)
+            {
+                std::filesystem::path described = path;
+                if (!std::filesystem::exists(described.replace_extension(), errorCode)) { alone.push_back(path); }
+                continue;
+            }
             // Nor are files that only the tools look at, such as `.gitkeep`.
             if (path.filename().string().starts_with(".") && !studioIsWriteTemporaryName(path.filename().string())) { continue; }
 
@@ -791,6 +830,7 @@ namespace CNA::Studio
             const std::string sidecarPath = toPortablePath(path) + kSidecarExtension;
             AssetRecord record;
             bool isNew = true;
+            bool needsSidecar = false;
 
             if (std::filesystem::exists(sidecarPath, errorCode))
             {
@@ -872,6 +912,33 @@ namespace CNA::Studio
                 }
             }
 
+            // Copied outside Studio together with its sidecar, so two files claim one identity. The
+            // one that had it keeps it, and every reference with it; the other is an asset of its own.
+            if (!isNew && seen.count(record.id) != 0)
+            {
+                const AssetRecord first = *find(record.id);
+                const bool isOriginal = ownsIdentity(record.id, relativePath, first.sourcePath, pathsBefore);
+                AssetRecord copy = isOriginal ? first : record;
+                copy.id = Uuid::generate();
+                result.warnings.push_back("'" + copy.sourcePath + "' is a copy of '" + (isOriginal ? relativePath : first.sourcePath)
+                                          + "' with the same id. The copy got one of its own.");
+                if (isOriginal)
+                {
+                    // The record of this id moves to the original, and the copy comes back under its own.
+                    add(record);
+                    seen.insert(copy.id);
+                    add(copy);
+                    ++result.newCount;
+                    if (writeNewSidecars && !writeSidecar(copy.id)) { result.warnings.push_back("cannot write sidecar for '" + copy.sourcePath + "'; its id will not survive a restart"); }
+                }
+                else
+                {
+                    record = std::move(copy);
+                    ++result.newCount;
+                    needsSidecar = true;
+                }
+            }
+
             if (isNew)
             {
                 record = AssetRecord{};
@@ -909,7 +976,7 @@ namespace CNA::Studio
             add(record);
 
             // A running game reads its assets and must not write beside them.
-            if (isNew && writeNewSidecars && !writeSidecar(record.id))
+            if ((isNew || needsSidecar) && writeNewSidecars && !writeSidecar(record.id))
             {
                 result.warnings.push_back("cannot write sidecar for '" + relativePath
                                           + "'; its id will not survive a restart");
@@ -920,6 +987,19 @@ namespace CNA::Studio
         {
             if (seen.count(recordId) != 0) { continue; }
             setPresence(stored, probe(stored.sourcePath));
+        }
+
+        // A move that was interrupted leaves the old sidecar behind. A file that is put there later
+        // would take its identity.
+        for (const std::filesystem::path& path : alone)
+        {
+            std::ifstream stream{path, std::ios::binary};
+            std::ostringstream buffer;
+            buffer << stream.rdbuf();
+            if (const Uuid id = studioRecoverAssetIdFromSidecar(buffer.str()); id.isValid() && seen.count(id) != 0)
+            {
+                result.warnings.push_back("'" + toPortablePath(path) + "' was left behind when '" + find(id)->sourcePath + "' was moved, and can be deleted.");
+            }
         }
 
         result.missingCount = missingCount_;

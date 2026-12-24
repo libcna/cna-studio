@@ -17,6 +17,7 @@
 #include "CNA/Studio/Scene/SceneTransform.hpp"
 
 #include <cmath>
+#include <stdexcept>
 
 using namespace CNA::Studio;
 
@@ -578,4 +579,139 @@ CNA_STUDIO_TEST(RemovingByIndexRefusesARequiredComponentAndAPastTheEndIndex)
     CNA_STUDIO_EXPECT(!removePastEnd.isValid());
 
     CNA_STUDIO_EXPECT_EQ(scene.findEntity(id)->getComponents().size(), std::size_t{1});
+}
+
+// --- what fails ----------------------------------------------------------------------------------
+
+namespace
+{
+    /** @brief A document of five things that are done in order, and a plan of which calls fail. */
+    struct Fragile
+    {
+        int done = 0;            ///< So many of them, from the first on.
+        unsigned failures = 0;   ///< Bit n: the call number n fails.
+        unsigned calls = 0;
+        bool ordered = true;     ///< Nothing was done twice, undone twice or out of its turn.
+
+        bool fails() { return calls < 32 && ((failures >> calls++) & 1U) != 0; }
+    };
+
+    class FragileCommand final : public StudioCommand
+    {
+    public:
+        FragileCommand(Fragile& document, int place, bool throws) : document_(&document), place_(place), throws_(throws) {}
+
+        void execute() override
+        {
+            if (document_->done != place_) { document_->ordered = false; }
+            if (refuse("no room")) { return; }
+            ++document_->done;
+        }
+        void undo() override
+        {
+            if (document_->done != place_ + 1) { document_->ordered = false; }
+            if (refuse("still no room")) { return; }
+            --document_->done;
+        }
+        [[nodiscard]] std::string getDescription() const override { return "Fragile"; }
+
+    private:
+        bool refuse(const char* why)
+        {
+            if (!document_->fails()) { return false; }
+            if (throws_) { throw std::runtime_error{why}; }
+            fail(why);
+            return true;
+        }
+
+        Fragile* document_;
+        int place_;
+        bool throws_;
+    };
+
+    std::unique_ptr<StudioCommand> fiveThings(Fragile& document)
+    {
+        auto inner = std::make_unique<CompositeCommand>("inner");
+        inner->add(std::make_unique<FragileCommand>(document, 2, false));
+        inner->add(std::make_unique<FragileCommand>(document, 3, true));
+        auto all = std::make_unique<CompositeCommand>("all");
+        all->add(std::make_unique<FragileCommand>(document, 0, true));
+        all->add(std::make_unique<FragileCommand>(document, 1, false));
+        all->add(std::move(inner));
+        all->add(std::make_unique<FragileCommand>(document, 4, false));
+        return all;
+    }
+}
+
+CNA_STUDIO_TEST(WhateverFailsTheHistoryKnowsWhatIsDone)
+{
+    // Every way in which the first thirteen calls can fail or not: doing, undoing, doing again, and
+    // the calls that take back what one of those had begun.
+    std::size_t wrong = 0, partly = 0;
+    for (unsigned failures = 0; failures < (1U << 13U); ++failures)
+    {
+        Fragile document;
+        document.failures = failures;
+        CommandHistory history;
+        const auto consistent = [&] {
+            if (history.getCursor() == 0) { return document.done == 0; }
+            const bool part = history.getCommandAt(0)->isPartlyDone();
+            partly += part ? 1 : 0;
+            // A part of a step is a step that is done, and no state in which the document was saved.
+            return part ? document.done > 0 && document.done < 5 && history.isDirty() : document.done == 5;
+        };
+        const auto check = [&](bool went) {
+            if (went != history.takeFailure().empty() || !consistent() || !document.ordered) { ++wrong; }
+        };
+        const bool done = history.execute(fiveThings(document));
+        check(done);
+        if (done) { history.markSaved(); }
+        for (int round = 0; round < 3; ++round)
+        {
+            if (history.canUndo()) { check(history.undo()); }
+            if (history.canRedo()) { check(history.redo()); }
+        }
+        // With room again everything can be taken back, and done again.
+        document.failures = 0;
+        while (history.canUndo()) { check(history.undo()); }
+        if (document.done != 0) { ++wrong; }
+        if (history.canRedo()) { check(history.redo()); if (document.done != 5) { ++wrong; } }
+    }
+    CNA_STUDIO_EXPECT_EQ(wrong, std::size_t{0});
+    CNA_STUDIO_EXPECT(partly > 1000);
+}
+
+CNA_STUDIO_TEST(AStepThatCouldNotBeTakenBackSaysSo)
+{
+    Fragile document;
+    document.failures = 0b1100;  // The third thing cannot be done, and the second not undone.
+    CommandHistory history;
+    CNA_STUDIO_EXPECT(!history.execute(fiveThings(document)));
+    const std::string why = history.takeFailure();
+    CNA_STUDIO_EXPECT(why.find("no room") == 0);
+    CNA_STUDIO_EXPECT(why.find("could not be taken back: still no room") != std::string::npos);
+    CNA_STUDIO_EXPECT_EQ(document.done, 2);
+    CNA_STUDIO_EXPECT(history.isDirty());
+    CNA_STUDIO_EXPECT(history.undo());
+    CNA_STUDIO_EXPECT_EQ(document.done, 0);
+    CNA_STUDIO_EXPECT(!history.isDirty());
+}
+
+CNA_STUDIO_TEST(AnEditAfterSavingIsNeverFoldedIntoWhatWasSaved)
+{
+    const ComponentRegistry registry = makeRegistry();
+    SceneDocument scene;
+    CommandHistory history;
+    const Uuid id = scene.addEntity(makeEntity(registry, "Dragged"));
+    const auto drag = [&](float x) {
+        history.execute(std::make_unique<SetPropertyCommand>(scene, id, BuiltinComponentIds::kTransform, "position", PropertyValue{StudioVector3{x, 0.0f, 0.0f}}),
+                        MergePolicy::MergeWithPrevious);
+    };
+    drag(1.0f);
+    history.markSaved();  // Saved while the pointer is still held.
+    drag(2.0f);
+    CNA_STUDIO_EXPECT(history.isDirty());
+    history.undo();
+    CNA_STUDIO_EXPECT(!history.isDirty());
+    CNA_STUDIO_EXPECT_EQ(scene.findEntity(id)->findComponent(BuiltinComponentIds::kTransform)->getProperty("position").get<StudioVector3>().x, 1.0f);
 }

@@ -25,6 +25,7 @@ namespace CNA::Gameplay
             UnknownField,    ///< The component exists and has no such field.
             WrongValue,      ///< The value does not fit the field, which kept its default.
             MissingEntity,   ///< A reference names an entity the scene does not have.
+            MissingScene,    ///< A `SceneInclude` names one that is not there, or that cannot be part of this one.
         };
         Kind kind;
         Uuid entity;
@@ -37,7 +38,7 @@ namespace CNA::Gameplay
         std::vector<SceneProblem> problems;
     };
 
-    /** @brief Adds the scene's entities and environment to @p world, keeping their UUIDs. */
+    /** @brief Adds the scene's entities and environment to @p world, keeping their UUIDs, and the scenes it includes. */
     SceneInstance instantiateScene(World& world, const Studio::SceneDocument& scene);
 
     /**
@@ -50,6 +51,9 @@ namespace CNA::Gameplay
 
     /** @brief Creates prefabs from the `.cnaprefab` assets of @p assets, which must outlive the world. */
     [[nodiscard]] World::PrefabFactory prefabFactoryFor(const Studio::AssetDatabase& assets);
+
+    /** @brief Reads scenes by their project-relative paths, each once until its file changes. */
+    [[nodiscard]] World::SceneReader sceneReaderFor(std::string projectRoot, std::shared_ptr<const ComponentTypes> types);
 
     /**
      * @brief Changes one stored property of a live entity, `CNA.Transform` included.

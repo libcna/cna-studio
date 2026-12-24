@@ -50,6 +50,7 @@
       <ul class="absent">
         <li><b>Scenes.</b> 2D and 3D, prefabs, tilemaps, sprite animation, text, a sky that lights what is below it.</li>
         <li><b>Physics.</b> Bodies that fall, push and bounce, in 2D and 3D, triggers and rays, by Jolt Physics. Particles too.</li>
+        <li><b>Interfaces.</b> Menus, sliders, text fields and lists for the player, laid out in the editor; saved games and settings.</li>
         <li><b>Behaviours.</b> A small C++ class. Its fields are declared once and appear in the Inspector.</li>
         <li><b>Code.</b> An editor with completion, errors as you type and go to definition by clangd. Or your own editor.</li>
         <li><b>Debugging.</b> Breakpoints, steps, calls and variables, through GDB or LLDB. A crash shows its line.</li>
@@ -60,13 +61,17 @@
     </div>
   </section>
 
+  <figure>
+    <img src="images/example-games.png" width="1440" height="405" loading="lazy" alt="Left, a small flame walks through a dark mine in 2D. Right, an explorer stands on an island in the evening, a lighthouse behind the trees.">
+    <figcaption>Two whole games come with it, from their menus to their ends: Ember, a 2D platformer, and Beacon, a small adventure in 3D.</figcaption>
+  </figure>
+
   <section>
     <div class="stack-lg">
       <h2>What it does not</h2>
       <ul class="absent">
-        <li>No morph targets yet.</li>
         <li>No visual scripting, no shader graph, no terrain.</li>
-        <li>Windows, macOS and the web were never tried.</li>
+        <li>Studio itself runs on Linux only. Its games run on Linux and in a browser; those for Windows were played in Wine and on Windows 10 in a virtual machine, never yet with a graphics card there. macOS was never tried.</li>
       </ul>
       <p>What works, and what each claim is tested by, is in <a href="https://github.com/libcna/cna-studio/blob/develop/docs/STATUS.md">docs/STATUS.md</a>.</p>
     </div>

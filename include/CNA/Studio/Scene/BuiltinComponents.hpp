@@ -25,6 +25,14 @@ namespace CNA::Studio
         inline constexpr const char* kSpriteRenderer = "CNA.SpriteRenderer";
         inline constexpr const char* kText = "CNA.Text";
         inline constexpr const char* kOnScreen = "CNA.OnScreen";
+        inline constexpr const char* kUiElement = "CNA.UiElement";
+        inline constexpr const char* kUiLayout = "CNA.UiLayout";
+        inline constexpr const char* kUiImage = "CNA.UiImage";
+        inline constexpr const char* kUiButton = "CNA.UiButton";
+        inline constexpr const char* kUiToggle = "CNA.UiToggle";
+        inline constexpr const char* kUiSlider = "CNA.UiSlider";
+        inline constexpr const char* kUiProgress = "CNA.UiProgress";
+        inline constexpr const char* kUiTextInput = "CNA.UiTextInput";
         inline constexpr const char* kCamera = "CNA.Camera";
         inline constexpr const char* kAudioSource = "CNA.AudioSource";
         inline constexpr const char* kAudioListener = "CNA.AudioListener";
@@ -38,6 +46,12 @@ namespace CNA::Studio
         inline constexpr const char* kMeshRenderer = "CNA.MeshRenderer";
         inline constexpr const char* kModelAnimation = "CNA.ModelAnimation";
         inline constexpr const char* kFollowJoint = "CNA.FollowJoint";
+        /** @brief Things that happen one after another, written as lines. */
+        inline constexpr const char* kSequence = "CNA.Sequence";
+        /** @brief Says a signal when something comes into its trigger collider. */
+        inline constexpr const char* kTrigger = "CNA.Trigger";
+        /** @brief Another scene of the project as part of this one. */
+        inline constexpr const char* kSceneInclude = "CNA.SceneInclude";
         inline constexpr const char* kParticleEmitter = "CNA.ParticleEmitter";
         inline constexpr const char* kBoxCollider = "CNA.BoxCollider";
         inline constexpr const char* kSphereCollider = "CNA.SphereCollider";

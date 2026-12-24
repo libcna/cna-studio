@@ -455,6 +455,23 @@ session's unsaved hours, and they share a file name.
 
 ---
 
+### Unsaved code
+
+`<project's digest>.cnacode` beside the scenes' copies holds the text of source files that were changed and not saved,
+with the digest of the file they began from: JSON with `formatVersion` 1. Offered and removed like a scene's copy.
+
+## What a game saves
+
+Not written by Studio but by `Progress` of the runtime: `<slot>.json` and `settings.json` in the player's own directory
+(`WRITING-GAMES.md`), in the browser one entry of `localStorage` each.
+
+```json
+{ "version": 1, "values": { "lives": 3, "scene": "Scenes/Level2.cnascene", "shake": true } }
+```
+
+A value is a number, a truth value or a text. A file is replaced by rename, so an interrupted save leaves the old one. A
+damaged one is refused with a reason, and what the game holds stays.
+
 ## Studio ↔ player wire protocol
 
 One JSON object per line over a stream socket. The framing is the newline, so a message body

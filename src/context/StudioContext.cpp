@@ -9,6 +9,7 @@
 #include <algorithm>
 
 #include "CNA/Gameplay/ComponentMetadata.hpp"
+#include "CNA/Studio/Core/Sha256.hpp"
 #include "CNA/Studio/Scene/EntityJson.hpp"
 #include "CNA/Studio/Scene/BuiltinComponents.hpp"
 #include "CNA/Studio/Scene/EntityArchetypes.hpp"
@@ -91,7 +92,7 @@ namespace CNA::Studio
         }
         for (const std::string& warning : loaded.warnings) { log(LogSeverity::Warning, warning); }
 
-        scenePath_ = path;
+        setScenePath(path);
         history_.clear();
         clearSelection();
         log(LogSeverity::Info, "Opened scene '" + scene_.getName() + "' with "
@@ -150,12 +151,43 @@ namespace CNA::Studio
         if (!components_.contains(typeId) && components_.registerComponent(std::move(descriptor))) { gameComponents_.push_back(typeId); }
     }
 
-    bool StudioContext::saveScene(const std::string& path)
+    void StudioContext::setScenePath(const std::string& path)
+    {
+        scenePath_ = path;
+        sceneOnDisk_ = path.empty() ? std::string{} : studioSha256HexOfFile(path);
+        comparedTime_ = 0;
+    }
+
+    bool StudioContext::isSceneChangedOutside() const
+    {
+        if (scenePath_.empty()) { return false; }
+        std::error_code gone;
+        const auto written = std::filesystem::last_write_time(scenePath_, gone).time_since_epoch().count();
+        // A file that is gone is no work of anybody's that saving could destroy.
+        if (gone) { return false; }
+        if (comparedTime_ != written)
+        {
+            comparedTime_ = written;
+            const std::string now = studioSha256HexOfFile(scenePath_);
+            comparedChanged_ = !now.empty() && now != sceneOnDisk_;
+        }
+        return comparedChanged_;
+    }
+
+    bool StudioContext::saveScene(const std::string& path, bool overwrite)
     {
         const std::string target = path.empty() ? scenePath_ : path;
         if (target.empty())
         {
             log(LogSeverity::Error, "Cannot save: the scene has no file path");
+            return false;
+        }
+
+        // Written within the resolution of the file's time, a change would go unseen: looked at anew.
+        comparedTime_ = 0;
+        if (!overwrite && target == scenePath_ && isSceneChangedOutside())
+        {
+            log(LogSeverity::Error, "Not saved: another program has changed '" + target + "' since it was opened.");
             return false;
         }
 
@@ -166,7 +198,7 @@ namespace CNA::Studio
             return false;
         }
 
-        scenePath_ = target;
+        setScenePath(target);
         history_.markSaved();
         log(LogSeverity::Info, "Saved scene to " + target);
         return true;
@@ -186,7 +218,7 @@ namespace CNA::Studio
         scene_.clear();
         scene_.setName(std::move(name));
         scene_.setCoordinates(coordinates);
-        scenePath_.clear();
+        setScenePath({});
         history_.clear();
         clearSelection();
 

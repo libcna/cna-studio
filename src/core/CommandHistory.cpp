@@ -7,12 +7,18 @@ namespace CNA::Studio
     {
         if (!command) { return false; }
 
-        command->execute();
-        failure_ = command->takeFailure();
-        if (!failure_.empty()) { return false; }
+        failure_ = command->tryExecute();
+        if (!failure_.empty())
+        {
+            // What could not be taken back is in the document and in its files. Without an entry
+            // nothing could ever undo it, and the document would call itself saved.
+            if (command->isPartlyDone()) { record(std::move(command)); mergeChainOpen_ = false; }
+            return false;
+        }
 
+        // Not into the entry the document was saved at: it would then differ from its file and say it does not.
         if (policy == MergePolicy::MergeWithPrevious && mergeChainOpen_ && cursor_ > 0
-            && cursor_ == commands_.size())
+            && cursor_ == commands_.size() && savedCursor_ != static_cast<std::ptrdiff_t>(cursor_))
         {
             StudioCommand& previous = *commands_[cursor_ - 1];
             const std::string mergeKey = command->getMergeKey();
@@ -25,6 +31,16 @@ namespace CNA::Studio
             }
         }
 
+        record(std::move(command));
+
+        // A command that landed opens the chain: whatever follows it *within the same interaction*
+        // may fold into it. endInteraction() closes it again.
+        mergeChainOpen_ = true;
+        return true;
+    }
+
+    void CommandHistory::record(std::unique_ptr<StudioCommand> command)
+    {
         // Any new entry invalidates the redo tail.
         commands_.erase(commands_.begin() + static_cast<std::ptrdiff_t>(cursor_), commands_.end());
         if (savedCursor_ > static_cast<std::ptrdiff_t>(cursor_))
@@ -37,32 +53,43 @@ namespace CNA::Studio
 
         commands_.push_back(std::move(command));
         cursor_ = commands_.size();
-
-        // A command that landed opens the chain: whatever follows it *within the same interaction*
-        // may fold into it. endInteraction() closes it again.
-        mergeChainOpen_ = true;
         trimToLimit();
-        return true;
     }
 
     bool CommandHistory::undo()
     {
         if (!canUndo()) { return false; }
-        commands_[cursor_ - 1]->undo();
-        failure_ = commands_[cursor_ - 1]->takeFailure();
-        if (!failure_.empty()) { return false; }
+        failure_ = commands_[cursor_ - 1]->tryUndo();
+        if (!failure_.empty())
+        {
+            forgetSavedIfPartly(cursor_);
+            return false;
+        }
         --cursor_;
+        // The next edit is not a part of the gesture that made the entry before.
+        mergeChainOpen_ = false;
         return true;
     }
 
     bool CommandHistory::redo()
     {
         if (!canRedo()) { return false; }
-        commands_[cursor_]->execute();
-        failure_ = commands_[cursor_]->takeFailure();
-        if (!failure_.empty()) { return false; }
+        failure_ = commands_[cursor_]->tryExecute();
+        if (!failure_.empty() && !commands_[cursor_]->isPartlyDone()) { return false; }
         ++cursor_;
+        mergeChainOpen_ = false;
+        if (!failure_.empty())
+        {
+            forgetSavedIfPartly(cursor_);
+            return false;
+        }
         return true;
+    }
+
+    void CommandHistory::forgetSavedIfPartly(std::size_t cursor)
+    {
+        // Half of a step is not what was saved, whatever the cursor says.
+        if (savedCursor_ == static_cast<std::ptrdiff_t>(cursor) && commands_[cursor - 1]->isPartlyDone()) { savedCursor_ = -1; }
     }
 
     std::string CommandHistory::getUndoDescription() const

@@ -1,13 +1,16 @@
 cmake_minimum_required(VERSION 3.20)
 
-# 1.0.0 on the day the Core workflow was declared complete and the product entered maintenance
-# mode (`plan.md` CORE-11, 2026-09-23). What the number means here is written down in
-# CHANGELOG.md and is narrower than it usually is: the eleven steps `plan.md` names are built,
-# tested and documented. It is not a claim about parity with any other tool.
+# The version, in one place. CMake knows numbers only, so what comes before the release is named beside
+# them. docs/STATUS.md says what is missing for the beta.
 project(CnaStudio
-    VERSION 1.0.0
-    DESCRIPTION "A lightweight visual development companion for CNA applications"
+    VERSION 2.0.0
+    DESCRIPTION "A visual development environment for CNA games"
     LANGUAGES CXX)
+set(CNA_STUDIO_VERSION_STAGE "alpha")
+set(CNA_STUDIO_FULL_VERSION "${PROJECT_VERSION}")
+if(CNA_STUDIO_VERSION_STAGE)
+    string(APPEND CNA_STUDIO_FULL_VERSION "-${CNA_STUDIO_VERSION_STAGE}")
+endif()
 
 # C++23 and the "no compiler extensions" stance both match CNA's own root CMakeLists.txt, so that
 # the editor and CNA can be compiled into one build tree without fighting over the standard.
@@ -41,6 +44,7 @@ if(CMAKE_CROSSCOMPILING)
 endif()
 option(CNA_STUDIO_GAME_SDK_ONLY "Nothing but what games are linked with: no Studio, no tests" ${_sdk_only})
 
+option(CNA_STUDIO_REQUIRE_PINNED "Refuse dependencies that are not exactly the tested ones; for a release" OFF)
 option(CNA_STUDIO_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 
 set(CNA_STUDIO_CNA_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.deps/cna"
@@ -52,11 +56,14 @@ set(CNA_STUDIO_ENGINE_ROOT "${CNA_STUDIO_CNA_ROOT}/../cna-engine"
 # Shared compile settings
 # ---------------------------------------------------------------------------------------------
 
+include(cmake/StudioDependencyCheck.cmake)
+
 add_library(cna-studio-settings INTERFACE)
 target_compile_features(cna-studio-settings INTERFACE cxx_std_23)
 target_include_directories(cna-studio-settings INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include")
-target_compile_definitions(cna-studio-settings INTERFACE
-    CNA_STUDIO_VERSION="${PROJECT_VERSION}")
+# Only where it is said, so that another version does not compile everything anew.
+set_source_files_properties(src/app/Main.cpp src/editor/EditorWindow.cpp PROPERTIES
+    COMPILE_DEFINITIONS CNA_STUDIO_VERSION="${CNA_STUDIO_FULL_VERSION}")
 
 if(MSVC)
     target_compile_options(cna-studio-settings INTERFACE /W4 /permissive-)
@@ -120,7 +127,7 @@ enable_testing()
 include(cmake/Jolt.cmake)
 add_subdirectory(gameplay)
 if(CNA_STUDIO_GAME_SDK_ONLY)
-    message(STATUS "cna-studio ${PROJECT_VERSION}: the game SDK alone, for ${CMAKE_SYSTEM_NAME}")
+    message(STATUS "cna-studio ${CNA_STUDIO_FULL_VERSION}: the game SDK alone, for ${CMAKE_SYSTEM_NAME}")
     return()
 endif()
 
@@ -225,6 +232,7 @@ add_library(cna-studio-project STATIC
     src/project/TargetProfile.cpp
     src/project/Project.cpp
     src/project/RecoveryStore.cpp
+    src/project/ProjectLock.cpp
     src/project/StudioReveal.cpp
     src/project/BuildDiagnostics.cpp
     src/project/StudioExternalEditor.cpp
@@ -400,7 +408,7 @@ if(CNA_STUDIO_WITH_CNA AND CNA_STUDIO_BUILD_EDITOR)
     set_target_properties(cna-studio-editor cna-scene-player PROPERTIES INSTALL_RPATH "$ORIGIN/../sdk/lib")
     install(TARGETS cna-studio-editor cna-scene-player RUNTIME DESTINATION bin COMPONENT cna-studio EXCLUDE_FROM_ALL)
     install(DIRECTORY templates DESTINATION share/cna-studio COMPONENT cna-studio EXCLUDE_FROM_ALL)
-    install(FILES LICENSE THIRD_PARTY_NOTICES.md docs/WRITING-GAMES.md DESTINATION share/doc/cna-studio
+    install(FILES LICENSE THIRD_PARTY_NOTICES.md docs/WRITING-GAMES.md "${CMAKE_BINARY_DIR}/dependencies.txt" DESTINATION share/doc/cna-studio
         COMPONENT cna-studio EXCLUDE_FROM_ALL)
     add_custom_target(cna-studio-package
         COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/tools/package-studio.sh" "${CMAKE_BINARY_DIR}"
@@ -451,7 +459,7 @@ if(CNA_STUDIO_BUILD_TESTS)
     add_subdirectory(tests)
 endif()
 
-message(STATUS "cna-studio ${PROJECT_VERSION}")
+message(STATUS "cna-studio ${CNA_STUDIO_FULL_VERSION}")
 message(STATUS "  with CNA     : ${CNA_STUDIO_WITH_CNA}")
 message(STATUS "  tests        : ${CNA_STUDIO_BUILD_TESTS}")
 

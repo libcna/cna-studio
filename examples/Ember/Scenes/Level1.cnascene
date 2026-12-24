@@ -1,0 +1,3546 @@
+{
+ "formatVersion": 1,
+ "sceneId": "257401c2-fe38-5efb-b9aa-bc0a82ab1884",
+ "name": "Level1",
+ "entities": [
+  {
+   "id": "c629882e-4c46-51b1-ad95-0fc6f089ad0f",
+   "name": "Map",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.Tilemap": {
+     "tileSet": "d0d1c112-928d-5ef3-9971-91a4e7fbeb20",
+     "tileWidth": 32,
+     "tileHeight": 32,
+     "sheetColumns": 7,
+     "columns": 64,
+     "rows": 15,
+     "tiles": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      5,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      5,
+      5,
+      5,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      5,
+      5,
+      3,
+      3,
+      5,
+      5,
+      3,
+      5,
+      3,
+      5,
+      5,
+      3,
+      5,
+      3,
+      5,
+      5,
+      3,
+      3,
+      1,
+      1,
+      5,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      5,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      5,
+      5,
+      5,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      5,
+      3,
+      3,
+      5,
+      1,
+      1,
+      3,
+      5,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      5,
+      5,
+      5,
+      3,
+      5,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      5,
+      5,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      5,
+      3,
+      5,
+      3,
+      3,
+      3,
+      5,
+      5,
+      5,
+      3,
+      3,
+      3,
+      3,
+      5,
+      1,
+      1,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      5,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      5,
+      5,
+      5,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      5,
+      5,
+      3,
+      3,
+      5,
+      5,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      1,
+      1,
+      5,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      5,
+      5,
+      5,
+      5,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      2,
+      2,
+      2,
+      2,
+      2,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      5,
+      3,
+      5,
+      3,
+      5,
+      5,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      1,
+      1,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      5,
+      5,
+      3,
+      5,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      5,
+      5,
+      5,
+      3,
+      3,
+      3,
+      5,
+      5,
+      3,
+      3,
+      3,
+      5,
+      5,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      2,
+      2,
+      2,
+      2,
+      2,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      1,
+      1,
+      5,
+      5,
+      3,
+      5,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      5,
+      5,
+      5,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      5,
+      3,
+      3,
+      3,
+      5,
+      3,
+      5,
+      5,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      5,
+      5,
+      3,
+      3,
+      5,
+      5,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      1,
+      1,
+      5,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      2,
+      2,
+      2,
+      2,
+      2,
+      3,
+      3,
+      3,
+      5,
+      3,
+      5,
+      3,
+      2,
+      2,
+      2,
+      3,
+      3,
+      5,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      0,
+      0,
+      0,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      1,
+      1,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      5,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      5,
+      5,
+      5,
+      3,
+      5,
+      5,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      5,
+      5,
+      5,
+      3,
+      1,
+      1,
+      1,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      1,
+      1,
+      3,
+      5,
+      3,
+      3,
+      3,
+      5,
+      5,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      5,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      5,
+      3,
+      3,
+      5,
+      0,
+      1,
+      1,
+      1,
+      5,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      5,
+      3,
+      5,
+      5,
+      1,
+      1,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      2,
+      2,
+      2,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      5,
+      3,
+      5,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      5,
+      5,
+      3,
+      3,
+      2,
+      2,
+      2,
+      2,
+      2,
+      5,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      1,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      3,
+      5,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      0,
+      3,
+      3,
+      3,
+      3,
+      5,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      0,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      5,
+      3,
+      5,
+      5,
+      1,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      3,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      4,
+      4,
+      4,
+      4,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      4,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+     ],
+     "$refs": {
+      "tileSet": "asset"
+     }
+    },
+    "CNA.TilemapCollider": {
+     "solid": [
+      0,
+      1,
+      2
+     ]
+    }
+   }
+  },
+  {
+   "id": "92f67375-0652-51e6-94c5-1e63c0bcb2da",
+   "name": "Spark",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      1040,
+      144,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "origin": [
+      8,
+      8
+     ],
+     "layerDepth": 0.4,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.SpriteAnimation": {
+     "sheet": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "frameWidth": 16,
+     "frameHeight": 16,
+     "sheetColumns": 4,
+     "frames": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "framesPerSecond": 8,
+     "$refs": {
+      "sheet": "asset"
+     }
+    },
+    "CNA.SphereCollider": {
+     "radius": 12,
+     "trigger": true
+    },
+    "Ember.Spark": {}
+   }
+  },
+  {
+   "id": "eab05842-b643-5f48-afe7-ef783f82a75c",
+   "name": "Spark",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      1104,
+      144,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "origin": [
+      8,
+      8
+     ],
+     "layerDepth": 0.4,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.SpriteAnimation": {
+     "sheet": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "frameWidth": 16,
+     "frameHeight": 16,
+     "sheetColumns": 4,
+     "frames": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "framesPerSecond": 8,
+     "$refs": {
+      "sheet": "asset"
+     }
+    },
+    "CNA.SphereCollider": {
+     "radius": 12,
+     "trigger": true
+    },
+    "Ember.Spark": {}
+   }
+  },
+  {
+   "id": "9eab74a6-769d-5bfd-8c2d-aee139f8f2fc",
+   "name": "Spark",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      1712,
+      176,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "origin": [
+      8,
+      8
+     ],
+     "layerDepth": 0.4,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.SpriteAnimation": {
+     "sheet": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "frameWidth": 16,
+     "frameHeight": 16,
+     "sheetColumns": 4,
+     "frames": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "framesPerSecond": 8,
+     "$refs": {
+      "sheet": "asset"
+     }
+    },
+    "CNA.SphereCollider": {
+     "radius": 12,
+     "trigger": true
+    },
+    "Ember.Spark": {}
+   }
+  },
+  {
+   "id": "8c9bac73-e560-5755-897d-2ba4b15ac82f",
+   "name": "Spark",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      560,
+      240,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "origin": [
+      8,
+      8
+     ],
+     "layerDepth": 0.4,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.SpriteAnimation": {
+     "sheet": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "frameWidth": 16,
+     "frameHeight": 16,
+     "sheetColumns": 4,
+     "frames": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "framesPerSecond": 8,
+     "$refs": {
+      "sheet": "asset"
+     }
+    },
+    "CNA.SphereCollider": {
+     "radius": 12,
+     "trigger": true
+    },
+    "Ember.Spark": {}
+   }
+  },
+  {
+   "id": "7334ede6-9b90-5181-bfc6-ad8b03f77d36",
+   "name": "Spark",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      624,
+      240,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "origin": [
+      8,
+      8
+     ],
+     "layerDepth": 0.4,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.SpriteAnimation": {
+     "sheet": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "frameWidth": 16,
+     "frameHeight": 16,
+     "sheetColumns": 4,
+     "frames": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "framesPerSecond": 8,
+     "$refs": {
+      "sheet": "asset"
+     }
+    },
+    "CNA.SphereCollider": {
+     "radius": 12,
+     "trigger": true
+    },
+    "Ember.Spark": {}
+   }
+  },
+  {
+   "id": "11c8773e-df2b-59ae-9d50-dc0844e1b712",
+   "name": "Spark",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      1328,
+      240,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "origin": [
+      8,
+      8
+     ],
+     "layerDepth": 0.4,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.SpriteAnimation": {
+     "sheet": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "frameWidth": 16,
+     "frameHeight": 16,
+     "sheetColumns": 4,
+     "frames": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "framesPerSecond": 8,
+     "$refs": {
+      "sheet": "asset"
+     }
+    },
+    "CNA.SphereCollider": {
+     "radius": 12,
+     "trigger": true
+    },
+    "Ember.Spark": {}
+   }
+  },
+  {
+   "id": "6db376c5-7ff3-5809-bad9-fbd6b17bf011",
+   "name": "Gate",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      1936,
+      288,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "88b147c7-5dc3-5d99-83ae-abd55abb0ef7",
+     "sourceRectangle": [
+      0,
+      0,
+      48,
+      64
+     ],
+     "origin": [
+      24,
+      32
+     ],
+     "layerDepth": 0.5,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.BoxCollider": {
+     "size": [
+      20,
+      64,
+      20
+     ],
+     "trigger": true
+    },
+    "Ember.Gate": {
+     "next": "Scenes/Level2.cnascene"
+    }
+   }
+  },
+  {
+   "id": "29f5fc72-5122-5b56-85ee-4474505ab757",
+   "name": "Gate Sound",
+   "parent": "6db376c5-7ff3-5809-bad9-fbd6b17bf011",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.AudioSource": {
+     "clip": "6909ee6f-de4e-5c85-ace0-922fff6887df",
+     "volume": 0.8,
+     "$refs": {
+      "clip": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "a65a88b4-0b3b-53bb-8c41-099353956643",
+   "name": "Spark",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      368,
+      336,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "origin": [
+      8,
+      8
+     ],
+     "layerDepth": 0.4,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.SpriteAnimation": {
+     "sheet": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "frameWidth": 16,
+     "frameHeight": 16,
+     "sheetColumns": 4,
+     "frames": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "framesPerSecond": 8,
+     "$refs": {
+      "sheet": "asset"
+     }
+    },
+    "CNA.SphereCollider": {
+     "radius": 12,
+     "trigger": true
+    },
+    "Ember.Spark": {}
+   }
+  },
+  {
+   "id": "bc2b6cd0-350c-5451-b5b3-144a2cc3ca8f",
+   "name": "Spark",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      976,
+      336,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "origin": [
+      8,
+      8
+     ],
+     "layerDepth": 0.4,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.SpriteAnimation": {
+     "sheet": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "frameWidth": 16,
+     "frameHeight": 16,
+     "sheetColumns": 4,
+     "frames": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "framesPerSecond": 8,
+     "$refs": {
+      "sheet": "asset"
+     }
+    },
+    "CNA.SphereCollider": {
+     "radius": 12,
+     "trigger": true
+    },
+    "Ember.Spark": {}
+   }
+  },
+  {
+   "id": "1a0677b6-d4ca-593b-8239-893748e10069",
+   "name": "Spark",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      1520,
+      336,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "origin": [
+      8,
+      8
+     ],
+     "layerDepth": 0.4,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.SpriteAnimation": {
+     "sheet": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "frameWidth": 16,
+     "frameHeight": 16,
+     "sheetColumns": 4,
+     "frames": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "framesPerSecond": 8,
+     "$refs": {
+      "sheet": "asset"
+     }
+    },
+    "CNA.SphereCollider": {
+     "radius": 12,
+     "trigger": true
+    },
+    "Ember.Spark": {}
+   }
+  },
+  {
+   "id": "9466237c-6d51-5086-b8b1-a1b76a86db98",
+   "name": "Spark",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      1616,
+      336,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "origin": [
+      8,
+      8
+     ],
+     "layerDepth": 0.4,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.SpriteAnimation": {
+     "sheet": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "frameWidth": 16,
+     "frameHeight": 16,
+     "sheetColumns": 4,
+     "frames": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "framesPerSecond": 8,
+     "$refs": {
+      "sheet": "asset"
+     }
+    },
+    "CNA.SphereCollider": {
+     "radius": 12,
+     "trigger": true
+    },
+    "Ember.Spark": {}
+   }
+  },
+  {
+   "id": "0602c045-1551-5a92-b6a9-d45a908bc2d0",
+   "name": "Crawler",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      816,
+      368,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "a0ddafcf-71cd-56e9-a09e-7ef70c678c92",
+     "origin": [
+      16,
+      16
+     ],
+     "layerDepth": 0.35,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.SpriteAnimation": {
+     "sheet": "a0ddafcf-71cd-56e9-a09e-7ef70c678c92",
+     "frameWidth": 32,
+     "frameHeight": 32,
+     "sheetColumns": 4,
+     "frames": [
+      0,
+      1
+     ],
+     "framesPerSecond": 6,
+     "$refs": {
+      "sheet": "asset"
+     }
+    },
+    "CNA.BoxCollider": {
+     "size": [
+      24,
+      20,
+      20
+     ],
+     "center": [
+      0,
+      5,
+      0
+     ],
+     "trigger": true
+    },
+    "Ember.Crawler": {}
+   }
+  },
+  {
+   "id": "bb061185-7200-514e-8487-04223cefd39c",
+   "name": "Hero",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      80,
+      400,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "8e3db064-c602-58a5-8d9e-1a2f65631c29",
+     "origin": [
+      16,
+      16
+     ],
+     "layerDepth": 0.3,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.SpriteAnimation": {
+     "sheet": "8e3db064-c602-58a5-8d9e-1a2f65631c29",
+     "frameWidth": 32,
+     "frameHeight": 32,
+     "sheetColumns": 9,
+     "frames": [
+      0,
+      1
+     ],
+     "framesPerSecond": 3,
+     "$refs": {
+      "sheet": "asset"
+     }
+    },
+    "CNA.CapsuleCollider": {
+     "radius": 10,
+     "height": 30
+    },
+    "CNA.Character": {
+     "stepHeight": 6,
+     "gravityScale": 1.7,
+     "smooth": true
+    },
+    "Ember.Hero": {}
+   }
+  },
+  {
+   "id": "c7e99517-f727-59eb-9bfe-c572c3c3fb2a",
+   "name": "Jump Sound",
+   "parent": "bb061185-7200-514e-8487-04223cefd39c",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.AudioSource": {
+     "clip": "88c4130f-863c-5ec8-83c2-e1efe981e117",
+     "volume": 0.8,
+     "$refs": {
+      "clip": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "2ff3aa0e-7960-5433-b42b-a05c262d1ee7",
+   "name": "Hurt Sound",
+   "parent": "bb061185-7200-514e-8487-04223cefd39c",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.AudioSource": {
+     "clip": "b81bf3c8-867e-53b8-85a3-e69100df1b3a",
+     "volume": 0.8,
+     "$refs": {
+      "clip": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "659a1cbb-5fdc-5cb4-ba8f-797a5e50d76c",
+   "name": "Stomp Sound",
+   "parent": "bb061185-7200-514e-8487-04223cefd39c",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.AudioSource": {
+     "clip": "c2b7b9fe-4592-5c49-aa83-754e9a011034",
+     "volume": 0.8,
+     "$refs": {
+      "clip": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "a4a7f082-1072-5c9d-859f-58255e0a5f6b",
+   "name": "Spark Sound",
+   "parent": "bb061185-7200-514e-8487-04223cefd39c",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.AudioSource": {
+     "clip": "077bf264-e9a0-59f1-b4f5-43874387a7ca",
+     "volume": 0.8,
+     "$refs": {
+      "clip": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "9d1b05b1-4266-5bb2-a530-90b4008a4899",
+   "name": "Glow",
+   "parent": "bb061185-7200-514e-8487-04223cefd39c",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "b3eb397f-98fd-5449-8bcb-8ea0d6788514",
+     "origin": [
+      128,
+      128
+     ],
+     "layerDepth": 0.6,
+     "$refs": {
+      "texture": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "a20c275d-d5b1-59ae-8583-4e83dab11a0e",
+   "name": "Trail",
+   "parent": "bb061185-7200-514e-8487-04223cefd39c",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      10,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.ParticleEmitter": {
+     "texture": "ddf7c772-ee62-5ca6-9f76-68796f9db8e6",
+     "rate": 0,
+     "lifetime": 0.5,
+     "speed": 60,
+     "angle": 80,
+     "startSize": 7,
+     "endSize": 1,
+     "startColor": [
+      255,
+      170,
+      80,
+      255
+     ],
+     "endColor": [
+      255,
+      60,
+      30,
+      0
+     ],
+     "gravityScale": 0.2,
+     "layerDepth": 0.35,
+     "$refs": {
+      "texture": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "12fb577f-fb20-52aa-bc78-81a633b8fd98",
+   "name": "Lantern",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      624,
+      384,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "ca760977-e8c0-5a8c-9cb9-9fcdf6aac446",
+     "sourceRectangle": [
+      0,
+      0,
+      32,
+      64
+     ],
+     "origin": [
+      16,
+      32
+     ],
+     "layerDepth": 0.5,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.BoxCollider": {
+     "size": [
+      28,
+      64,
+      20
+     ],
+     "trigger": true
+    },
+    "Ember.Lantern": {}
+   }
+  },
+  {
+   "id": "eff7effb-854e-5e6e-9a78-a92cc23b6805",
+   "name": "Light",
+   "parent": "12fb577f-fb20-52aa-bc78-81a633b8fd98",
+   "enabled": false,
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      -20,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "b3eb397f-98fd-5449-8bcb-8ea0d6788514",
+     "origin": [
+      128,
+      128
+     ],
+     "layerDepth": 0.6,
+     "$refs": {
+      "texture": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "7b037b60-e163-5bd7-a663-1b3dda04eaa8",
+   "name": "Lantern Sound",
+   "parent": "12fb577f-fb20-52aa-bc78-81a633b8fd98",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.AudioSource": {
+     "clip": "e48262e9-6fee-5d89-9d94-72a5631fea7b",
+     "volume": 0.8,
+     "$refs": {
+      "clip": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "d4a68228-0ba8-533a-b4d6-89bbd6c3fe22",
+   "name": "Crawler",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      1200,
+      400,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "a0ddafcf-71cd-56e9-a09e-7ef70c678c92",
+     "origin": [
+      16,
+      16
+     ],
+     "layerDepth": 0.35,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.SpriteAnimation": {
+     "sheet": "a0ddafcf-71cd-56e9-a09e-7ef70c678c92",
+     "frameWidth": 32,
+     "frameHeight": 32,
+     "sheetColumns": 4,
+     "frames": [
+      0,
+      1
+     ],
+     "framesPerSecond": 6,
+     "$refs": {
+      "sheet": "asset"
+     }
+    },
+    "CNA.BoxCollider": {
+     "size": [
+      24,
+      20,
+      20
+     ],
+     "center": [
+      0,
+      5,
+      0
+     ],
+     "trigger": true
+    },
+    "Ember.Crawler": {}
+   }
+  },
+  {
+   "id": "e54fa052-4669-58f6-bd66-096e876bd77b",
+   "name": "Crawler",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      1744,
+      400,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "a0ddafcf-71cd-56e9-a09e-7ef70c678c92",
+     "origin": [
+      16,
+      16
+     ],
+     "layerDepth": 0.35,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.SpriteAnimation": {
+     "sheet": "a0ddafcf-71cd-56e9-a09e-7ef70c678c92",
+     "frameWidth": 32,
+     "frameHeight": 32,
+     "sheetColumns": 4,
+     "frames": [
+      0,
+      1
+     ],
+     "framesPerSecond": 6,
+     "$refs": {
+      "sheet": "asset"
+     }
+    },
+    "CNA.BoxCollider": {
+     "size": [
+      24,
+      20,
+      20
+     ],
+     "center": [
+      0,
+      5,
+      0
+     ],
+     "trigger": true
+    },
+    "Ember.Crawler": {}
+   }
+  },
+  {
+   "id": "88aa2f5e-1fb1-5254-bf3a-e1c17978d620",
+   "name": "Spikes",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      768.0,
+      472,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.BoxCollider": {
+     "size": [
+      116,
+      14,
+      20
+     ],
+     "trigger": true
+    },
+    "CNA.Tags": {
+     "tags": [
+      "Hazard"
+     ]
+    }
+   }
+  },
+  {
+   "id": "97015e84-759d-51ae-840d-1170c677f263",
+   "name": "Spikes",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      1616.0,
+      472,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.BoxCollider": {
+     "size": [
+      20,
+      14,
+      20
+     ],
+     "trigger": true
+    },
+    "CNA.Tags": {
+     "tags": [
+      "Hazard"
+     ]
+    }
+   }
+  },
+  {
+   "id": "8a399add-d53e-5231-8497-1a4599e60061",
+   "name": "Camera",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      320,
+      240,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.Camera": {
+     "clearColor": [
+      20,
+      18,
+      28,
+      255
+     ],
+     "orthographicSize": 480,
+     "projection": "Orthographic"
+    },
+    "Ember.Follow": {
+     "target": "bb061185-7200-514e-8487-04223cefd39c",
+     "low": [
+      0,
+      0
+     ],
+     "high": [
+      2048,
+      480
+     ],
+     "$refs": {
+      "target": "entity"
+     }
+    }
+   }
+  },
+  {
+   "id": "57d2841a-9079-5ecb-a859-92b5e9b4ddf3",
+   "name": "Hint",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      48,
+      56,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.Text": {
+     "text": "Arrows or A and D to walk, Space to jump. A longer press jumps higher. Jump on a beetle, and gather the sparks.",
+     "font": "ec246bd3-ae27-51e8-97f6-61ffc76ce639",
+     "size": 18,
+     "color": [
+      170,
+      160,
+      150,
+      255
+     ],
+     "alignment": "Left",
+     "origin": "Top",
+     "width": 420,
+     "layerDepth": 0.8,
+     "$refs": {
+      "font": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "02446802-0a98-56d0-ac57-fd34f8597086",
+   "name": "Music",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.AudioSource": {
+     "clip": "066e97aa-3d09-5f8a-bfb2-63d5f92ebbe4",
+     "playOnAwake": true,
+     "loop": true,
+     "volume": 0.7,
+     "group": "Music",
+     "$refs": {
+      "clip": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "9edf7f9a-c636-577b-8557-e895192ecb09",
+   "name": "Hud",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      100,
+      100
+     ],
+     "anchor": "Center",
+     "stretch": "Both"
+    },
+    "Ember.Hud": {
+     "title": "The upper galleries"
+    }
+   }
+  },
+  {
+   "id": "8bde2358-cd63-5b40-a5b4-1a6424684a96",
+   "name": "Hearts",
+   "parent": "9edf7f9a-c636-577b-8557-e895192ecb09",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      16,
+      14,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      130,
+      36
+     ],
+     "anchor": "TopLeft"
+    },
+    "CNA.UiLayout": {
+     "direction": "Row",
+     "padding": [
+      0,
+      0
+     ],
+     "spacing": 6
+    }
+   }
+  },
+  {
+   "id": "91291cab-000d-5993-a525-3f740cd2c9b1",
+   "name": "Heart 1",
+   "parent": "8bde2358-cd63-5b40-a5b4-1a6424684a96",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      36,
+      36
+     ],
+     "anchor": "Center"
+    },
+    "CNA.UiImage": {
+     "texture": "b88c0c9a-1271-50dc-aae3-269d3b73568d",
+     "$refs": {
+      "texture": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "8efe00bc-0c5f-50b4-9de4-4591aec04f44",
+   "name": "Heart 2",
+   "parent": "8bde2358-cd63-5b40-a5b4-1a6424684a96",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      36,
+      36
+     ],
+     "anchor": "Center"
+    },
+    "CNA.UiImage": {
+     "texture": "b88c0c9a-1271-50dc-aae3-269d3b73568d",
+     "$refs": {
+      "texture": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "92785a93-5467-5cd6-86a4-fc9b25b50c8f",
+   "name": "Heart 3",
+   "parent": "8bde2358-cd63-5b40-a5b4-1a6424684a96",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      36,
+      36
+     ],
+     "anchor": "Center"
+    },
+    "CNA.UiImage": {
+     "texture": "b88c0c9a-1271-50dc-aae3-269d3b73568d",
+     "$refs": {
+      "texture": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "35109435-fad3-586c-9055-d48b4844d837",
+   "name": "Score",
+   "parent": "9edf7f9a-c636-577b-8557-e895192ecb09",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      -16,
+      14,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      200,
+      36
+     ],
+     "anchor": "TopRight"
+    },
+    "CNA.Text": {
+     "text": "0",
+     "font": "ec246bd3-ae27-51e8-97f6-61ffc76ce639",
+     "size": 24,
+     "color": [
+      240,
+      232,
+      220,
+      255
+     ],
+     "alignment": "Right",
+     "origin": "Middle",
+     "$refs": {
+      "font": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "1014cc62-cf50-51dd-be7f-7b4a3763490f",
+   "name": "Title",
+   "parent": "9edf7f9a-c636-577b-8557-e895192ecb09",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      -40,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      600,
+      60
+     ],
+     "anchor": "Center"
+    },
+    "CNA.Text": {
+     "text": "The upper galleries",
+     "font": "ec246bd3-ae27-51e8-97f6-61ffc76ce639",
+     "size": 40,
+     "color": [
+      240,
+      232,
+      220,
+      255
+     ],
+     "alignment": "Center",
+     "origin": "Middle",
+     "$refs": {
+      "font": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "7c78ee84-b761-5354-90db-565cea9a5c24",
+   "name": "Pause",
+   "parent": "9edf7f9a-c636-577b-8557-e895192ecb09",
+   "enabled": false,
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      360,
+      380
+     ],
+     "anchor": "Center"
+    },
+    "CNA.UiImage": {
+     "texture": "8a9e1401-101e-5192-8c72-86c3ceb367b0",
+     "border": 8,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.UiLayout": {
+     "gather": "Middle",
+     "spacing": 12
+    }
+   }
+  },
+  {
+   "id": "ade23ccb-4328-5dee-a86e-c33651d8d29a",
+   "name": "Pause Title",
+   "parent": "7c78ee84-b761-5354-90db-565cea9a5c24",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      300,
+      44
+     ],
+     "anchor": "Center"
+    },
+    "CNA.Text": {
+     "text": "Paused",
+     "font": "ec246bd3-ae27-51e8-97f6-61ffc76ce639",
+     "size": 30,
+     "color": [
+      240,
+      232,
+      220,
+      255
+     ],
+     "alignment": "Center",
+     "origin": "Middle",
+     "$refs": {
+      "font": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "b71d4265-b197-51ee-bef0-614022e6c928",
+   "name": "Resume",
+   "parent": "7c78ee84-b761-5354-90db-565cea9a5c24",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      260,
+      46
+     ],
+     "anchor": "Center",
+     "focused": true
+    },
+    "CNA.UiImage": {
+     "texture": "1f4a6c91-ed24-5c2e-bb69-da5070299561",
+     "border": 8,
+     "color": [
+      92,
+      66,
+      58,
+      255
+     ],
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.UiButton": {
+     "highlighted": [
+      196,
+      98,
+      52,
+      255
+     ],
+     "pressed": [
+      150,
+      70,
+      40,
+      255
+     ]
+    },
+    "CNA.Text": {
+     "text": "Go on",
+     "font": "ec246bd3-ae27-51e8-97f6-61ffc76ce639",
+     "size": 20,
+     "color": [
+      240,
+      232,
+      220,
+      255
+     ],
+     "alignment": "Center",
+     "origin": "Middle",
+     "$refs": {
+      "font": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "0c51c96b-988d-5791-9856-4dd61a04608e",
+   "name": "volume.Music Row",
+   "parent": "7c78ee84-b761-5354-90db-565cea9a5c24",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      300,
+      34
+     ],
+     "anchor": "Center"
+    },
+    "CNA.UiLayout": {
+     "direction": "Row",
+     "padding": [
+      0,
+      0
+     ],
+     "spacing": 12
+    }
+   }
+  },
+  {
+   "id": "14820bb3-8d0e-521c-b74e-ad5e75ee85cf",
+   "name": "volume.Music Label",
+   "parent": "0c51c96b-988d-5791-9856-4dd61a04608e",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      100,
+      34
+     ],
+     "anchor": "Center"
+    },
+    "CNA.Text": {
+     "text": "Music",
+     "font": "ec246bd3-ae27-51e8-97f6-61ffc76ce639",
+     "size": 18,
+     "color": [
+      240,
+      232,
+      220,
+      255
+     ],
+     "alignment": "Left",
+     "origin": "Middle",
+     "$refs": {
+      "font": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "024eb0ab-d8b7-5555-a36f-d7a074a7e90d",
+   "name": "volume.Music",
+   "parent": "0c51c96b-988d-5791-9856-4dd61a04608e",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      188,
+      24
+     ],
+     "anchor": "Center",
+     "focused": false
+    },
+    "CNA.UiSlider": {
+     "value": 0.8,
+     "step": 0.1,
+     "fill": [
+      214,
+      122,
+      62,
+      255
+     ]
+    }
+   }
+  },
+  {
+   "id": "a02c90ee-8b8c-574c-ba6c-f12884e413c5",
+   "name": "volume.Sounds Row",
+   "parent": "7c78ee84-b761-5354-90db-565cea9a5c24",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      300,
+      34
+     ],
+     "anchor": "Center"
+    },
+    "CNA.UiLayout": {
+     "direction": "Row",
+     "padding": [
+      0,
+      0
+     ],
+     "spacing": 12
+    }
+   }
+  },
+  {
+   "id": "a0c579d2-7361-5c31-a0ca-16a6d8d9994c",
+   "name": "volume.Sounds Label",
+   "parent": "a02c90ee-8b8c-574c-ba6c-f12884e413c5",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      100,
+      34
+     ],
+     "anchor": "Center"
+    },
+    "CNA.Text": {
+     "text": "Sounds",
+     "font": "ec246bd3-ae27-51e8-97f6-61ffc76ce639",
+     "size": 18,
+     "color": [
+      240,
+      232,
+      220,
+      255
+     ],
+     "alignment": "Left",
+     "origin": "Middle",
+     "$refs": {
+      "font": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "0f706c59-f87d-51d5-a7c8-6537f011d7dc",
+   "name": "volume.Sounds",
+   "parent": "a02c90ee-8b8c-574c-ba6c-f12884e413c5",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      188,
+      24
+     ],
+     "anchor": "Center",
+     "focused": false
+    },
+    "CNA.UiSlider": {
+     "value": 0.8,
+     "step": 0.1,
+     "fill": [
+      214,
+      122,
+      62,
+      255
+     ]
+    }
+   }
+  },
+  {
+   "id": "4fee51a7-db0a-58bb-a424-68acb3cfe7dd",
+   "name": "Again",
+   "parent": "7c78ee84-b761-5354-90db-565cea9a5c24",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      260,
+      46
+     ],
+     "anchor": "Center",
+     "focused": false
+    },
+    "CNA.UiImage": {
+     "texture": "1f4a6c91-ed24-5c2e-bb69-da5070299561",
+     "border": 8,
+     "color": [
+      92,
+      66,
+      58,
+      255
+     ],
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.UiButton": {
+     "highlighted": [
+      196,
+      98,
+      52,
+      255
+     ],
+     "pressed": [
+      150,
+      70,
+      40,
+      255
+     ]
+    },
+    "CNA.Text": {
+     "text": "Begin the level again",
+     "font": "ec246bd3-ae27-51e8-97f6-61ffc76ce639",
+     "size": 20,
+     "color": [
+      240,
+      232,
+      220,
+      255
+     ],
+     "alignment": "Center",
+     "origin": "Middle",
+     "$refs": {
+      "font": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "c10f1513-e328-5a1d-9b97-b73b7bf67f05",
+   "name": "Leave",
+   "parent": "7c78ee84-b761-5354-90db-565cea9a5c24",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      260,
+      46
+     ],
+     "anchor": "Center",
+     "focused": false
+    },
+    "CNA.UiImage": {
+     "texture": "1f4a6c91-ed24-5c2e-bb69-da5070299561",
+     "border": 8,
+     "color": [
+      92,
+      66,
+      58,
+      255
+     ],
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.UiButton": {
+     "highlighted": [
+      196,
+      98,
+      52,
+      255
+     ],
+     "pressed": [
+      150,
+      70,
+      40,
+      255
+     ]
+    },
+    "CNA.Text": {
+     "text": "Back to the menu",
+     "font": "ec246bd3-ae27-51e8-97f6-61ffc76ce639",
+     "size": 20,
+     "color": [
+      240,
+      232,
+      220,
+      255
+     ],
+     "alignment": "Center",
+     "origin": "Middle",
+     "$refs": {
+      "font": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "9398f167-f2a7-5833-99aa-22f4d45adf6c",
+   "name": "Lost",
+   "parent": "9edf7f9a-c636-577b-8557-e895192ecb09",
+   "enabled": false,
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      360,
+      240
+     ],
+     "anchor": "Center"
+    },
+    "CNA.UiImage": {
+     "texture": "8a9e1401-101e-5192-8c72-86c3ceb367b0",
+     "border": 8,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.UiLayout": {
+     "gather": "Middle",
+     "spacing": 12
+    }
+   }
+  },
+  {
+   "id": "f551a6d3-b2ad-5140-98a1-db4dce9fe555",
+   "name": "Lost Title",
+   "parent": "9398f167-f2a7-5833-99aa-22f4d45adf6c",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      300,
+      60
+     ],
+     "anchor": "Center"
+    },
+    "CNA.Text": {
+     "text": "The ember went out",
+     "font": "ec246bd3-ae27-51e8-97f6-61ffc76ce639",
+     "size": 28,
+     "color": [
+      240,
+      232,
+      220,
+      255
+     ],
+     "alignment": "Center",
+     "origin": "Middle",
+     "$refs": {
+      "font": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "3b09ce0a-934d-5c85-bb5c-c1c2b604bd19",
+   "name": "Again",
+   "parent": "9398f167-f2a7-5833-99aa-22f4d45adf6c",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      260,
+      46
+     ],
+     "anchor": "Center",
+     "focused": true
+    },
+    "CNA.UiImage": {
+     "texture": "1f4a6c91-ed24-5c2e-bb69-da5070299561",
+     "border": 8,
+     "color": [
+      92,
+      66,
+      58,
+      255
+     ],
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.UiButton": {
+     "highlighted": [
+      196,
+      98,
+      52,
+      255
+     ],
+     "pressed": [
+      150,
+      70,
+      40,
+      255
+     ]
+    },
+    "CNA.Text": {
+     "text": "Light it again",
+     "font": "ec246bd3-ae27-51e8-97f6-61ffc76ce639",
+     "size": 20,
+     "color": [
+      240,
+      232,
+      220,
+      255
+     ],
+     "alignment": "Center",
+     "origin": "Middle",
+     "$refs": {
+      "font": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "2863124e-9588-553d-a1fb-3132b9cc2420",
+   "name": "Leave",
+   "parent": "9398f167-f2a7-5833-99aa-22f4d45adf6c",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      260,
+      46
+     ],
+     "anchor": "Center",
+     "focused": false
+    },
+    "CNA.UiImage": {
+     "texture": "1f4a6c91-ed24-5c2e-bb69-da5070299561",
+     "border": 8,
+     "color": [
+      92,
+      66,
+      58,
+      255
+     ],
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.UiButton": {
+     "highlighted": [
+      196,
+      98,
+      52,
+      255
+     ],
+     "pressed": [
+      150,
+      70,
+      40,
+      255
+     ]
+    },
+    "CNA.Text": {
+     "text": "Back to the menu",
+     "font": "ec246bd3-ae27-51e8-97f6-61ffc76ce639",
+     "size": 20,
+     "color": [
+      240,
+      232,
+      220,
+      255
+     ],
+     "alignment": "Center",
+     "origin": "Middle",
+     "$refs": {
+      "font": "asset"
+     }
+    }
+   }
+  }
+ ]
+}

@@ -28,8 +28,13 @@ A scene of a 3D game has +Y up. One of a 2D game counts in pixels, +Y down.
 
 **Text.** "Text" stands in the scene; "Text on Screen" stays in its place on the window, as a score does. The first
 one puts a font and its licence into the project's `Assets/Fonts`; any `.ttf` or `.otf` among the assets can be
-chosen instead. The Inspector takes several lines, and has them once you leave the field. What is on the window is
-moved by the numbers of its position, not by the mouse.
+chosen instead. The Inspector takes several lines, and has them once you leave the field. With **Width** long lines are
+wrapped. What is on the window is moved by the mouse like everything else, and keeps to its anchor.
+
+**Interface.** **Create > Interface** has panels, menus, buttons, labels, pictures, switches, sliders, bars and text
+fields. What is created while a panel or menu is selected goes inside it, and a menu arranges what it holds. Drag an
+element to move it, or its edge to make it larger. A button's **Opens** names the scene it leads to; everything else is
+told to a behaviour, as [Writing games](WRITING-GAMES.md) shows. In the running game mouse, keys and gamepad all work.
 
 **Tiles.** Select an entity with a Tilemap and the Tiles tool, and choose a tile in the Inspector. The mouse
 paints; with Shift it fills a rectangle, with Ctrl erases, with Alt takes the tile under it.
@@ -49,6 +54,11 @@ An asset's page also tells what the file holds, **what uses it** and **what it u
 Files put into the project's `Assets` appear by themselves; Import and dropping copy them there. Drag an asset
 into the picture to place it, or onto a field. The list can show one folder, or from the whole project one kind,
 your favourites, or what you used last, ordered by name, kind, age or size. **Large** makes the pictures big.
+
+A glTF model brings its `.bin` and its pictures along, into a folder with its name. What it names outside its own folder,
+such as `../textures/wall.png`, is not brought, and the log says so. Pictures that lie inside a `.glb` or `.gltf` need
+nothing. To give a model another look, give its parts materials of the project. A surface is seen from its front; one
+that its model calls double-sided, or whose material has **Double Sided**, from behind as well.
 
 The context menu renames, duplicates, deletes, makes a favourite, shows the file in the file manager, reads it
 again, and for a scene makes it the one the game begins with.
@@ -154,8 +164,10 @@ It needs GDB 14 or newer, or LLDB with `lldb-dap`. Breakpoints are kept for each
 
 ## When something goes wrong
 
-Everything done to a scene or an asset can be undone, from the Edit menu or the History panel. Unsaved work is
-copied aside every so often; after a crash Studio offers it. What cannot be saved, because the disk is full or
+Everything done to a scene or an asset can be undone, from the Edit menu or the History panel. Unsaved work, in scenes
+and in the code, is copied aside every so often; after a crash Studio offers it, and tells how old it is and whether the
+file was saved since. When another program changed the open scene, Studio asks before one of the two is lost. A project
+that is open in another Studio already is said to be; both can go on, but the one that saves last wins. What cannot be saved, because the disk is full or
 the directory is not yours, stays open. When the console says that the game does not answer, a behaviour is busy or
 never comes back: **Stop** ends it, and **Debug**, then **Halt**, shows the line it is at. Help > Diagnostics has what a report needs.
 
@@ -181,5 +193,5 @@ Step Into go on.
 
 ## What it does not do
 
-No visual scripting, no shader graph, no terrain, no cloth.
+No visual scripting, no shader graph, no terrain, no cloth. Text is not shaped: Arabic and Devanagari come out wrong.
 An animated model collides as it stands without its animation. A sky is a picture of 8 bits a colour: no HDR files.

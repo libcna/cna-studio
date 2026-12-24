@@ -220,9 +220,9 @@ namespace CNA::Studio
          *
          * A path and not an asset id, because the importer reads a file on disk and knows nothing
          * about the asset database -- resolving this to a `Uuid` is the caller's job, and the
-         * caller is the one that has an `AssetDatabase` to resolve it against. A texture embedded
-         * in a `.glb` has no URI at all and reports empty, which is honest: there is no file to
-         * point at.
+         * caller is the one that has an `AssetDatabase` to resolve it against.
+         *
+         * Percent-decoded. A picture inside the file is `#` and its index in `MeshData::images`.
          */
         std::string diffuseTexturePath;
 
@@ -285,6 +285,16 @@ namespace CNA::Studio
         float alphaCutoff = 0.5f;
 
         /**
+         * @brief Whether the surface is seen from behind as well: glTF's `doubleSided`.
+         *
+         * A sheet with nothing behind it -- a leaf, a flag, a pane of glass, a fence of wire --
+         * is one face in its file, and drawn from the front only it vanishes for whoever walks
+         * round it. The file said so all along and it was dropped, which left a game the choice
+         * of writing every such face twice.
+         */
+        bool doubleSided = false;
+
+        /**
          * @brief The separate occlusion map's URI, or empty (`plan.md` STUDIO-19002).
          *
          * Distinct from the packed map above rather than a second name for it. glTF permits both
@@ -341,10 +351,19 @@ namespace CNA::Studio
      * Everything here is in editor-world units and editor-world orientation -- Y already mirrored,
      * `ModelImportSettings::scaleFactor` already applied. A consumer draws it as it stands.
      */
+    /** @brief A picture that lies inside the model's file, still encoded as PNG or JPEG. */
+    struct MeshImage
+    {
+        std::string name;
+        std::vector<unsigned char> bytes;
+    };
+
     struct MeshData
     {
         std::vector<MeshPart> parts;
         std::vector<MeshMaterial> materials;
+        /** @brief One for every image of the file, empty for those that are files of their own. */
+        std::vector<MeshImage> images;
 
         /** @brief Empty for a model that has neither a skin nor an animation. */
         std::vector<ModelNode> nodes;

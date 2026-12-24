@@ -1,0 +1,3491 @@
+{
+ "formatVersion": 1,
+ "sceneId": "cd964695-7980-5e4b-a4a7-0726e67fddc3",
+ "name": "Level3",
+ "entities": [
+  {
+   "id": "e87c84de-02f7-5bf8-8b6b-8d3d64ffc9b6",
+   "name": "Map",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.Tilemap": {
+     "tileSet": "d0d1c112-928d-5ef3-9971-91a4e7fbeb20",
+     "tileWidth": 32,
+     "tileHeight": 32,
+     "sheetColumns": 7,
+     "columns": 48,
+     "rows": 17,
+     "tiles": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      5,
+      5,
+      3,
+      3,
+      5,
+      3,
+      5,
+      5,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      5,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      1,
+      1,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      1,
+      1,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      5,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      5,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      1,
+      3,
+      3,
+      5,
+      3,
+      5,
+      3,
+      5,
+      2,
+      2,
+      2,
+      3,
+      3,
+      3,
+      5,
+      3,
+      5,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      5,
+      5,
+      2,
+      2,
+      2,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      1,
+      1,
+      5,
+      5,
+      3,
+      3,
+      3,
+      5,
+      5,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      5,
+      3,
+      3,
+      2,
+      2,
+      2,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      1,
+      1,
+      3,
+      3,
+      2,
+      2,
+      2,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      2,
+      2,
+      2,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      1,
+      1,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      5,
+      5,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      5,
+      3,
+      3,
+      5,
+      5,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      1,
+      1,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      5,
+      2,
+      2,
+      2,
+      2,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      5,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      5,
+      2,
+      2,
+      2,
+      2,
+      2,
+      5,
+      3,
+      3,
+      5,
+      1,
+      1,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      5,
+      5,
+      3,
+      3,
+      3,
+      5,
+      5,
+      3,
+      5,
+      1,
+      1,
+      3,
+      3,
+      3,
+      2,
+      2,
+      5,
+      5,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      5,
+      3,
+      3,
+      6,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      6,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      5,
+      5,
+      3,
+      3,
+      1,
+      1,
+      3,
+      5,
+      3,
+      3,
+      5,
+      3,
+      3,
+      5,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      6,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      6,
+      5,
+      5,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      5,
+      3,
+      5,
+      3,
+      2,
+      2,
+      2,
+      2,
+      5,
+      1,
+      1,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      2,
+      2,
+      2,
+      3,
+      5,
+      5,
+      5,
+      3,
+      3,
+      3,
+      3,
+      6,
+      3,
+      3,
+      5,
+      3,
+      3,
+      5,
+      6,
+      3,
+      3,
+      3,
+      5,
+      3,
+      5,
+      2,
+      2,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      1,
+      1,
+      3,
+      3,
+      5,
+      3,
+      5,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      5,
+      3,
+      3,
+      3,
+      3,
+      6,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      6,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      2,
+      2,
+      2,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      1,
+      1,
+      5,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      3,
+      2,
+      2,
+      2,
+      2,
+      3,
+      3,
+      6,
+      5,
+      3,
+      3,
+      3,
+      5,
+      3,
+      6,
+      3,
+      3,
+      3,
+      3,
+      5,
+      5,
+      3,
+      3,
+      3,
+      2,
+      3,
+      5,
+      3,
+      3,
+      3,
+      3,
+      3,
+      5,
+      3,
+      5,
+      1,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      1,
+      1,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      3,
+      3,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      4,
+      4,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+     ],
+     "$refs": {
+      "tileSet": "asset"
+     }
+    },
+    "CNA.TilemapCollider": {
+     "solid": [
+      0,
+      1,
+      2
+     ]
+    }
+   }
+  },
+  {
+   "id": "316937a4-4a0f-5f6d-88d8-9c771b912bd5",
+   "name": "Spark",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      592,
+      48,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "origin": [
+      8,
+      8
+     ],
+     "layerDepth": 0.4,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.SpriteAnimation": {
+     "sheet": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "frameWidth": 16,
+     "frameHeight": 16,
+     "sheetColumns": 4,
+     "frames": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "framesPerSecond": 8,
+     "$refs": {
+      "sheet": "asset"
+     }
+    },
+    "CNA.SphereCollider": {
+     "radius": 12,
+     "trigger": true
+    },
+    "Ember.Spark": {}
+   }
+  },
+  {
+   "id": "5b70ca57-afc6-5447-847b-111c38fe1a2f",
+   "name": "Gate",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      1456,
+      32,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "88b147c7-5dc3-5d99-83ae-abd55abb0ef7",
+     "sourceRectangle": [
+      0,
+      0,
+      48,
+      64
+     ],
+     "origin": [
+      24,
+      32
+     ],
+     "layerDepth": 0.5,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.BoxCollider": {
+     "size": [
+      20,
+      64,
+      20
+     ],
+     "trigger": true
+    },
+    "Ember.Gate": {
+     "next": "Scenes/End.cnascene"
+    }
+   }
+  },
+  {
+   "id": "85f6344c-3d60-5339-b7c1-c68cf4f76f51",
+   "name": "Gate Sound",
+   "parent": "5b70ca57-afc6-5447-847b-111c38fe1a2f",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.AudioSource": {
+     "clip": "6909ee6f-de4e-5c85-ace0-922fff6887df",
+     "volume": 0.8,
+     "$refs": {
+      "clip": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "ee136489-da59-5428-8466-ae4163f5cd7b",
+   "name": "Bat",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      1168,
+      80,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "7d20db4e-2199-5059-91a1-66de856f11ae",
+     "origin": [
+      16,
+      16
+     ],
+     "layerDepth": 0.35,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.SpriteAnimation": {
+     "sheet": "7d20db4e-2199-5059-91a1-66de856f11ae",
+     "frameWidth": 32,
+     "frameHeight": 32,
+     "sheetColumns": 4,
+     "frames": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "framesPerSecond": 10,
+     "$refs": {
+      "sheet": "asset"
+     }
+    },
+    "CNA.SphereCollider": {
+     "radius": 10,
+     "trigger": true
+    },
+    "Ember.Bat": {}
+   }
+  },
+  {
+   "id": "1ad0d242-2f23-5c0a-9076-426f82761071",
+   "name": "Spark",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      880,
+      112,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "origin": [
+      8,
+      8
+     ],
+     "layerDepth": 0.4,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.SpriteAnimation": {
+     "sheet": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "frameWidth": 16,
+     "frameHeight": 16,
+     "sheetColumns": 4,
+     "frames": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "framesPerSecond": 8,
+     "$refs": {
+      "sheet": "asset"
+     }
+    },
+    "CNA.SphereCollider": {
+     "radius": 12,
+     "trigger": true
+    },
+    "Ember.Spark": {}
+   }
+  },
+  {
+   "id": "33c6d9cf-85ff-50d6-b124-08bde9571dc3",
+   "name": "Spark",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      144,
+      176,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "origin": [
+      8,
+      8
+     ],
+     "layerDepth": 0.4,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.SpriteAnimation": {
+     "sheet": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "frameWidth": 16,
+     "frameHeight": 16,
+     "sheetColumns": 4,
+     "frames": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "framesPerSecond": 8,
+     "$refs": {
+      "sheet": "asset"
+     }
+    },
+    "CNA.SphereCollider": {
+     "radius": 12,
+     "trigger": true
+    },
+    "Ember.Spark": {}
+   }
+  },
+  {
+   "id": "52ab5e9e-beca-586a-94e9-024ed93e4d6e",
+   "name": "Bat",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      368,
+      240,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "7d20db4e-2199-5059-91a1-66de856f11ae",
+     "origin": [
+      16,
+      16
+     ],
+     "layerDepth": 0.35,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.SpriteAnimation": {
+     "sheet": "7d20db4e-2199-5059-91a1-66de856f11ae",
+     "frameWidth": 32,
+     "frameHeight": 32,
+     "sheetColumns": 4,
+     "frames": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "framesPerSecond": 10,
+     "$refs": {
+      "sheet": "asset"
+     }
+    },
+    "CNA.SphereCollider": {
+     "radius": 10,
+     "trigger": true
+    },
+    "Ember.Bat": {}
+   }
+  },
+  {
+   "id": "0a1ba7cd-d151-5283-bd61-12c398b04d78",
+   "name": "Spark",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      1296,
+      240,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "origin": [
+      8,
+      8
+     ],
+     "layerDepth": 0.4,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.SpriteAnimation": {
+     "sheet": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "frameWidth": 16,
+     "frameHeight": 16,
+     "sheetColumns": 4,
+     "frames": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "framesPerSecond": 8,
+     "$refs": {
+      "sheet": "asset"
+     }
+    },
+    "CNA.SphereCollider": {
+     "radius": 12,
+     "trigger": true
+    },
+    "Ember.Spark": {}
+   }
+  },
+  {
+   "id": "7b557631-82df-5e8b-bf73-eb810881e984",
+   "name": "Crawler",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      656,
+      272,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "a0ddafcf-71cd-56e9-a09e-7ef70c678c92",
+     "origin": [
+      16,
+      16
+     ],
+     "layerDepth": 0.35,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.SpriteAnimation": {
+     "sheet": "a0ddafcf-71cd-56e9-a09e-7ef70c678c92",
+     "frameWidth": 32,
+     "frameHeight": 32,
+     "sheetColumns": 4,
+     "frames": [
+      0,
+      1
+     ],
+     "framesPerSecond": 6,
+     "$refs": {
+      "sheet": "asset"
+     }
+    },
+    "CNA.BoxCollider": {
+     "size": [
+      24,
+      20,
+      20
+     ],
+     "center": [
+      0,
+      5,
+      0
+     ],
+     "trigger": true
+    },
+    "Ember.Crawler": {}
+   }
+  },
+  {
+   "id": "98747545-90a8-559b-a580-d538fa7ae025",
+   "name": "Spark",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      752,
+      272,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "origin": [
+      8,
+      8
+     ],
+     "layerDepth": 0.4,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.SpriteAnimation": {
+     "sheet": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "frameWidth": 16,
+     "frameHeight": 16,
+     "sheetColumns": 4,
+     "frames": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "framesPerSecond": 8,
+     "$refs": {
+      "sheet": "asset"
+     }
+    },
+    "CNA.SphereCollider": {
+     "radius": 12,
+     "trigger": true
+    },
+    "Ember.Spark": {}
+   }
+  },
+  {
+   "id": "2b48192a-b548-52cd-a431-2d43d550e209",
+   "name": "Crawler",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      1008,
+      272,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "a0ddafcf-71cd-56e9-a09e-7ef70c678c92",
+     "origin": [
+      16,
+      16
+     ],
+     "layerDepth": 0.35,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.SpriteAnimation": {
+     "sheet": "a0ddafcf-71cd-56e9-a09e-7ef70c678c92",
+     "frameWidth": 32,
+     "frameHeight": 32,
+     "sheetColumns": 4,
+     "frames": [
+      0,
+      1
+     ],
+     "framesPerSecond": 6,
+     "$refs": {
+      "sheet": "asset"
+     }
+    },
+    "CNA.BoxCollider": {
+     "size": [
+      24,
+      20,
+      20
+     ],
+     "center": [
+      0,
+      5,
+      0
+     ],
+     "trigger": true
+    },
+    "Ember.Crawler": {}
+   }
+  },
+  {
+   "id": "4b65a404-3aa6-5983-9894-8a314fe2dee4",
+   "name": "Spark",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      1424,
+      336,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "origin": [
+      8,
+      8
+     ],
+     "layerDepth": 0.4,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.SpriteAnimation": {
+     "sheet": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "frameWidth": 16,
+     "frameHeight": 16,
+     "sheetColumns": 4,
+     "frames": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "framesPerSecond": 8,
+     "$refs": {
+      "sheet": "asset"
+     }
+    },
+    "CNA.SphereCollider": {
+     "radius": 12,
+     "trigger": true
+    },
+    "Ember.Spark": {}
+   }
+  },
+  {
+   "id": "e5fc22f7-b113-577b-862d-132d43095223",
+   "name": "Spark",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      464,
+      432,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "origin": [
+      8,
+      8
+     ],
+     "layerDepth": 0.4,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.SpriteAnimation": {
+     "sheet": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "frameWidth": 16,
+     "frameHeight": 16,
+     "sheetColumns": 4,
+     "frames": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "framesPerSecond": 8,
+     "$refs": {
+      "sheet": "asset"
+     }
+    },
+    "CNA.SphereCollider": {
+     "radius": 12,
+     "trigger": true
+    },
+    "Ember.Spark": {}
+   }
+  },
+  {
+   "id": "5b27ccb2-9496-53b8-889e-9a11169d9905",
+   "name": "Spark",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      720,
+      432,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "origin": [
+      8,
+      8
+     ],
+     "layerDepth": 0.4,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.SpriteAnimation": {
+     "sheet": "9baee5bb-f2bd-55dd-8fc5-1ee0f70349dd",
+     "frameWidth": 16,
+     "frameHeight": 16,
+     "sheetColumns": 4,
+     "frames": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "framesPerSecond": 8,
+     "$refs": {
+      "sheet": "asset"
+     }
+    },
+    "CNA.SphereCollider": {
+     "radius": 12,
+     "trigger": true
+    },
+    "Ember.Spark": {}
+   }
+  },
+  {
+   "id": "c872cc70-538e-5bbd-a9c3-c68a225a2179",
+   "name": "Hero",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      80,
+      464,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "8e3db064-c602-58a5-8d9e-1a2f65631c29",
+     "origin": [
+      16,
+      16
+     ],
+     "layerDepth": 0.3,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.SpriteAnimation": {
+     "sheet": "8e3db064-c602-58a5-8d9e-1a2f65631c29",
+     "frameWidth": 32,
+     "frameHeight": 32,
+     "sheetColumns": 9,
+     "frames": [
+      0,
+      1
+     ],
+     "framesPerSecond": 3,
+     "$refs": {
+      "sheet": "asset"
+     }
+    },
+    "CNA.CapsuleCollider": {
+     "radius": 10,
+     "height": 30
+    },
+    "CNA.Character": {
+     "stepHeight": 6,
+     "gravityScale": 1.7,
+     "smooth": true
+    },
+    "Ember.Hero": {}
+   }
+  },
+  {
+   "id": "f622de4d-4131-54e9-8120-3da4f57ee634",
+   "name": "Jump Sound",
+   "parent": "c872cc70-538e-5bbd-a9c3-c68a225a2179",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.AudioSource": {
+     "clip": "88c4130f-863c-5ec8-83c2-e1efe981e117",
+     "volume": 0.8,
+     "$refs": {
+      "clip": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "4324620c-820e-58db-bdff-eddc37e1be07",
+   "name": "Hurt Sound",
+   "parent": "c872cc70-538e-5bbd-a9c3-c68a225a2179",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.AudioSource": {
+     "clip": "b81bf3c8-867e-53b8-85a3-e69100df1b3a",
+     "volume": 0.8,
+     "$refs": {
+      "clip": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "ded1e99c-9356-5915-afd9-f709972fd9ce",
+   "name": "Stomp Sound",
+   "parent": "c872cc70-538e-5bbd-a9c3-c68a225a2179",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.AudioSource": {
+     "clip": "c2b7b9fe-4592-5c49-aa83-754e9a011034",
+     "volume": 0.8,
+     "$refs": {
+      "clip": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "78d8a311-a772-5869-bd0b-9db2a1fd490e",
+   "name": "Spark Sound",
+   "parent": "c872cc70-538e-5bbd-a9c3-c68a225a2179",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.AudioSource": {
+     "clip": "077bf264-e9a0-59f1-b4f5-43874387a7ca",
+     "volume": 0.8,
+     "$refs": {
+      "clip": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "8d382283-de2b-5346-8c79-5dd94093e1b5",
+   "name": "Glow",
+   "parent": "c872cc70-538e-5bbd-a9c3-c68a225a2179",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "b3eb397f-98fd-5449-8bcb-8ea0d6788514",
+     "origin": [
+      128,
+      128
+     ],
+     "layerDepth": 0.6,
+     "$refs": {
+      "texture": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "312843a0-855c-5954-824b-2eea991af0fa",
+   "name": "Trail",
+   "parent": "c872cc70-538e-5bbd-a9c3-c68a225a2179",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      10,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.ParticleEmitter": {
+     "texture": "ddf7c772-ee62-5ca6-9f76-68796f9db8e6",
+     "rate": 0,
+     "lifetime": 0.5,
+     "speed": 60,
+     "angle": 80,
+     "startSize": 7,
+     "endSize": 1,
+     "startColor": [
+      255,
+      170,
+      80,
+      255
+     ],
+     "endColor": [
+      255,
+      60,
+      30,
+      0
+     ],
+     "gravityScale": 0.2,
+     "layerDepth": 0.35,
+     "$refs": {
+      "texture": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "858dfb73-7c9d-53c7-bc56-a12ac9c788b0",
+   "name": "Crawler",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      688,
+      464,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "a0ddafcf-71cd-56e9-a09e-7ef70c678c92",
+     "origin": [
+      16,
+      16
+     ],
+     "layerDepth": 0.35,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.SpriteAnimation": {
+     "sheet": "a0ddafcf-71cd-56e9-a09e-7ef70c678c92",
+     "frameWidth": 32,
+     "frameHeight": 32,
+     "sheetColumns": 4,
+     "frames": [
+      0,
+      1
+     ],
+     "framesPerSecond": 6,
+     "$refs": {
+      "sheet": "asset"
+     }
+    },
+    "CNA.BoxCollider": {
+     "size": [
+      24,
+      20,
+      20
+     ],
+     "center": [
+      0,
+      5,
+      0
+     ],
+     "trigger": true
+    },
+    "Ember.Crawler": {}
+   }
+  },
+  {
+   "id": "966cab91-0310-5229-9590-f60ecef7fbb5",
+   "name": "Crawler",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      784,
+      464,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "a0ddafcf-71cd-56e9-a09e-7ef70c678c92",
+     "origin": [
+      16,
+      16
+     ],
+     "layerDepth": 0.35,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.SpriteAnimation": {
+     "sheet": "a0ddafcf-71cd-56e9-a09e-7ef70c678c92",
+     "frameWidth": 32,
+     "frameHeight": 32,
+     "sheetColumns": 4,
+     "frames": [
+      0,
+      1
+     ],
+     "framesPerSecond": 6,
+     "$refs": {
+      "sheet": "asset"
+     }
+    },
+    "CNA.BoxCollider": {
+     "size": [
+      24,
+      20,
+      20
+     ],
+     "center": [
+      0,
+      5,
+      0
+     ],
+     "trigger": true
+    },
+    "Ember.Crawler": {}
+   }
+  },
+  {
+   "id": "ecc9aa67-c1bf-5754-baa7-732086cbdb74",
+   "name": "Lantern",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      944,
+      448,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "ca760977-e8c0-5a8c-9cb9-9fcdf6aac446",
+     "sourceRectangle": [
+      0,
+      0,
+      32,
+      64
+     ],
+     "origin": [
+      16,
+      32
+     ],
+     "layerDepth": 0.5,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.BoxCollider": {
+     "size": [
+      28,
+      64,
+      20
+     ],
+     "trigger": true
+    },
+    "Ember.Lantern": {}
+   }
+  },
+  {
+   "id": "68eb9402-bf0b-5cc2-a1cd-7395a1dd9e1a",
+   "name": "Light",
+   "parent": "ecc9aa67-c1bf-5754-baa7-732086cbdb74",
+   "enabled": false,
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      -20,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "b3eb397f-98fd-5449-8bcb-8ea0d6788514",
+     "origin": [
+      128,
+      128
+     ],
+     "layerDepth": 0.6,
+     "$refs": {
+      "texture": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "b45b2d71-191e-5e08-b717-d6f973a500f9",
+   "name": "Lantern Sound",
+   "parent": "ecc9aa67-c1bf-5754-baa7-732086cbdb74",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.AudioSource": {
+     "clip": "e48262e9-6fee-5d89-9d94-72a5631fea7b",
+     "volume": 0.8,
+     "$refs": {
+      "clip": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "213d98ea-cb47-5f96-b2b1-990e5dc51228",
+   "name": "Crawler",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      1392,
+      464,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.SpriteRenderer": {
+     "texture": "a0ddafcf-71cd-56e9-a09e-7ef70c678c92",
+     "origin": [
+      16,
+      16
+     ],
+     "layerDepth": 0.35,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.SpriteAnimation": {
+     "sheet": "a0ddafcf-71cd-56e9-a09e-7ef70c678c92",
+     "frameWidth": 32,
+     "frameHeight": 32,
+     "sheetColumns": 4,
+     "frames": [
+      0,
+      1
+     ],
+     "framesPerSecond": 6,
+     "$refs": {
+      "sheet": "asset"
+     }
+    },
+    "CNA.BoxCollider": {
+     "size": [
+      24,
+      20,
+      20
+     ],
+     "center": [
+      0,
+      5,
+      0
+     ],
+     "trigger": true
+    },
+    "Ember.Crawler": {}
+   }
+  },
+  {
+   "id": "d06520f6-5f6f-5313-a330-5ee3cd98d282",
+   "name": "Spikes",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      1056.0,
+      536,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.BoxCollider": {
+     "size": [
+      52,
+      14,
+      20
+     ],
+     "trigger": true
+    },
+    "CNA.Tags": {
+     "tags": [
+      "Hazard"
+     ]
+    }
+   }
+  },
+  {
+   "id": "18bcef16-d014-5a5d-96b4-58502e96ae41",
+   "name": "Camera",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      320,
+      272,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.Camera": {
+     "clearColor": [
+      20,
+      18,
+      28,
+      255
+     ],
+     "orthographicSize": 480,
+     "projection": "Orthographic"
+    },
+    "Ember.Follow": {
+     "target": "c872cc70-538e-5bbd-a9c3-c68a225a2179",
+     "low": [
+      0,
+      0
+     ],
+     "high": [
+      1536,
+      544
+     ],
+     "$refs": {
+      "target": "entity"
+     }
+    }
+   }
+  },
+  {
+   "id": "6bed24ec-802b-5b4c-bfd2-db358d4082a8",
+   "name": "Hint",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      48,
+      56,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.Text": {
+     "text": "Up, and out.",
+     "font": "ec246bd3-ae27-51e8-97f6-61ffc76ce639",
+     "size": 18,
+     "color": [
+      170,
+      160,
+      150,
+      255
+     ],
+     "alignment": "Left",
+     "origin": "Top",
+     "width": 420,
+     "layerDepth": 0.8,
+     "$refs": {
+      "font": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "752fd4d2-fdea-5dfd-933e-ae74dd7a7817",
+   "name": "Music",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.AudioSource": {
+     "clip": "066e97aa-3d09-5f8a-bfb2-63d5f92ebbe4",
+     "playOnAwake": true,
+     "loop": true,
+     "volume": 0.7,
+     "group": "Music",
+     "$refs": {
+      "clip": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "1fe4785c-91d7-5943-94dd-94d9ebda33f0",
+   "name": "Hud",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      100,
+      100
+     ],
+     "anchor": "Center",
+     "stretch": "Both"
+    },
+    "Ember.Hud": {
+     "title": "The shaft"
+    }
+   }
+  },
+  {
+   "id": "36431c46-b6f8-53e6-9a0c-d208e6e06a7b",
+   "name": "Hearts",
+   "parent": "1fe4785c-91d7-5943-94dd-94d9ebda33f0",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      16,
+      14,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      130,
+      36
+     ],
+     "anchor": "TopLeft"
+    },
+    "CNA.UiLayout": {
+     "direction": "Row",
+     "padding": [
+      0,
+      0
+     ],
+     "spacing": 6
+    }
+   }
+  },
+  {
+   "id": "e9bc2912-d8d3-51f1-97a6-acabd0b45faf",
+   "name": "Heart 1",
+   "parent": "36431c46-b6f8-53e6-9a0c-d208e6e06a7b",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      36,
+      36
+     ],
+     "anchor": "Center"
+    },
+    "CNA.UiImage": {
+     "texture": "b88c0c9a-1271-50dc-aae3-269d3b73568d",
+     "$refs": {
+      "texture": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "e59a71b1-9854-5c1f-886d-3927a93af43f",
+   "name": "Heart 2",
+   "parent": "36431c46-b6f8-53e6-9a0c-d208e6e06a7b",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      36,
+      36
+     ],
+     "anchor": "Center"
+    },
+    "CNA.UiImage": {
+     "texture": "b88c0c9a-1271-50dc-aae3-269d3b73568d",
+     "$refs": {
+      "texture": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "03091905-f5a2-58df-a77c-1a998b1e822d",
+   "name": "Heart 3",
+   "parent": "36431c46-b6f8-53e6-9a0c-d208e6e06a7b",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      36,
+      36
+     ],
+     "anchor": "Center"
+    },
+    "CNA.UiImage": {
+     "texture": "b88c0c9a-1271-50dc-aae3-269d3b73568d",
+     "$refs": {
+      "texture": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "1feb4701-3c67-5938-9f7f-3f9619ed9a57",
+   "name": "Score",
+   "parent": "1fe4785c-91d7-5943-94dd-94d9ebda33f0",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      -16,
+      14,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      200,
+      36
+     ],
+     "anchor": "TopRight"
+    },
+    "CNA.Text": {
+     "text": "0",
+     "font": "ec246bd3-ae27-51e8-97f6-61ffc76ce639",
+     "size": 24,
+     "color": [
+      240,
+      232,
+      220,
+      255
+     ],
+     "alignment": "Right",
+     "origin": "Middle",
+     "$refs": {
+      "font": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "f11da900-98c0-531a-a3f3-413295203a27",
+   "name": "Title",
+   "parent": "1fe4785c-91d7-5943-94dd-94d9ebda33f0",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      -40,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      600,
+      60
+     ],
+     "anchor": "Center"
+    },
+    "CNA.Text": {
+     "text": "The shaft",
+     "font": "ec246bd3-ae27-51e8-97f6-61ffc76ce639",
+     "size": 40,
+     "color": [
+      240,
+      232,
+      220,
+      255
+     ],
+     "alignment": "Center",
+     "origin": "Middle",
+     "$refs": {
+      "font": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "79e14c32-6093-5d23-ae97-00a2bb8bd251",
+   "name": "Pause",
+   "parent": "1fe4785c-91d7-5943-94dd-94d9ebda33f0",
+   "enabled": false,
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      360,
+      380
+     ],
+     "anchor": "Center"
+    },
+    "CNA.UiImage": {
+     "texture": "8a9e1401-101e-5192-8c72-86c3ceb367b0",
+     "border": 8,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.UiLayout": {
+     "gather": "Middle",
+     "spacing": 12
+    }
+   }
+  },
+  {
+   "id": "83f67e7e-872c-59f8-9ef9-796f8e05e0d7",
+   "name": "Pause Title",
+   "parent": "79e14c32-6093-5d23-ae97-00a2bb8bd251",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      300,
+      44
+     ],
+     "anchor": "Center"
+    },
+    "CNA.Text": {
+     "text": "Paused",
+     "font": "ec246bd3-ae27-51e8-97f6-61ffc76ce639",
+     "size": 30,
+     "color": [
+      240,
+      232,
+      220,
+      255
+     ],
+     "alignment": "Center",
+     "origin": "Middle",
+     "$refs": {
+      "font": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "6de411d1-65f8-569c-827c-10e677129d3b",
+   "name": "Resume",
+   "parent": "79e14c32-6093-5d23-ae97-00a2bb8bd251",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      260,
+      46
+     ],
+     "anchor": "Center",
+     "focused": true
+    },
+    "CNA.UiImage": {
+     "texture": "1f4a6c91-ed24-5c2e-bb69-da5070299561",
+     "border": 8,
+     "color": [
+      92,
+      66,
+      58,
+      255
+     ],
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.UiButton": {
+     "highlighted": [
+      196,
+      98,
+      52,
+      255
+     ],
+     "pressed": [
+      150,
+      70,
+      40,
+      255
+     ]
+    },
+    "CNA.Text": {
+     "text": "Go on",
+     "font": "ec246bd3-ae27-51e8-97f6-61ffc76ce639",
+     "size": 20,
+     "color": [
+      240,
+      232,
+      220,
+      255
+     ],
+     "alignment": "Center",
+     "origin": "Middle",
+     "$refs": {
+      "font": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "1a45aa39-b738-5a7a-ad96-93e6fbdb49ed",
+   "name": "volume.Music Row",
+   "parent": "79e14c32-6093-5d23-ae97-00a2bb8bd251",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      300,
+      34
+     ],
+     "anchor": "Center"
+    },
+    "CNA.UiLayout": {
+     "direction": "Row",
+     "padding": [
+      0,
+      0
+     ],
+     "spacing": 12
+    }
+   }
+  },
+  {
+   "id": "44c349ae-978e-575c-be26-69677162913b",
+   "name": "volume.Music Label",
+   "parent": "1a45aa39-b738-5a7a-ad96-93e6fbdb49ed",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      100,
+      34
+     ],
+     "anchor": "Center"
+    },
+    "CNA.Text": {
+     "text": "Music",
+     "font": "ec246bd3-ae27-51e8-97f6-61ffc76ce639",
+     "size": 18,
+     "color": [
+      240,
+      232,
+      220,
+      255
+     ],
+     "alignment": "Left",
+     "origin": "Middle",
+     "$refs": {
+      "font": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "4f725aec-a2f2-54a5-ac63-d9ef0a9a9ba0",
+   "name": "volume.Music",
+   "parent": "1a45aa39-b738-5a7a-ad96-93e6fbdb49ed",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      188,
+      24
+     ],
+     "anchor": "Center",
+     "focused": false
+    },
+    "CNA.UiSlider": {
+     "value": 0.8,
+     "step": 0.1,
+     "fill": [
+      214,
+      122,
+      62,
+      255
+     ]
+    }
+   }
+  },
+  {
+   "id": "7eca3af7-ee5c-5693-b334-1aebdc410b26",
+   "name": "volume.Sounds Row",
+   "parent": "79e14c32-6093-5d23-ae97-00a2bb8bd251",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      300,
+      34
+     ],
+     "anchor": "Center"
+    },
+    "CNA.UiLayout": {
+     "direction": "Row",
+     "padding": [
+      0,
+      0
+     ],
+     "spacing": 12
+    }
+   }
+  },
+  {
+   "id": "e8eba907-03fb-5618-9a2c-f0602c77e8fb",
+   "name": "volume.Sounds Label",
+   "parent": "7eca3af7-ee5c-5693-b334-1aebdc410b26",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      100,
+      34
+     ],
+     "anchor": "Center"
+    },
+    "CNA.Text": {
+     "text": "Sounds",
+     "font": "ec246bd3-ae27-51e8-97f6-61ffc76ce639",
+     "size": 18,
+     "color": [
+      240,
+      232,
+      220,
+      255
+     ],
+     "alignment": "Left",
+     "origin": "Middle",
+     "$refs": {
+      "font": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "c5a456c0-4737-5d0a-ac94-1fb0349a68b4",
+   "name": "volume.Sounds",
+   "parent": "7eca3af7-ee5c-5693-b334-1aebdc410b26",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      188,
+      24
+     ],
+     "anchor": "Center",
+     "focused": false
+    },
+    "CNA.UiSlider": {
+     "value": 0.8,
+     "step": 0.1,
+     "fill": [
+      214,
+      122,
+      62,
+      255
+     ]
+    }
+   }
+  },
+  {
+   "id": "a76d31cc-32bb-5ec1-be71-f1b29514292d",
+   "name": "Again",
+   "parent": "79e14c32-6093-5d23-ae97-00a2bb8bd251",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      260,
+      46
+     ],
+     "anchor": "Center",
+     "focused": false
+    },
+    "CNA.UiImage": {
+     "texture": "1f4a6c91-ed24-5c2e-bb69-da5070299561",
+     "border": 8,
+     "color": [
+      92,
+      66,
+      58,
+      255
+     ],
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.UiButton": {
+     "highlighted": [
+      196,
+      98,
+      52,
+      255
+     ],
+     "pressed": [
+      150,
+      70,
+      40,
+      255
+     ]
+    },
+    "CNA.Text": {
+     "text": "Begin the level again",
+     "font": "ec246bd3-ae27-51e8-97f6-61ffc76ce639",
+     "size": 20,
+     "color": [
+      240,
+      232,
+      220,
+      255
+     ],
+     "alignment": "Center",
+     "origin": "Middle",
+     "$refs": {
+      "font": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "9396026b-b0d3-5b16-840e-aa8fa3f28f5c",
+   "name": "Leave",
+   "parent": "79e14c32-6093-5d23-ae97-00a2bb8bd251",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      260,
+      46
+     ],
+     "anchor": "Center",
+     "focused": false
+    },
+    "CNA.UiImage": {
+     "texture": "1f4a6c91-ed24-5c2e-bb69-da5070299561",
+     "border": 8,
+     "color": [
+      92,
+      66,
+      58,
+      255
+     ],
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.UiButton": {
+     "highlighted": [
+      196,
+      98,
+      52,
+      255
+     ],
+     "pressed": [
+      150,
+      70,
+      40,
+      255
+     ]
+    },
+    "CNA.Text": {
+     "text": "Back to the menu",
+     "font": "ec246bd3-ae27-51e8-97f6-61ffc76ce639",
+     "size": 20,
+     "color": [
+      240,
+      232,
+      220,
+      255
+     ],
+     "alignment": "Center",
+     "origin": "Middle",
+     "$refs": {
+      "font": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "9dbc90e5-25bb-5555-ad09-effdcdf66857",
+   "name": "Lost",
+   "parent": "1fe4785c-91d7-5943-94dd-94d9ebda33f0",
+   "enabled": false,
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      360,
+      240
+     ],
+     "anchor": "Center"
+    },
+    "CNA.UiImage": {
+     "texture": "8a9e1401-101e-5192-8c72-86c3ceb367b0",
+     "border": 8,
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.UiLayout": {
+     "gather": "Middle",
+     "spacing": 12
+    }
+   }
+  },
+  {
+   "id": "317c3ec0-6367-55e3-aa03-8c453f458b07",
+   "name": "Lost Title",
+   "parent": "9dbc90e5-25bb-5555-ad09-effdcdf66857",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      300,
+      60
+     ],
+     "anchor": "Center"
+    },
+    "CNA.Text": {
+     "text": "The ember went out",
+     "font": "ec246bd3-ae27-51e8-97f6-61ffc76ce639",
+     "size": 28,
+     "color": [
+      240,
+      232,
+      220,
+      255
+     ],
+     "alignment": "Center",
+     "origin": "Middle",
+     "$refs": {
+      "font": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "f09dca58-4235-590f-b1b8-77e821d48da8",
+   "name": "Again",
+   "parent": "9dbc90e5-25bb-5555-ad09-effdcdf66857",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      260,
+      46
+     ],
+     "anchor": "Center",
+     "focused": true
+    },
+    "CNA.UiImage": {
+     "texture": "1f4a6c91-ed24-5c2e-bb69-da5070299561",
+     "border": 8,
+     "color": [
+      92,
+      66,
+      58,
+      255
+     ],
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.UiButton": {
+     "highlighted": [
+      196,
+      98,
+      52,
+      255
+     ],
+     "pressed": [
+      150,
+      70,
+      40,
+      255
+     ]
+    },
+    "CNA.Text": {
+     "text": "Light it again",
+     "font": "ec246bd3-ae27-51e8-97f6-61ffc76ce639",
+     "size": 20,
+     "color": [
+      240,
+      232,
+      220,
+      255
+     ],
+     "alignment": "Center",
+     "origin": "Middle",
+     "$refs": {
+      "font": "asset"
+     }
+    }
+   }
+  },
+  {
+   "id": "37d85204-dccb-51c9-bd6c-9da6e7c4196d",
+   "name": "Leave",
+   "parent": "9dbc90e5-25bb-5555-ad09-effdcdf66857",
+   "components": {
+    "CNA.Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "scale": [
+      1.0,
+      1.0,
+      1
+     ]
+    },
+    "CNA.UiElement": {
+     "size": [
+      260,
+      46
+     ],
+     "anchor": "Center",
+     "focused": false
+    },
+    "CNA.UiImage": {
+     "texture": "1f4a6c91-ed24-5c2e-bb69-da5070299561",
+     "border": 8,
+     "color": [
+      92,
+      66,
+      58,
+      255
+     ],
+     "$refs": {
+      "texture": "asset"
+     }
+    },
+    "CNA.UiButton": {
+     "highlighted": [
+      196,
+      98,
+      52,
+      255
+     ],
+     "pressed": [
+      150,
+      70,
+      40,
+      255
+     ]
+    },
+    "CNA.Text": {
+     "text": "Back to the menu",
+     "font": "ec246bd3-ae27-51e8-97f6-61ffc76ce639",
+     "size": 20,
+     "color": [
+      240,
+      232,
+      220,
+      255
+     ],
+     "alignment": "Center",
+     "origin": "Middle",
+     "$refs": {
+      "font": "asset"
+     }
+    }
+   }
+  }
+ ]
+}

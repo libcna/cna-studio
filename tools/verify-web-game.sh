@@ -21,7 +21,7 @@ done
 cd "$work"
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_TOOLCHAIN_FILE=$emsdk/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake" \
     "-DCMAKE_FIND_ROOT_PATH=$sdk" "-DCMAKE_PREFIX_PATH=$sdk" -DCMAKE_CXX_COMPILER_LAUNCHER=ccache > configure.log
-cmake --build build --parallel 3 > build.log || { cat build.log; exit 1; }
+cmake --build build --parallel 4 > build.log || { cat build.log; exit 1; }
 cmake --install build --prefix dist-web > install.log
 
 if [[ -z "${NODE_PATH:-}" ]]; then

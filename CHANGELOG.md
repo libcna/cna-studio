@@ -29,9 +29,71 @@ records where the code came from before any of it.
 
 ---
 
-## Unreleased
+## Unreleased: 2.0.0-alpha
+
+CNA Studio 2 is an environment for making whole games, with an editor of its own look in place of the 1.0 interface:
+[`docs/ADR-003-GAME-ENVIRONMENT.md`](docs/ADR-003-GAME-ENVIRONMENT.md). What works, and what tests it, is in
+[`docs/STATUS.md`](docs/STATUS.md). The newest of it:
+
+### Added
+
+- **Large scenes**: what is not in the picture is not drawn, many of the same thing are drawn at once, a Model Renderer
+  has a **Draw Distance** and a simpler **Far Model**, and a scene too large for one shadow map has a **Shadow Distance**
+  round the camera. A town of 2,600 entities is drawn from the 150 that are before the camera.
+- **Streets at night**: a scene says how many lamps reach one surface (**Lamps per Surface**), a Light has a **Draw
+  Distance**, and **Glow** dims or brightens what materials give off, so that one town has its windows dark by day and
+  lit by night.
+- **A Vehicle whose driver changes gears**: with `manual` set by the game, `shift` is the gear and `clutch` the pedal,
+  and nothing shifts by itself.
+- **A scene as part of another** (**Scene Include**): the town that ten missions take place in is made once.
+- **Sequence** and **Trigger**: what happens one after another, written as lines — wait, move, play, say with a
+  subtitle and a voice, fade, change the camera, go to another scene — and lines of the game's own. Cutscenes and the
+  course of a mission need no behaviour of their own.
+- **Animations of another model** (**Animations From** of a Model Animation): twenty figures on one skeleton share one
+  file of walks. A **Far Model** moves as the model does.
+- **A Model Collider of another model**, with simpler shapes than the one that is seen. A town's walls, kerbs and lamp
+  posts as a few such models cost a fifth of what two thousand boxes cost in every step.
+- **The whole screen**: a game fills it when the player's setting `fullscreen` is on; F11 and Alt+Enter change it.
+- **Menus and everything else a player uses by hand**: panels, buttons, switches, sliders, bars, text fields and lists,
+  made and placed in the editor, used by mouse, keys and gamepad, and told to a behaviour.
+- **Saved games and settings** that outlive a scene and the program, on Linux, Windows and in a browser.
+- **Scenes that change through the dark**, music that goes on from one to the next, time that can be held or slowed,
+  and loudness by group of sounds.
+- **Text that is wrapped**, and letters taken from another font of the project where the first has none.
+- **`examples/Ember`**, a whole 2D game: a menu with settings, three levels, a pause, a saved game and an end.
+- **`examples/Beacon`**, a whole 3D game: an island, a cave and a lighthouse, a keeper to talk to, and a story that is saved.
+- **A mouse that looks about**, a gamepad that shakes, and keys that the player chooses.
+- **Finding the way** round what stands about, for whoever the game moves itself, in 3D and seen from above.
+- Importing a glTF model brings the files it needs.
+- Unsaved **code** is offered after a crash, as scenes were. The offer tells how old it is and whether the file is newer.
+- Studio says when a project is already open in another Studio, and asks when another program changed the open scene.
+- Releases are made from pinned dependencies, and every build carries the list of what it was made of.
 
 ### Fixed
+
+- **A project that was copied or moved is built where it is now.** It brought its build directory along, CMake refused
+  the cache in it, and Studio said the build had failed with no errors.
+- **A vehicle far from the origin braked by itself.** Where a collider on an entity below a body is in that body was
+  found from the places of both in the world. A kilometre out those are known to a tenth of a millimetre only, the
+  body seemed to change its shape every few steps and was made anew, and a vehicle with it: its wheels stopped
+  turning each time. It is now found from the entities between the two (`Transform::within`), the same wherever
+  they are. Any body with colliders below it was made anew needlessly out there, which also cost time.
+- **A picture of the interface did not turn with its entity.** A needle or an arrow whose entity was turned about Z was
+  drawn as it lay. It turns about the middle of its box now.
+- **A line of a Sequence that is skipped ends where it would have.** Skipping `fade in` in its first moment left the
+  curtain half drawn for the rest of the scene, and a skipped `move` left the thing on its way.
+- A recovered scene forgot which file it came from, and saving it could write over the scene the game begins with.
+- A copied asset kept the identity of the original, so that scenes could find either of the two.
+- A step that failed half way, and could not be taken back whole, is said and no longer counts as undone.
+- Two programs that saved the same file at once could mix their work; now one of the two is there whole.
+- **Models were drawn without their own pictures**, whether those lay beside the model or inside its file.
+- **A surface that its model says has two sides was seen from one.** A leaf, a flag, a pane of glass or the cloth of a
+  roof vanished for whoever looked from behind. glTF's `doubleSided` is read now, a material of the project has
+  **Double Sided** in the Inspector, and both sides are lit as a front is.
+- **A game for Windows could save nothing** with the C library that many Windows programs use (`msvcrt.dll`).
+- A game whose graphics driver refuses goes on without one, slowly, instead of ending at once.
+- `cna-studio-editor --scene=` takes a scene as the project names it.
+- A key held while one scene gave way to the next counted as pressed anew in it.
 
 - **The light theme now reaches the viewport.** Choosing Light in Preferences rethemed the panels
   and left the scene viewport black, because the CNA scene renderer carried its own colours instead

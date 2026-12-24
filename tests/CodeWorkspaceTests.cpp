@@ -174,3 +174,42 @@ CNA_STUDIO_TEST(BreakpointsAreThereAgainInTheNextRunAndFollowWhatOtherProgramsWr
     again.poll();
     CNA_STUDIO_EXPECT(it.session.game().breakpoints().in(source) == Breakpoints::Lines{2});
 }
+
+CNA_STUDIO_TEST(CodeThatWasNotSavedComesBackAfterACrash)
+{
+    Opened it{"unsaved"};
+    it.session.recovery().setDirectory((it.folder / "recovery").string());
+    it.session.recovery().setIntervalSeconds(0.01);
+    const auto kept = [&] {
+        std::error_code none;
+        std::size_t files = 0;
+        for (const auto& entry : fs::directory_iterator{it.folder / "recovery", none}) { files += entry.path().extension() == ".cnacode" ? 1 : 0; }
+        return files;
+    };
+    const std::string saved = read(it.root / "Source/A.cpp");
+    CodeFile* a = it.code.open("Source/A.cpp", TextPosition{0, 0});
+    a->cursor.type("\xc3\xa1\t");
+    const std::string written = a->text.bytes();
+    it.pollUntilLooked();
+    CNA_STUDIO_EXPECT_EQ(kept(), std::size_t{1});
+    {
+        // What the next start finds; the first one, which would clean up, is still there.
+        CodeWorkspace next{it.session};
+        next.serverExecutable = "-";
+        next.poll();
+        CNA_STUDIO_EXPECT(next.unsavedCode().has_value());
+        if (!next.unsavedCode()) { return; }
+        CNA_STUDIO_EXPECT_EQ(next.unsavedCode()->files.size(), std::size_t{1});
+        next.recoverCode();
+        CodeFile* back = next.active();
+        CNA_STUDIO_EXPECT(back != nullptr && back->name == "Source/A.cpp" && back->text.isModified());
+        CNA_STUDIO_EXPECT_EQ(back->text.bytes(), written);
+        CNA_STUDIO_EXPECT_EQ(read(it.root / "Source/A.cpp"), saved);
+        CNA_STUDIO_EXPECT(back->cursor.undo());
+        CNA_STUDIO_EXPECT_EQ(back->text.bytes(), saved);
+        CNA_STUDIO_EXPECT(back->cursor.redo());
+        CNA_STUDIO_EXPECT_EQ(next.saveAll(), std::string{});
+    }
+    // Saved, so there is nothing left to offer.
+    CNA_STUDIO_EXPECT_EQ(kept(), std::size_t{0});
+}

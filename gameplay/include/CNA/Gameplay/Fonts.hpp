@@ -25,6 +25,7 @@ namespace CNA::Gameplay
             char32_t character = 0;
             float x = 0.0f;  ///< Where the pen stands,
             float y = 0.0f;  ///< on the base line.
+            Uuid font;       ///< The text's, or another of the project's that has the character.
         };
         Vector2 size;
         std::vector<Glyph> glyphs;  ///< Without those that show nothing.

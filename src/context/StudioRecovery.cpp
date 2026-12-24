@@ -11,7 +11,9 @@
 
 #include "CNA/Studio/StudioContext.hpp"
 
+#include <chrono>
 #include <ctime>
+#include <filesystem>
 
 namespace CNA::Studio
 {
@@ -49,7 +51,13 @@ namespace CNA::Studio
         // A project-less scene's snapshot is filed under an empty project path, which is exactly
         // what `getFilePath()` returns when no project is open, so it is found the same way
         // everything else is.
-        recoverable_ = store_.findForProject(context_.getProject().getFilePath());
+        for (RecoverySnapshot& snapshot : store_.list())
+        {
+            if (snapshot.projectPath != context_.getProject().getFilePath()) { continue; }
+            const bool isOpen = snapshot.sceneId == context_.getScene().getSceneId();
+            if (!recoverable_ || isOpen) { recoverable_ = std::move(snapshot); }
+            if (isOpen) { break; }
+        }
         if (!recoverable_) { return false; }
 
         // A warning, not information: the alternative reading of this state is that the user's
@@ -61,6 +69,23 @@ namespace CNA::Studio
                          + " were found. File > Recover Unsaved Scene restores them; "
                            "File > Discard Recovered Scene throws them away.");
         return true;
+    }
+
+    std::string StudioRecoverySession::describe() const
+    {
+        if (!recoverable_) { return {}; }
+        const auto now = static_cast<std::int64_t>(std::time(nullptr));
+        std::string text = "Studio ended before '" + recoverable_->sceneName + "' was saved. A copy from " + formatRecoveryTime(recoverable_->savedAtSeconds) + ", "
+                         + formatRecoveryAge(now - recoverable_->savedAtSeconds) + ", can be shown again. ";
+        if (recoverable_->scenePath.empty()) { return text + "It was never saved to a file."; }
+        std::error_code gone;
+        const std::filesystem::path path{recoverable_->scenePath};
+        const auto age = std::filesystem::file_time_type::clock::now() - std::filesystem::last_write_time(path, gone);
+        const std::string name = path.lexically_relative(context_.getProject().getRootPath()).generic_string();
+        if (gone) { return text + "Its file, " + name + ", is no longer there; saving writes it anew."; }
+        const std::int64_t written = now - std::chrono::duration_cast<std::chrono::seconds>(age).count();
+        text += "Its file, " + name + ", was written " + (written > recoverable_->savedAtSeconds ? "later, on " : "before that, on ") + formatRecoveryTime(written);
+        return text + (written > recoverable_->savedAtSeconds ? ", and may hold newer work. " : ". ") + "It does not change until you save.";
     }
 
     bool StudioRecoverySession::recover()
@@ -84,6 +109,9 @@ namespace CNA::Studio
             context_.log(LogSeverity::Warning, "Recovered scene: " + warning);
         }
 
+        // Of the file it came from. The one that is open now may be another, and saving would
+        // write this scene over it.
+        context_.setScenePath(snapshot.scenePath);
         context_.clearSelection();
         context_.getHistory().clear();
 
@@ -107,16 +135,18 @@ namespace CNA::Studio
 
         const std::string name = recoverable_->sceneName;
         store_.discard(recoverable_->sceneId);
-        reset();
 
         context_.log(LogSeverity::Info, "Discarded the recovered copy of '" + name + "'.");
+        (void)scan();
         return true;
     }
 
     void StudioRecoverySession::discardForCurrentScene()
     {
-        store_.discard(context_.getScene().getSceneId());
-        written_ = false;
+        const Uuid scene = context_.getScene().getSceneId();
+        if (recoverable_ && recoverable_->sceneId == scene) { return; }
+        store_.discard(scene);
+        written_ = {};
     }
 
     void StudioRecoverySession::update(double deltaSeconds)
@@ -130,10 +160,10 @@ namespace CNA::Studio
             // The document matches its file, so there is nothing a snapshot could rescue. Dropping
             // it here is what stops the next start-up offering a recovery of work already saved --
             // an offer that trains users to click "discard" without reading it.
-            if (written_)
+            if (written_.isValid())
             {
-                store_.discard(scene.getSceneId());
-                written_ = false;
+                store_.discard(written_);
+                written_ = {};
             }
             elapsedSeconds_ = 0.0;
             return;
@@ -180,7 +210,7 @@ namespace CNA::Studio
             return;
         }
 
-        written_ = true;
+        written_ = scene.getSceneId();
         failureReported_ = false;
     }
 }

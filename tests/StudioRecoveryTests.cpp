@@ -142,3 +142,62 @@ CNA_STUDIO_TEST(AutosaveNeverOverwritesWorkThatIsWaitingToBeRecovered)
     CNA_STUDIO_EXPECT(next.recovery.recover());
     CNA_STUDIO_EXPECT_EQ(next.context.getScene().getName(), std::string{"Hours of work"});
 }
+
+CNA_STUDIO_TEST(ARecoveredSceneGoesBackToItsOwnFileAndNotIntoTheOneThatIsOpen)
+{
+    const Scratch scratch{"which"};
+    const std::filesystem::path folder = std::filesystem::path{scratch.project()}.parent_path();
+    const std::string first = (folder / "Scenes/First.cnascene").generic_string(), second = (folder / "Scenes/Second.cnascene").generic_string();
+    {
+        Studio crashed{scratch, 1.0};
+        crashed.context.newScene("First");
+        CNA_STUDIO_EXPECT(crashed.context.saveScene(first));
+        crashed.context.newScene("Second");
+        CNA_STUDIO_EXPECT(crashed.context.saveScene(second));
+        crashed.leaveUnsaved("Second, and hours of work");
+    }
+    const auto read = [](const std::string& path) { std::ifstream stream{path}; return std::string{std::istreambuf_iterator<char>{stream}, {}}; };
+    const std::string before = read(first);
+
+    Studio next{scratch, 1.0};
+    CNA_STUDIO_EXPECT(next.context.openScene(first));
+    CNA_STUDIO_EXPECT(next.recovery.scan());
+    const std::string offer = next.recovery.describe();
+    CNA_STUDIO_EXPECT(offer.find("Second, and hours of work") != std::string::npos);
+    CNA_STUDIO_EXPECT(offer.find("less than a minute ago") != std::string::npos);
+    CNA_STUDIO_EXPECT(offer.find("Scenes/Second.cnascene") != std::string::npos);
+    CNA_STUDIO_EXPECT(next.recovery.recover());
+    CNA_STUDIO_EXPECT_EQ(next.context.getScenePath(), second);
+    CNA_STUDIO_EXPECT(next.context.saveScene());
+    CNA_STUDIO_EXPECT_EQ(read(first), before);
+    CNA_STUDIO_EXPECT(read(second).find("hours of work") != std::string::npos);
+}
+
+CNA_STUDIO_TEST(EveryUnsavedSceneIsOfferedAndWhatWasGivenUpIsNot)
+{
+    const Scratch scratch{"several"};
+    {
+        Studio crashed{scratch, 1.0};
+        crashed.leaveUnsaved("One");
+        crashed.context.newScene("Two");
+        crashed.leaveUnsaved("Two");
+        crashed.context.newScene("Three");
+        crashed.leaveUnsaved("Three");
+        // The user said that the changes of the third are not wanted.
+        crashed.recovery.discardForCurrentScene();
+    }
+    CNA_STUDIO_EXPECT_EQ(scratch.count(), std::size_t{2});
+    Studio next{scratch, 1.0};
+    CNA_STUDIO_EXPECT(next.recovery.scan());
+    // Saving something else over a scene that waits for an answer does not answer for the user.
+    next.context.getScene().setSceneId(next.recovery.recoverable()->sceneId);
+    next.recovery.discardForCurrentScene();
+    CNA_STUDIO_EXPECT_EQ(scratch.count(), std::size_t{2});
+    CNA_STUDIO_EXPECT(next.recovery.discard());
+    CNA_STUDIO_EXPECT(next.recovery.hasRecoverable());
+    CNA_STUDIO_EXPECT(next.recovery.discard());
+    CNA_STUDIO_EXPECT(!next.recovery.hasRecoverable());
+    CNA_STUDIO_EXPECT_EQ(formatRecoveryAge(61), std::string{"1 minute ago"});
+    CNA_STUDIO_EXPECT_EQ(formatRecoveryAge(7300), std::string{"2 hours ago"});
+    CNA_STUDIO_EXPECT_EQ(formatRecoveryAge(3 * 86400), std::string{"3 days ago"});
+}

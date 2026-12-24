@@ -13,6 +13,7 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <string_view>
 #include <string>
 #include <system_error>
 
@@ -256,6 +257,8 @@ namespace CNA::Studio
             return fail("cannot create '" + job.buildDirectory + "': " + errorCode.message());
         }
 
+        const std::string elsewhere = forgetBuildMadeElsewhere(job.buildDirectory);
+
         logPath_ =
             (std::filesystem::path{job.buildDirectory} / "cna-studio-build.log").generic_string();
 
@@ -266,6 +269,7 @@ namespace CNA::Studio
             if (!truncate) { return fail("cannot write '" + logPath_ + "'"); }
             truncate << "cna-studio build: " << job.description << "\n";
             for (const BuildStep& step : steps_) { truncate << "  " << step.toCommandLine() << "\n"; }
+            if (!elsewhere.empty()) { truncate << "  this build directory was made for " << elsewhere << "; the project has been copied or moved, and it is configured anew\n"; }
             truncate << "\n";
         }
 
@@ -278,6 +282,29 @@ namespace CNA::Studio
             return false;
         }
         return true;
+    }
+
+    std::string forgetBuildMadeElsewhere(const std::string& buildDirectory)
+    {
+        // CMake refuses a cache that was written in another directory, and says so in a way that names
+        // neither a file of the user's nor anything they did: they copied a project, or moved it.
+        const std::filesystem::path directory{buildDirectory}, cache = directory / "CMakeCache.txt";
+        std::ifstream in{cache};
+        if (!in) { return {}; }
+        std::string line, made;
+        while (std::getline(in, line))
+        {
+            constexpr std::string_view kKey = "CMAKE_CACHEFILE_DIR:INTERNAL=";
+            if (line.starts_with(kKey)) { made = line.substr(kKey.size()); break; }
+        }
+        in.close();
+        if (!made.empty() && made.back() == '\r') { made.pop_back(); }
+        std::error_code error;
+        if (made.empty() || std::filesystem::weakly_canonical(made, error) == std::filesystem::weakly_canonical(directory, error)) { return {}; }
+        // Only what CMake itself wrote and writes again; what was compiled is found stale by it and made anew.
+        std::filesystem::remove(cache, error);
+        std::filesystem::remove_all(directory / "CMakeFiles", error);
+        return made;
     }
 
     bool BuildProcess::startStep(std::size_t index, std::string* errorMessage)

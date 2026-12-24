@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MS-PL
 #
-# Creates .deps/, the pinned dependency checkouts that a sibling checkout cannot provide at the
-# revision Studio needs (cmake/StudioDependencyPins.cmake). Everything else -- cna-engine,
-# sharp-runtime, easy-gl, meta-gl -- is used from the sibling directories as it is.
+# Creates .deps/, the checkouts Studio is built from, at the revisions of cmake/StudioDependencyPins.cmake.
+#
+#   tools/fetch-dependencies.sh            for work: cna-engine, sharp-runtime, easy-gl and meta-gl are links to the
+#                                          sibling directories, whatever is checked out there
+#   tools/fetch-dependencies.sh --pinned   for a release: every one of them is a checkout of its own at its pin
+#   tools/fetch-dependencies.sh --check    changes nothing, says what is there; fails unless all is at its pin, unchanged
+#   tools/fetch-dependencies.sh jolt       only what a build without CNA needs
 #
 # A sibling clone is only ever read: objects are borrowed from it (git clone --shared) and its
 # submodule worktrees are linked. Without a sibling the public repository is cloned.
-#
-# `tools/fetch-dependencies.sh jolt` gets only what a build without CNA needs.
 #
 # Safe to run again: a checkout already at its pin is left alone, and one with local changes is
 # refused rather than reset.
@@ -17,12 +19,16 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 deps="$root/.deps"
 pins="$root/cmake/StudioDependencyPins.cmake"
-mkdir -p "$deps"
+mode="${1:-}"
+case "$mode" in ""|--pinned|--check|jolt) ;; *) sed -n '3,11p' "$0" >&2; exit 2 ;; esac
+command -v git > /dev/null || { echo "git is needed" >&2; exit 1; }
+[[ "$mode" == "--check" ]] || mkdir -p "$deps"
 
 pin() { sed -n "s/^set($1 \"\\(.*\\)\")\$/\\1/p" "$pins"; }
 
 checkout() { # <name> <revision>
     local name="$1" revision="$2" sibling="$root/../$1" target="$deps/$1"
+    [[ -L "$target" ]] && rm "$target"  # A link to the sibling, from a run without --pinned.
     if [[ ! -d "$target/.git" ]]; then
         if [[ -d "$sibling/.git" ]]; then
             git clone --quiet --shared --no-checkout "$sibling" "$target"
@@ -58,15 +64,24 @@ submodule() { # <name> <path>
     fi
 }
 
-# CNA looks for these beside its own directory, so .deps/ gets a link to each sibling.
-sibling() { # <name> <revision to clone when there is no sibling>
-    if [[ -d "$root/../$1" ]]; then
+# CNA looks for these beside its own directory, so .deps/ gets a link to each sibling, or a checkout
+# where there is none. One that --pinned made stays until it is removed.
+sibling() { # <name> <tested revision>
+    if [[ "$mode" != "--pinned" && -d "$root/../$1" && ( -L "$deps/$1" || ! -e "$deps/$1" ) ]]; then
         ln -sfn "../../$1" "$deps/$1"
-    elif [[ ! -d "$deps/$1" ]]; then
-        git clone --quiet --no-checkout "https://github.com/libcna/$1.git" "$deps/$1"
-        git -C "$deps/$1" checkout --quiet --detach "$2"
-        echo "$1: cloned at ${2:0:12}"
+        [[ "$(git -C "$deps/$1" rev-parse HEAD 2>/dev/null)" == "$2" ]] || echo "$1: the sibling is not at the tested revision ${2:0:12}"
+    else
+        checkout "$1" "$2"
     fi
+}
+
+# Says what is there. Submodules are the pinned commit's own business, and links to them count as changes to git.
+check() { # <name> <revision>
+    local target="$deps/$1" found
+    if ! found="$(git -C "$target" rev-parse HEAD 2>/dev/null)"; then echo "$1: missing"; wrong=1
+    elif [[ "$found" != "$2" ]]; then echo "$1: at ${found:0:12}, wanted ${2:0:12}"; wrong=1
+    elif [[ -n "$(git -C "$target" status --porcelain --untracked-files=no --ignore-submodules=all | grep -v ' third_party/' || true)" ]]; then echo "$1: at ${2:0:12}, with local changes"; wrong=1
+    else echo "$1: ${2:0:12}"; fi
 }
 
 # Jolt is no sibling. A shared checkout in ~/deps at the pinned revision is linked, not copied.
@@ -89,8 +104,20 @@ jolt() {
     fi
 }
 
+if [[ "$mode" == "--check" ]]; then
+    wrong=0
+    check cna "$(pin CNA_STUDIO_PIN_CNA)"
+    check cna-engine "$(pin CNA_STUDIO_TESTED_CNA_ENGINE)"
+    check sharp-runtime "$(pin CNA_STUDIO_TESTED_SHARP_RUNTIME)"
+    check easy-gl "$(pin CNA_STUDIO_TESTED_EASY_GL)"
+    check meta-gl "$(pin CNA_STUDIO_TESTED_META_GL)"
+    check cna-ui "$(pin CNA_STUDIO_PIN_CNA_UI)"
+    check jolt "$(pin CNA_STUDIO_PIN_JOLT)"
+    exit "$wrong"
+fi
+
 jolt
-[[ "${1:-}" == "jolt" ]] && exit 0
+[[ "$mode" == "jolt" ]] && exit 0
 sibling sharp-runtime "$(pin CNA_STUDIO_TESTED_SHARP_RUNTIME)"
 sibling easy-gl "$(pin CNA_STUDIO_TESTED_EASY_GL)"
 sibling meta-gl "$(pin CNA_STUDIO_TESTED_META_GL)"
@@ -100,3 +127,5 @@ submodule cna third_party/SDL
 submodule cna third_party/SDL_mixer
 submodule cna third_party/draco
 checkout cna-ui "$(pin CNA_STUDIO_PIN_CNA_UI)"
+# One at its pin but changed by hand is no release either.
+if [[ "$mode" == "--pinned" ]]; then exec "${BASH_SOURCE[0]}" --check; fi

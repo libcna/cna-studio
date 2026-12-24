@@ -153,10 +153,17 @@ namespace CNA::Studio
      * A consumer draws the result without knowing any of it happened.
      *
      * A file with a skeleton or animations has its nodes, skins and clips beside the parts, in the
-     * file's own frame; `ModelPose` tells where they are at a moment. Morph targets are not read.
+     * file's own frame; `ModelPose` tells where they are at a moment.
      */
     [[nodiscard]] ModelImportResult loadModel(const std::string& absolutePath,
                                               const ModelImportSettings& settings = {});
+
+    /**
+     * @brief The files a glTF model needs beside it, its `.bin` and its pictures, relative to it as it names them.
+     *
+     * Empty for a file that is no glTF. They are not checked: one may be missing, or lie outside the model's folder.
+     */
+    [[nodiscard]] std::vector<std::string> modelFiles(const std::string& absolutePath);
 
     /**
      * @brief The facts a model asset reports about itself, for the inspector.

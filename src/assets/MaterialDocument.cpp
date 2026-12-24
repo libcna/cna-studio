@@ -68,6 +68,7 @@ namespace CNA::Studio
 
         material.alphaMode = alphaMode;
         material.alphaCutoff = std::clamp(alphaCutoff, 0.0f, 1.0f);
+        material.doubleSided = doubleSided;
 
         // The texture paths stay empty on purpose: this document speaks in ids, and resolving one
         // to a file is the caller's job because the caller is what holds the asset database.
@@ -109,6 +110,7 @@ namespace CNA::Studio
         {
             root.set("alphaCutoff", JsonValue{static_cast<double>(alphaCutoff)});
         }
+        if (isInstance ? states("doubleSided") : doubleSided) { root.set("doubleSided", JsonValue{doubleSided}); }
 
         // A texture is absent when it is unset, and on an instance also when it is inherited. An
         // instance that overrides a slot *to nothing* -- "this variant has no normal map" -- is a
@@ -190,7 +192,7 @@ namespace CNA::Studio
         // the wrong one of the two would be silent rather than obvious.
         overridden.clear();
         for (const char* key : {"diffuseColor", "emissiveColor", "metallic", "roughness", "alpha",
-                                "alphaMode", "alphaCutoff", "diffuseTexture", "normalTexture",
+                                "alphaMode", "alphaCutoff", "doubleSided", "diffuseTexture", "normalTexture",
                                 "metallicRoughnessTexture", "emissiveTexture", "occlusionTexture"})
         {
             if (document.contains(key)) { overridden.insert(key); }
@@ -203,6 +205,7 @@ namespace CNA::Studio
         alpha = static_cast<float>(document["alpha"].asNumber(defaults.alpha));
         alphaMode = parseMeshAlphaMode(document["alphaMode"].asString(toString(defaults.alphaMode)));
         alphaCutoff = static_cast<float>(document["alphaCutoff"].asNumber(defaults.alphaCutoff));
+        doubleSided = document["doubleSided"].asBoolean(defaults.doubleSided);
 
         diffuseTexture = Uuid::parse(document["diffuseTexture"].asString(""));
         normalTexture = Uuid::parse(document["normalTexture"].asString(""));
@@ -279,6 +282,7 @@ namespace CNA::Studio
         if (states("alpha")) { base.alpha = instance.alpha; }
         if (states("alphaMode")) { base.alphaMode = instance.alphaMode; }
         if (states("alphaCutoff")) { base.alphaCutoff = instance.alphaCutoff; }
+        if (states("doubleSided")) { base.doubleSided = instance.doubleSided; }
         if (states("diffuseTexture")) { base.diffuseTexture = instance.diffuseTexture; }
         if (states("normalTexture")) { base.normalTexture = instance.normalTexture; }
         if (states("metallicRoughnessTexture"))

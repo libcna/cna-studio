@@ -130,6 +130,7 @@ namespace CNA::Studio::Editor
         /** @brief The projects opened last, on the start page and in the File menu. */
         void refreshRecent();
         void offerRecovery();
+        void warnOpenElsewhere();
         void refreshConsole();
         void refreshHistory();
         void refreshProblems();
@@ -163,6 +164,8 @@ namespace CNA::Studio::Editor
         /** @brief What is dropped on the picture or on a row of the tree. */
         [[nodiscard]] bool dropAsset(const cnaui::scene::input::DragEvent& event, const std::optional<StudioVector2>& at, const Uuid& onto);
         void saveAs(std::function<void()> then = {});
+        /** @brief Another program wrote the scene since it was opened: this one, or that. */
+        void askWhichToKeep(std::function<void()> then);
         void save(std::function<void()> then = {});
         void askToSave(const std::string& question, std::function<void()> save, std::function<void()> discard);
         void newBehaviour();
@@ -221,6 +224,7 @@ namespace CNA::Studio::Editor
         bool seenRecent_ = false;
         std::uint64_t recentScene_ = 0;
         std::uint64_t offered_ = 0;  ///< The scene whose unsaved work was offered.
+        std::string warnedElsewhere_;  ///< The project whose being open in another Studio was told.
         std::shared_ptr<cnaui::scene::layout::VBox> recent_;
         std::shared_ptr<cnaui::scene::control::Menu> recentMenu_, viewMenu_, layerMenu_;
         std::optional<GameWorkflow::State> seenGame_;

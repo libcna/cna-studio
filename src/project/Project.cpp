@@ -401,7 +401,7 @@ namespace CNA::Studio
         // Atomically (`plan.md` STUDIO-31003): a project file truncated and then not written is
         // a project that will not open, and the user has no copy of it anywhere.
         const StudioFileWriteResult wrote =
-            studioWriteFileAtomically(target, Json::write(toJson(), true));
+            studioWriteFileAtomically(target, Json::write(toJson(), true), StudioWriteCare::Durable);
         if (!wrote.succeeded)
         {
             if (errorMessage != nullptr) { *errorMessage = wrote.error; }

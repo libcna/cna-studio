@@ -5,7 +5,11 @@
 #include "CNA/Studio/Scene/BuiltinComponents.hpp"
 #include "CNA/Studio/Scene/PrefabDocument.hpp"
 
+#include "CNA/Gameplay/Components.hpp"
+
 #include <algorithm>
+#include <array>
+#include <filesystem>
 
 namespace CNA::Gameplay
 {
@@ -146,10 +150,96 @@ namespace CNA::Gameplay
         }
     }
 
+    namespace
+    {
+        /** @brief Always the same for the same two, and none that either of them has. */
+        Uuid within(const Uuid& outer, const Uuid& inner)
+        {
+            std::uint64_t a = 0x9e3779b97f4a7c15ull, b = 0xc2b2ae3d27d4eb4full;
+            for (const Uuid* one : {&outer, &inner})
+            {
+                for (const std::uint8_t byte : one->getBytes())
+                {
+                    a = (a ^ byte) * 0x100000001b3ull;
+                    b = (b ^ (byte + (a >> 56))) * 0x9e3779b97f4a7c15ull;
+                    b ^= b >> 29;
+                }
+            }
+            std::array<std::uint8_t, 16> bytes{};
+            for (std::size_t i = 0; i < 8; ++i) { bytes[i] = static_cast<std::uint8_t>(a >> (8 * i)); bytes[i + 8] = static_cast<std::uint8_t>(b >> (8 * i)); }
+            bytes[6] = static_cast<std::uint8_t>((bytes[6] & 0x0f) | 0x80);
+            bytes[8] = static_cast<std::uint8_t>((bytes[8] & 0x3f) | 0x80);
+            return Uuid{bytes};
+        }
+
+        void include(World& world, SceneInstance& into, std::vector<std::string>& open)
+        {
+            std::vector<SceneInclude*> asked;
+            for (Entity* root : into.roots)
+            {
+                std::vector<Entity*> below{root};
+                for (std::size_t i = 0; i < below.size(); ++i)
+                {
+                    if (auto* one = below[i]->get<SceneInclude>(); one != nullptr && one->isEnabled() && !one->scene.empty()) { asked.push_back(one); }
+                    below.insert(below.end(), below[i]->children().begin(), below[i]->children().end());
+                }
+            }
+            for (SceneInclude* one : asked)
+            {
+                const auto problem = [&](const std::string& why) {
+                    into.problems.push_back({SceneProblem::Kind::MissingScene, one->entity().id(), "entity '" + one->entity().name() + "': the scene '" + one->scene + "' " + why});
+                };
+                if (std::ranges::find(open, one->scene) != open.end()) { problem("includes itself"); continue; }
+                const std::shared_ptr<const Studio::SceneDocument> scene = world.readScene(one->scene);
+                if (scene == nullptr) { problem("cannot be read"); continue; }
+                if (scene->getCoordinates() != world.coordinates()) { problem("has its Y axis the other way"); continue; }
+                IdMap ids;
+                for (const StudioEntity& entity : scene->getEntities()) { ids.emplace(entity.getId(), within(one->entity().id(), entity.getId())); }
+                SceneInstance made = instantiate(world, scene->getEntities(), &one->entity(), &ids);
+                open.push_back(one->scene);
+                include(world, made, open);
+                open.pop_back();
+                into.problems.insert(into.problems.end(), made.problems.begin(), made.problems.end());
+                for (Entity* root : made.roots)
+                {
+                    std::vector<Entity*> below{root};
+                    for (std::size_t i = 0; i < below.size(); ++i)
+                    {
+                        if (auto* camera = below[i]->get<Camera>()) { camera->isPrimary = false; }
+                        below.insert(below.end(), below[i]->children().begin(), below[i]->children().end());
+                    }
+                }
+            }
+        }
+    }
+
     SceneInstance instantiateScene(World& world, const Studio::SceneDocument& scene)
     {
         world.setEnvironment(scene.getEnvironment());
-        return instantiate(world, scene.getEntities(), nullptr, nullptr);
+        SceneInstance made = instantiate(world, scene.getEntities(), nullptr, nullptr);
+        std::vector<std::string> open;
+        include(world, made, open);
+        return made;
+    }
+
+    World::SceneReader sceneReaderFor(std::string projectRoot, std::shared_ptr<const ComponentTypes> types)
+    {
+        struct Kept { std::filesystem::file_time_type written; std::shared_ptr<const Studio::SceneDocument> scene; };
+        auto kept = std::make_shared<std::unordered_map<std::string, Kept>>();
+        return [root = std::filesystem::path{std::move(projectRoot)}, types = std::move(types), kept](const std::string& path) -> std::shared_ptr<const Studio::SceneDocument> {
+            const std::filesystem::path file = (root / path).lexically_normal();
+            std::error_code error;
+            const auto written = std::filesystem::last_write_time(file, error);
+            if (error) { return nullptr; }
+            if (const auto found = kept->find(path); found != kept->end() && found->second.written == written) { return found->second.scene; }
+            Studio::ComponentRegistry registry;
+            Studio::registerBuiltinComponents(registry);
+            for (const ComponentTypeInfo* type : types->all()) { if (!type->builtIn) { registry.registerComponent(type->descriptor); } }
+            auto scene = std::make_shared<Studio::SceneDocument>();
+            if (!scene->loadFromFile(file.generic_string(), registry).succeeded) { return nullptr; }
+            (*kept)[path] = {written, scene};
+            return scene;
+        };
     }
 
     SceneInstance instantiateEntities(World& world, const std::vector<StudioEntity>& entities, Entity* parent)

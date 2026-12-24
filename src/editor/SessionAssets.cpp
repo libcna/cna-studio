@@ -188,25 +188,65 @@ namespace CNA::Studio::Editor
         return true;
     }
 
+    std::string EditorSession::importModelWithFiles(const fs::path& from, const std::vector<std::string>& needed, const std::string& folder, std::set<fs::path>& brought)
+    {
+        // A folder of its own: the names inside the model stay, and "texture.png" of another model stays too.
+        const std::string own = freeAssetPath(assetFolder(folder), from.stem().string(), {});
+        std::error_code code;
+        brought.insert(fs::weakly_canonical(from, code));
+        for (const std::string& name : needed)
+        {
+            const fs::path relative = fs::path{name}.lexically_normal();
+            if (relative.is_absolute() || relative.empty() || *relative.begin() == ".." || name.contains("://"))
+            {
+                studio_.log(LogSeverity::Warning, "'" + from.filename().string() + "' needs '" + name + "', which does not lie beside it and was not imported.");
+                continue;
+            }
+            const fs::path source = from.parent_path() / relative;
+            if (const StudioFileWriteResult copied = studioCopyFileAtomically(source, studio_.getAssets().resolvePath((own / relative).generic_string())); !copied.succeeded)
+            {
+                studio_.log(LogSeverity::Warning, "'" + from.filename().string() + "' needs '" + name + "', which could not be imported: " + copied.error);
+                continue;
+            }
+            brought.insert(fs::weakly_canonical(source, code));
+        }
+        // The model last: whoever watches the folder finds all it needs.
+        const std::string to = own + "/" + from.filename().string();
+        if (const StudioFileWriteResult copied = studioCopyFileAtomically(from, studio_.getAssets().resolvePath(to)); !copied.succeeded)
+        {
+            studio_.log(LogSeverity::Error, "'" + from.string() + "' could not be imported: " + copied.error);
+            return {};
+        }
+        return to;
+    }
+
     std::vector<Uuid> EditorSession::importFiles(const std::vector<std::string>& paths, const std::string& folder)
     {
         std::vector<Uuid> made;
         if (!studio_.hasProject()) { return made; }
         std::vector<std::string> written;
+        std::set<fs::path> brought;  // With a model that needs them.
         for (const std::string& source : paths)
         {
             const fs::path from{source};
             std::error_code code;
+            const std::vector<std::string> needed = modelFiles(source);
+            if (!needed.empty())
+            {
+                if (const std::string to = importModelWithFiles(from, needed, folder, brought); !to.empty()) { written.push_back(to); }
+            }
+        }
+        for (const std::string& source : paths)
+        {
+            const fs::path from{source};
+            std::error_code code;
+            if (brought.contains(fs::weakly_canonical(from, code))) { continue; }
             if (!fs::is_regular_file(from, code)) { studio_.log(LogSeverity::Warning, "'" + source + "' is not a file."); continue; }
             const std::string to = freeAssetPath(assetFolder(folder), from.stem().string(), from.extension().string());
             const fs::path absolute = studio_.getAssets().resolvePath(to);
-            fs::create_directories(absolute.parent_path(), code);
-            fs::copy_file(from, absolute, code);
-            if (code)
+            if (const StudioFileWriteResult copied = studioCopyFileAtomically(from, absolute); !copied.succeeded)
             {
-                studio_.log(LogSeverity::Error, "'" + source + "' could not be copied: " + code.message());
-                // The name was free, so what is there now is the part that found room.
-                fs::remove(absolute, code);
+                studio_.log(LogSeverity::Error, "'" + source + "' could not be imported: " + copied.error);
                 continue;
             }
             written.push_back(to);

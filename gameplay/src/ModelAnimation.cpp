@@ -23,6 +23,7 @@ namespace CNA::Gameplay
     {
         type.label("Model Animation").category("Rendering (3D)");
         type.field("clip", &ModelAnimation::clip).label("Animation").tooltip("By its name in the model's file. The first one when this is empty.");
+        type.field("movesFrom", &ModelAnimation::movesFrom).label("Animations From").asset("Model").tooltip("Another model whose animations this one plays: joints of the same names move alike.");
         type.field("speed", &ModelAnimation::speed).tooltip("2 is twice as fast, -1 backwards.");
         type.field("loop", &ModelAnimation::loop);
         type.field("playing", &ModelAnimation::playing);
@@ -33,6 +34,60 @@ namespace CNA::Gameplay
     {
         const ModelRenderer* shown = entity().get<ModelRenderer>();
         return shown != nullptr ? world().model(shown->model) : nullptr;
+    }
+
+    const std::vector<Studio::ModelClip>& ModelAnimation::moves() const
+    {
+        static const std::vector<Studio::ModelClip> kNone;
+        const Studio::MeshData* own = model();
+        if (own == nullptr) { return kNone; }
+        const Studio::MeshData* other = movesFrom.isSet() ? world().model(movesFrom) : nullptr;
+        return other != nullptr && other != own ? world().movesFor(*own, *other) : own->clips;
+    }
+
+    const Studio::ModelClip* ModelAnimation::find(std::string_view name) const
+    {
+        const std::vector<Studio::ModelClip>& all = moves();
+        if (name.empty()) { return all.empty() ? nullptr : &all.front(); }
+        const auto found = std::ranges::find(all, name, &Studio::ModelClip::name);
+        return found != all.end() ? &*found : nullptr;
+    }
+
+    const std::vector<Studio::ModelClip>& World::movesFor(const Studio::MeshData& model, const Studio::MeshData& from)
+    {
+        const std::pair<const void*, const void*> key{model.nodes.data(), from.nodes.data()};
+        if (const auto known = moves_.find(key); known != moves_.end()) { return known->second; }
+        std::vector<Studio::ModelClip>& made = moves_[key];
+        std::vector<int> here(from.nodes.size(), -1);
+        for (std::size_t i = 0; i < from.nodes.size(); ++i)
+        {
+            const auto same = std::ranges::find(model.nodes, from.nodes[i].name, &Studio::ModelNode::name);
+            if (same != model.nodes.end()) { here[i] = static_cast<int>(same - model.nodes.begin()); }
+        }
+        for (const Studio::ModelClip& clip : from.clips)
+        {
+            // The topmost joint that goes from its place: the hips of a figure.
+            int walker = -1;
+            for (const Studio::ModelTrack& track : clip.tracks)
+            {
+                if (track.path == Studio::ModelTrack::Path::Translation && here[static_cast<std::size_t>(track.node)] >= 0 && (walker < 0 || track.node < walker)) { walker = track.node; }
+            }
+            Studio::ModelClip& mine = made.emplace_back();
+            mine.name = clip.name;
+            mine.duration = clip.duration;
+            for (const Studio::ModelTrack& track : clip.tracks)
+            {
+                const int node = here[static_cast<std::size_t>(track.node)];
+                if (node < 0 || track.path == Studio::ModelTrack::Path::Scale || track.path == Studio::ModelTrack::Path::Shapes) { continue; }
+                if (track.path == Studio::ModelTrack::Path::Translation && track.node != walker) { continue; }
+                Studio::ModelTrack& copy = mine.tracks.emplace_back(track);
+                copy.node = node;
+                if (track.path != Studio::ModelTrack::Path::Translation) { continue; }
+                const float theirs = length(from.nodes[static_cast<std::size_t>(track.node)].translation), ours = length(model.nodes[static_cast<std::size_t>(node)].translation);
+                if (theirs > 1e-6f && ours > 1e-6f) { for (float& value : copy.values) { value *= ours / theirs; } }
+            }
+        }
+        return made;
     }
 
     void ModelAnimation::play(std::string name, bool looping)
@@ -48,8 +103,7 @@ namespace CNA::Gameplay
 
     float ModelAnimation::duration() const
     {
-        const Studio::MeshData* from = model();
-        const Studio::ModelClip* found = from != nullptr ? Studio::findClip(*from, clip) : nullptr;
+        const Studio::ModelClip* found = find(clip);
         return found != nullptr ? found->duration : 0.0f;
     }
 
@@ -58,7 +112,7 @@ namespace CNA::Gameplay
     std::vector<std::string> ModelAnimation::clips() const
     {
         std::vector<std::string> names;
-        if (const Studio::MeshData* from = model()) { for (const Studio::ModelClip& one : from->clips) { names.push_back(one.name); } }
+        for (const Studio::ModelClip& one : moves()) { names.push_back(one.name); }
         return names;
     }
 
@@ -88,8 +142,8 @@ namespace CNA::Gameplay
             current_ = clip;
             faded_ = 0.0f;
         }
-        const Studio::ModelClip* now = Studio::findClip(*from, clip);
-        if (now == nullptr && !(clip.empty() && from->clips.empty()) && missing_ != clip)
+        const Studio::ModelClip* now = find(clip);
+        if (now == nullptr && !(clip.empty() && moves().empty()) && missing_ != clip)
         {
             missing_ = clip;
             std::string names;
@@ -104,7 +158,7 @@ namespace CNA::Gameplay
         if (before_)
         {
             faded_ += seconds;
-            const Studio::ModelClip* old = Studio::findClip(*from, before_->clip);
+            const Studio::ModelClip* old = find(before_->clip);
             if (old == nullptr || faded_ >= blend) { before_.reset(); }
             else
             {
@@ -119,7 +173,7 @@ namespace CNA::Gameplay
         if (!before_ && now != nullptr) { pose.apply(*now, time_); }
         std::erase_if(over_, [&](Over& one) {
             const auto at = std::ranges::find(from->nodes, one.joint, &Studio::ModelNode::name);
-            const Studio::ModelClip* played = Studio::findClip(*from, one.playing.clip);
+            const Studio::ModelClip* played = find(one.playing.clip);
             if (at == from->nodes.end() || played == nullptr)
             {
                 world().log(LogLevel::Warning, "the model of '" + entity().name() + "' has no " + (played == nullptr ? "animation '" + one.playing.clip : "joint '" + one.joint) + "' to play over another");

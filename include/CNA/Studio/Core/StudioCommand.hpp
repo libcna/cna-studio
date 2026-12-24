@@ -13,6 +13,7 @@
  */
 
 #include <cstddef>
+#include <exception>
 #include <memory>
 #include <string>
 #include <utility>
@@ -46,6 +47,19 @@ namespace CNA::Studio
         /** @brief Reverses the change, restoring exactly the state execute() found. */
         virtual void undo() = 0;
 
+        /**
+         * @brief True after a failure that could not be taken back: a part of the change is there.
+         *
+         * Only several commands in one can end like this. undo() then takes back what is there, and
+         * execute() does what is missing.
+         */
+        [[nodiscard]] virtual bool isPartlyDone() const { return false; }
+
+        /** @brief execute(), with an exception turned into a failure. @return Why nothing changed, or nothing. */
+        [[nodiscard]] std::string tryExecute() { return attempt(&StudioCommand::execute); }
+        /** @brief undo(), likewise. */
+        [[nodiscard]] std::string tryUndo() { return attempt(&StudioCommand::undo); }
+
         /** @brief Human-readable label, shown in the undo history panel and the console. */
         [[nodiscard]] virtual std::string getDescription() const = 0;
 
@@ -76,6 +90,15 @@ namespace CNA::Studio
         void fail(std::string why) { failure_ = std::move(why); }
 
     private:
+        std::string attempt(void (StudioCommand::*step)())
+        {
+            // A failure left over from a call nobody asked about must not be taken for this one's.
+            failure_.clear();
+            try { (this->*step)(); }
+            catch (const std::exception& error) { fail(*error.what() != '\0' ? error.what() : "an unknown error"); }
+            return takeFailure();
+        }
+
         std::string failure_;
     };
 
@@ -115,35 +138,32 @@ namespace CNA::Studio
         [[nodiscard]] std::size_t getCount() const { return commands_.size(); }
         [[nodiscard]] const std::vector<std::unique_ptr<StudioCommand>>& getCommands() const { return commands_; }
 
+        /**
+         * All or nothing: when one command fails, those before it are undone. When that fails too, what
+         * is left is a run of commands from the first on, and isPartlyDone() says so.
+         */
         void execute() override
         {
-            for (std::size_t done = 0; done < commands_.size(); ++done)
+            if (std::string why = forward(); !why.empty())
             {
-                commands_[done]->execute();
-                if (std::string why = commands_[done]->takeFailure(); !why.empty())
-                {
-                    // All or nothing: a step that did half of its work could not be undone as one.
-                    while (done > 0) { commands_[--done]->undo(); }
-                    fail(std::move(why));
-                    return;
-                }
+                if (const std::string stuck = backward(); !stuck.empty()) { why += ". A part of it was done and could not be taken back: " + stuck; }
+                fail(std::move(why));
             }
         }
 
+        /** Likewise: when one command cannot be undone, those after it are done again. */
         void undo() override
         {
-            // Reverse order: a later command may depend on what an earlier one did, so undoing
-            // forwards would ask the earlier one to reverse a state it never produced.
-            for (std::size_t left = commands_.size(); left > 0; --left)
+            if (std::string why = backward(); !why.empty())
             {
-                commands_[left - 1]->undo();
-                if (std::string why = commands_[left - 1]->takeFailure(); !why.empty())
-                {
-                    for (std::size_t again = left; again < commands_.size(); ++again) { commands_[again]->execute(); }
-                    fail(std::move(why));
-                    return;
-                }
+                if (const std::string stuck = forward(); !stuck.empty()) { why += ". A part of it was undone and could not be done again: " + stuck; }
+                fail(std::move(why));
             }
+        }
+
+        [[nodiscard]] bool isPartlyDone() const override
+        {
+            return done_ > 0 && (done_ < commands_.size() || commands_[done_ - 1]->isPartlyDone());
         }
 
         [[nodiscard]] std::string getDescription() const override { return description_; }
@@ -183,7 +203,38 @@ namespace CNA::Studio
         }
 
     private:
+        /** @brief Does what is not done yet, in order, up to the first failure. @return It, or nothing. */
+        std::string forward()
+        {
+            if (done_ > 0 && commands_[done_ - 1]->isPartlyDone()) { --done_; }
+            while (done_ < commands_.size())
+            {
+                std::string why = commands_[done_]->tryExecute();
+                if (why.empty() || commands_[done_]->isPartlyDone()) { ++done_; }
+                if (!why.empty()) { return why; }
+            }
+            return {};
+        }
+
+        /**
+         * @brief Undoes what is done, up to the first failure.
+         *
+         * In reverse: a later command may depend on what an earlier one did, which is also why it
+         * stops at the failure and leaves the earlier ones done.
+         */
+        std::string backward()
+        {
+            while (done_ > 0)
+            {
+                if (std::string why = commands_[done_ - 1]->tryUndo(); !why.empty()) { return why; }
+                --done_;
+            }
+            return {};
+        }
+
         std::vector<std::unique_ptr<StudioCommand>> commands_;
+        /** @brief So many commands, from the first on, are done. */
+        std::size_t done_ = 0;
         std::string description_;
         std::string mergeKey_;
     };
@@ -222,7 +273,9 @@ namespace CNA::Studio
          *
          * @param command The command; ownership is taken. A null command is ignored.
          * @param policy Whether to attempt a merge with the previous entry.
-         * @return False when the command failed. It is not recorded then, and takeFailure() says why.
+         * @return False when the command failed, and takeFailure() says why. It is not recorded then,
+         *         unless a part of it was done and could not be taken back: that part is a step which
+         *         undo() takes back when it can.
          */
         bool execute(std::unique_ptr<StudioCommand> command, MergePolicy policy = MergePolicy::NewEntry);
 
@@ -249,10 +302,15 @@ namespace CNA::Studio
         /** @brief Why execute(), undo() or redo() last failed, once. */
         [[nodiscard]] std::string takeFailure() { return std::exchange(failure_, {}); }
 
-        /** @brief Undoes the most recent entry. No-op when canUndo() is false. When it fails it is still done. */
+        /** @brief Undoes the most recent entry. No-op when canUndo() is false. When it fails it is still done, at least in part. */
         bool undo();
 
-        /** @brief Redoes the most recently undone entry. No-op when canRedo() is false. */
+        /**
+         * @brief Redoes the most recently undone entry. No-op when canRedo() is false.
+         *
+         * When it fails it is still undone, unless a part of it could not be taken back. Then it counts
+         * as done, so that undo() can.
+         */
         bool redo();
 
         /** @brief Returns the label of the entry undo() would reverse, or an empty string. */
@@ -335,7 +393,8 @@ namespace CNA::Studio
         bool mergeChainOpen_ = false;
         std::string failure_;
 
-
+        void record(std::unique_ptr<StudioCommand> command);
+        void forgetSavedIfPartly(std::size_t cursor);
         void trimToLimit();
 
         std::vector<std::unique_ptr<StudioCommand>> commands_;

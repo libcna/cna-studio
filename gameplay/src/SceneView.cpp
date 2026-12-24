@@ -2,6 +2,7 @@
 #include "CNA/Gameplay/SceneView.hpp"
 
 #include "CNA/Gameplay/PrimitiveMesh.hpp"
+#include "CNA/Gameplay/Ui.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -234,6 +235,7 @@ namespace CNA::Gameplay
             quads.push_back(quad);
         });
         world.each<Text>([&](Text& text) {
+            if (const UiElement* element = text.entity().get<UiElement>(); element != nullptr && element->isActive()) { return; }  // uiQuads() shows it in its box.
             TextLayout layout = texts ? texts(text) : TextLayout{};
             const bool missing = !(layout.size.y > 0.0f);
             if (!missing && layout.glyphs.empty()) { return; }
@@ -278,7 +280,8 @@ namespace CNA::Gameplay
     {
         bool any = false;
         world.each<OnScreen>([&](OnScreen&) { any = true; });
-        if (!any) { return {}; }
+        std::vector<SpriteQuad> interface_ = uiQuads(world, aspectRatio, sizes, texts);
+        if (!any) { return interface_; }
         std::vector<SpriteQuad> quads = allQuads(world, sizes, texts);
         std::erase_if(quads, [](const SpriteQuad& quad) { return onScreen(*quad.entity) == nullptr; });
         const Vector3 half{OnScreen::kScreenHeight * aspectRatio * 0.5f, OnScreen::kScreenHeight * 0.5f, 0.0f};
@@ -288,6 +291,7 @@ namespace CNA::Gameplay
             const Vector3 from{half.x * static_cast<float>(anchor % 3 - 1), half.y * static_cast<float>(1 - anchor / 3), 0.0f};
             for (Vector3& corner : quad.corners) { corner = Vector3{corner.x + from.x, corner.y + from.y, 0.0f}; }
         }
+        quads.insert(quads.end(), std::make_move_iterator(interface_.begin()), std::make_move_iterator(interface_.end()));
         return quads;
     }
 
@@ -422,6 +426,7 @@ namespace CNA::Gameplay
             result.range = std::max(light.range, 0.001f);
             result.outerAngle = degreesToRadians(std::clamp(light.outerAngle, 0.1f, 89.9f));
             result.innerAngle = std::min(degreesToRadians(std::max(light.innerAngle, 0.0f)), result.outerAngle);
+            result.drawDistance = light.drawDistance;
             lights.push_back(result);
         });
         return lights;

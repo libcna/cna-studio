@@ -401,7 +401,7 @@ endif()
 # already built, and both tests compile a small game with it.
 if(CNA_STUDIO_WITH_CNA AND UNIX)
     add_test(NAME CnaGameSdkInstalls
-        COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target cna-game-sdk --parallel 3)
+        COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target cna-game-sdk --parallel 4)
     set_tests_properties(CnaGameSdkInstalls PROPERTIES
         FIXTURES_SETUP cna-game-sdk RESOURCE_LOCK cna-studio-heavy-build TIMEOUT 1800)
 
@@ -413,10 +413,19 @@ if(CNA_STUDIO_WITH_CNA AND UNIX)
         FIXTURES_REQUIRED cna-game-sdk RESOURCE_LOCK cna-studio-heavy-build TIMEOUT 900
         ENVIRONMENT "CNA_GAMEPLAY_SDK=${CNA_STUDIO_SDK_DIR}")
 
+    # Whole games, from their menu to their end.
+    foreach(_game IN ITEMS Ember Beacon)
+        add_test(NAME CnaExample${_game} COMMAND "${CMAKE_SOURCE_DIR}/tools/verify-example.sh" ${_game} "${CNA_STUDIO_SDK_DIR}")
+        set_tests_properties(CnaExample${_game} PROPERTIES FIXTURES_REQUIRED cna-game-sdk RESOURCE_LOCK cna-studio-heavy-build TIMEOUT 600)
+    endforeach()
+
     # Where the SDK for the web was made. Making it takes as long as CNA does, which no test should.
     if(CNA_STUDIO_EMSCRIPTEN_TOOLCHAIN AND EXISTS "${CMAKE_BINARY_DIR}/sdk-web/lib/cmake/CnaGameplay/CnaGameplayConfig.cmake")
         add_test(NAME CnaGameRunsInABrowser COMMAND "${CMAKE_SOURCE_DIR}/tools/verify-web-game.sh" "${CMAKE_BINARY_DIR}/sdk-web")
-        set_tests_properties(CnaGameRunsInABrowser PROPERTIES RESOURCE_LOCK cna-studio-heavy-build TIMEOUT 600)
+        foreach(_game IN ITEMS Ember Beacon)
+            add_test(NAME CnaExample${_game}InABrowser COMMAND "${CMAKE_SOURCE_DIR}/tools/verify-example.sh" ${_game} "${CMAKE_BINARY_DIR}/sdk-web" web)
+        endforeach()
+        set_tests_properties(CnaGameRunsInABrowser CnaExampleEmberInABrowser CnaExampleBeaconInABrowser PROPERTIES RESOURCE_LOCK cna-studio-heavy-build TIMEOUT 600)
     endif()
 
     # The same for Windows, where Wine can play it.
@@ -424,7 +433,10 @@ if(CNA_STUDIO_WITH_CNA AND UNIX)
     if(CNA_STUDIO_MINGW AND CNA_STUDIO_WINE AND EXISTS "${CMAKE_BINARY_DIR}/sdk-windows/lib/cmake/CnaGameplay/CnaGameplayConfig.cmake")
         set(CNA_STUDIO_WINEPREFIX "" CACHE PATH "A Wine prefix for the test of a game for Windows; without one it makes its own")
         add_test(NAME CnaGameRunsInWine COMMAND "${CMAKE_SOURCE_DIR}/tools/verify-windows-game.sh" "${CMAKE_BINARY_DIR}/sdk-windows")
-        set_tests_properties(CnaGameRunsInWine PROPERTIES RESOURCE_LOCK cna-studio-heavy-build TIMEOUT 600
+        foreach(_game IN ITEMS Ember Beacon)
+            add_test(NAME CnaExample${_game}InWine COMMAND "${CMAKE_SOURCE_DIR}/tools/verify-example.sh" ${_game} "${CMAKE_BINARY_DIR}/sdk-windows" windows)
+        endforeach()
+        set_tests_properties(CnaGameRunsInWine CnaExampleEmberInWine CnaExampleBeaconInWine PROPERTIES RESOURCE_LOCK cna-studio-heavy-build TIMEOUT 600
             ENVIRONMENT "CNA_STUDIO_WINEPREFIX=${CNA_STUDIO_WINEPREFIX}")
     endif()
 
@@ -480,7 +492,7 @@ if(TARGET cna-studio-editor-window AND CNA_STUDIO_XVFB_RUN AND X11_XTest_FOUND)
                 FIXTURES_REQUIRED cna-studio-package RESOURCE_LOCK cna-studio-heavy-build TIMEOUT 600)
         endif()
         # These build a game, so they share the SDK and take turns with the other heavy builds.
-        foreach(_scenario behaviour sprites debugging)
+        foreach(_scenario behaviour sprites interface debugging)
             add_test(NAME CnaStudioEditor_${_scenario}
                 COMMAND "${CNA_STUDIO_XVFB_RUN}" -a -s "-screen 0 1440x900x24"
                     "$<TARGET_FILE:cna-studio-editor-e2e>" ${_scenario} --graphics=OPENGLES3

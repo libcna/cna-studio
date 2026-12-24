@@ -127,3 +127,65 @@ CNA_STUDIO_TEST(TextOnScreenKeepsToItsPlaceInTheWindow)
     const auto over = screenQuads(world, 1.0f, {}, texts);
     CNA_STUDIO_EXPECT(over.size() == 1 && over[0].missing && over[0].text == nullptr);
 }
+
+CNA_STUDIO_TEST(TextGoesOnInTheNextLineWhereAWordDoesNotFit)
+{
+    Type type;
+    const auto lay = [&](const std::string& words, float width, TextAlignment alignment = TextAlignment::Left) {
+        Text text;
+        text.text = words;
+        text.font = type.font;
+        text.size = 20.0f;
+        text.alignment = alignment;
+        text.width = width;
+        return type.fonts->layout(text);
+    };
+    const auto linesOf = [](const TextLayout& layout) {
+        std::vector<std::u32string> lines;
+        float y = -1.0f;
+        for (const TextLayout::Glyph& glyph : layout.glyphs) { if (glyph.y > y + 1.0f) { lines.emplace_back(); y = glyph.y; } lines.back() += glyph.character; }
+        return lines;
+    };
+    const float two = type.lay("one two").size.x;
+    CNA_STUDIO_EXPECT((linesOf(lay("one two three", two)) == std::vector<std::u32string>{U"onetwo", U"three"}));
+    CNA_STUDIO_EXPECT((linesOf(lay("one two three", two - 1.0f)) == std::vector<std::u32string>{U"one", U"two", U"three"}));
+    CNA_STUDIO_EXPECT((linesOf(lay("one\ntwo three", 1000.0f)) == std::vector<std::u32string>{U"one", U"twothree"}));
+    // The spaces at the end of a line do not count: neither for where it ends nor for its middle.
+    const TextLayout middle = lay("one two     three", two, TextAlignment::Center);
+    CNA_STUDIO_EXPECT(linesOf(middle).size() == 2 && near(middle.size.x, two) && near(middle.glyphs[0].x, 0.0f));
+    // A word too long for any line is cut, and one letter always fits.
+    CNA_STUDIO_EXPECT((linesOf(lay("abc", 1.0f)) == std::vector<std::u32string>{U"a", U"b", U"c"}));
+    for (float width = 1.0f; width < 200.0f; width += 7.3f)
+    {
+        const TextLayout made = lay("The quick brown fox jumps over the lazy dog", width);
+        CNA_STUDIO_EXPECT_EQ(made.glyphs.size(), std::size_t{35});
+        CNA_STUDIO_EXPECT(width < 20.0f || made.size.x <= width * 1.001f);
+    }
+}
+
+CNA_STUDIO_TEST(TextTakesFromAnotherFontWhatItsOwnLacks)
+{
+    Type type;
+    // The same font again, but for its table of characters, which knows only 'A'.
+    std::ifstream file{type.root / "Assets/Plex.ttf", std::ios::binary};
+    std::string bytes{std::istreambuf_iterator<char>{file}, {}};
+    const auto number = [&](std::size_t at, int size) { std::size_t value = 0; for (int i = 0; i < size; ++i) { value = value << 8 | static_cast<unsigned char>(bytes[at + static_cast<std::size_t>(i)]); } return value; };
+    std::size_t map = 0;
+    for (std::size_t i = 0; i < number(4, 2); ++i) { if (bytes.compare(12 + i * 16, 4, "cmap") == 0) { map = number(12 + i * 16 + 8, 4); } }
+    CNA_STUDIO_EXPECT(map != 0);
+    for (std::size_t i = 0; i < number(map + 2, 2); ++i)
+    {
+        constexpr unsigned char kOnlyA[] = {0, 6, 0, 12, 0, 0, 0, 'A', 0, 1, 0, 40};
+        const std::size_t table = map + number(map + 4 + i * 8 + 4, 4);
+        for (std::size_t k = 0; k < sizeof kOnlyA; ++k) { bytes[table + k] = static_cast<char>(kOnlyA[k]); }
+    }
+    std::ofstream{type.root / "Assets/Few.ttf", std::ios::binary} << bytes;
+    (void)type.assets.scan();
+    const Uuid whole = type.font.id;
+    type.font.id = type.assets.findByPath("Assets/Few.ttf")->id;
+    const TextLayout made = type.lay("A\u017e");
+    CNA_STUDIO_EXPECT(made.glyphs.size() == 2 && made.glyphs[0].font == type.font.id && made.glyphs[1].font == whole);
+    CNA_STUDIO_EXPECT(type.fonts->glyph(whole, U'\u017e', 40).width > 0);
+    // What no font has is the font's own sign for it, and not looked for again and again.
+    CNA_STUDIO_EXPECT(type.lay("\U0001F600").glyphs.size() == 1 && type.lay("\U0001F600").glyphs[0].font == type.font.id);
+}

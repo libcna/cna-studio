@@ -1,0 +1,11 @@
+{
+ "formatVersion": 1,
+ "name": "Sea",
+ "diffuseColor": [
+  0.05,
+  0.2,
+  0.26
+ ],
+ "metallic": 0.0,
+ "roughness": 0.12
+}

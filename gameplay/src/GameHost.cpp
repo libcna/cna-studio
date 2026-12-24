@@ -5,6 +5,7 @@
 #include "CNA/Gameplay/Game.hpp"
 #include "CNA/Gameplay/PlaySession.hpp"
 #include "CNA/Gameplay/SceneRenderer.hpp"
+#include "CNA/Gameplay/Ui.hpp"
 #include "CNA/Studio/Core/Json.hpp"
 #include "CNA/Studio/Core/StudioFileWrite.hpp"
 #include "CNA/Studio/RuntimeBridge/MessageChannel.hpp"
@@ -16,6 +17,7 @@
 #include "Microsoft/Xna/Framework/Game.hpp"
 #include "Microsoft/Xna/Framework/GameTime.hpp"
 #include "Microsoft/Xna/Framework/GameWindow.hpp"
+#include "Microsoft/Xna/Framework/Graphics/GraphicsAdapter.hpp"
 #include "Microsoft/Xna/Framework/Graphics/GraphicsProfile.hpp"
 #include "Microsoft/Xna/Framework/GraphicsDeviceManager.hpp"
 #include "Microsoft/Xna/Framework/Input/GamePad.hpp"
@@ -24,6 +26,7 @@
 #include "Microsoft/Xna/Framework/Input/KeyboardState.hpp"
 #include "Microsoft/Xna/Framework/Input/Mouse.hpp"
 #include "Microsoft/Xna/Framework/Input/MouseState.hpp"
+#include "Microsoft/Xna/Framework/Input/TextInputEXT.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -37,8 +40,14 @@
 
 #if defined(_WIN32)
 #    define WIN32_LEAN_AND_MEAN
-#    define NOMINMAX
+#    ifndef NOMINMAX
+#        define NOMINMAX
+#    endif
 #    include <windows.h>
+#elif !defined(__EMSCRIPTEN__)
+#    include <cerrno>
+#    include <cstring>
+#    include <unistd.h>
 #endif
 
 namespace CNA::Gameplay
@@ -67,14 +76,16 @@ namespace CNA::Gameplay
             "  --lockstep                  every frame lasts one fixed step, whatever the clock says\n"
             "  --headless                  simulate without a window; needs --frames or --studio-port\n"
             "  --screenshot=FILE           write the last frame as PNG; needs --frames\n"
-            "  --input-script=FILE         lines of 'FRAME +KEY' and 'FRAME -KEY'\n"
+            "  --input-script=FILE         lines of 'FRAME +KEY', 'FRAME -KEY', 'FRAME @X,Y' for the pointer, 'FRAME ~X,Y'\n"
+            "                              for the movement of a mouse the game holds, and 'FRAME =TEXT'\n"
+            "  --save-directory=DIR        where the game keeps its settings and saved progress\n"
             "  --dump-world=FILE           write the world's state at the end as JSON\n"
             "  --describe-components=FILE  write the game's component types as JSON and exit\n"
             "  --help\n";
 
         struct Options
         {
-            std::string project, scene, graphics, screenshot, inputScript, dumpWorld, describe;
+            std::string project, scene, graphics, screenshot, inputScript, dumpWorld, describe, saves;
             int width = 1280, height = 720;
             int port = 0;
             int frames = 0;
@@ -108,6 +119,7 @@ namespace CNA::Gameplay
                 else if (name == "--screenshot") { options.screenshot = value; }
                 else if (name == "--input-script") { options.inputScript = value; }
                 else if (name == "--dump-world") { options.dumpWorld = value; }
+                else if (name == "--save-directory") { options.saves = value; }
                 else if (name == "--describe-components") { options.describe = value; }
                 else if (name == "--studio-port") { if (!number(value, options.port, 1, 65535)) { wrong(); } }
                 else if (name == "--frames") { if (!number(value, options.frames, 1, 100'000'000)) { wrong(); } }
@@ -163,7 +175,7 @@ namespace CNA::Gameplay
             return {};
         }
 
-        struct ScriptedKey { std::uint64_t frame; bool down; std::string key; };
+        struct ScriptedKey { std::uint64_t frame; char what; std::string key; };
 
         std::string readScript(const std::string& path, std::vector<ScriptedKey>& out)
         {
@@ -176,16 +188,17 @@ namespace CNA::Gameplay
                 std::istringstream words{line};
                 std::uint64_t frame = 0;
                 std::string key;
-                if (!(words >> frame >> key) || key.size() < 2 || (key[0] != '+' && key[0] != '-'))
+                if (!(words >> frame >> std::ws) || !std::getline(words, key) || key.size() < 2 || !std::string_view{"+-@~="}.contains(key[0]) || ((key[0] == '@' || key[0] == '~') && !key.contains(',')))
                 {
-                    return path + ":" + std::to_string(row) + ": expected 'FRAME +KEY' or 'FRAME -KEY'";
+                    return path + ":" + std::to_string(row) + ": expected 'FRAME +KEY', 'FRAME -KEY', 'FRAME @X,Y', 'FRAME ~X,Y' or 'FRAME =TEXT'";
                 }
-                out.push_back({frame, key[0] == '+', key.substr(1)});
+                if (key[0] != '=') { while (!key.empty() && (key.back() == ' ' || key.back() == '\r')) { key.pop_back(); } }
+                out.push_back({frame, key[0], key.substr(1)});
             }
             return {};
         }
 
-        InputSnapshot readDevices(int& wheelBefore, bool& wheelKnown)
+        InputSnapshot readDevices(int& wheelBefore, bool& wheelKnown, Vector2& pointer)
         {
             namespace in = xna::Input;
             InputSnapshot snapshot;
@@ -194,7 +207,10 @@ namespace CNA::Gameplay
                 if (const std::string_view name = CnaEngine::Input::KeyName(key); !name.empty()) { snapshot.down.emplace(name); }
             }
             const in::MouseState mouse = in::Mouse::GetState();
-            snapshot.pointer = {static_cast<float>(mouse.getXProperty()), static_cast<float>(mouse.getYProperty())};
+            // Held, the mouse tells how far it went, and the pointer is where it was left.
+            const Vector2 told{static_cast<float>(mouse.getXProperty()), static_cast<float>(mouse.getYProperty())};
+            if (in::Mouse::getIsRelativeMouseModeEXTProperty()) { snapshot.moved = told; } else { pointer = told; }
+            snapshot.pointer = pointer;
             if (mouse.getLeftButtonProperty() == in::ButtonState::Pressed) { snapshot.down.emplace("MouseLeft"); }
             if (mouse.getMiddleButtonProperty() == in::ButtonState::Pressed) { snapshot.down.emplace("MouseMiddle"); }
             if (mouse.getRightButtonProperty() == in::ButtonState::Pressed) { snapshot.down.emplace("MouseRight"); }
@@ -348,9 +364,17 @@ namespace CNA::Gameplay
                 for (const ScriptedKey& key : script_)
                 {
                     if (key.frame != frames) { continue; }
-                    if (key.down) { held_.insert(key.key); } else { held_.erase(key.key); }
+                    if (key.what == '+') { held_.insert(key.key); }
+                    else if (key.what == '-') { held_.erase(key.key); }
+                    else if (key.what == '=') { snapshot.typed += key.key; }
+                    else
+                    {
+                        const Vector2 place{std::strtof(key.key.c_str(), nullptr), std::strtof(key.key.c_str() + key.key.find(',') + 1, nullptr)};
+                        if (key.what == '~') { snapshot.moved = place; } else { pointer_ = place; }
+                    }
                 }
                 snapshot.down.insert(held_.begin(), held_.end());
+                if (pointer_) { snapshot.pointer = *pointer_; }
             }
 
             void send(const StudioMessage& message) { if (channel_.isConnected()) { channel_.send(message); } }
@@ -387,6 +411,7 @@ namespace CNA::Gameplay
             bool announced_ = false;
             std::vector<ScriptedKey> script_;
             std::set<std::string, std::less<>> held_;
+            std::optional<Vector2> pointer_;
         };
 
         class SceneGame final : public xna::Game, public GameHost
@@ -405,7 +430,11 @@ namespace CNA::Gameplay
                 getWindowProperty().setAllowUserResizingProperty(true);
                 run.session.setHost(static_cast<GameHost*>(this));
             }
-            ~SceneGame() override { run_.session.setHost(nullptr); }
+            ~SceneGame() override
+            {
+                xna::Input::TextInputEXT::TextInput = nullptr;
+                run_.session.setHost(nullptr);
+            }
 
             int exitCode = 0;
 
@@ -436,6 +465,7 @@ namespace CNA::Gameplay
                     return;
                 }
                 revision_ = run_.session.worldRevision();
+                xna::Input::TextInputEXT::TextInput = [this](SharpRuntime::charcs unit) { write(static_cast<char16_t>(unit)); };
                 Game::LoadContent();
             }
 
@@ -447,8 +477,11 @@ namespace CNA::Gameplay
 
                 InputSnapshot devices;
                 // A script replaces the devices: what the machine's mouse does must not change a test.
-                if (run_.options.inputScript.empty() && getIsActiveProperty()) { devices = readDevices(wheel_, wheelKnown_); }
+                if (run_.options.inputScript.empty() && getIsActiveProperty()) { devices = readDevices(wheel_, wheelKnown_, pointer_); }
+                devices.typed = std::exchange(typed_, {});
                 run_.addScript(devices);
+                const auto& surface = getGraphicsDeviceProperty().getViewportProperty();
+                devices.surface = {static_cast<float>(surface.getWidthProperty()), static_cast<float>(surface.getHeightProperty())};
                 const double elapsed = time.getElapsedGameTimeProperty().getTotalSecondsProperty();
                 const float seconds = run_.options.lockstep ? World::kDefaultFixedStep : static_cast<float>(std::clamp(elapsed, 0.0, 0.25));
                 run_.session.frame(seconds, std::move(devices));
@@ -456,8 +489,16 @@ namespace CNA::Gameplay
                 {
                     revision_ = run_.session.worldRevision();
                     passes_.clear();
-                    audio_->stopAll();
+                    audio_->changeScene(*run_.session.world());
                 }
+                // Asked for only while a text is written: on a telephone this brings the keyboard up.
+                if (const bool typing = run_.session.world()->ui().isTyping(); typing != typing_)
+                {
+                    typing_ = typing;
+                    if (typing) { xna::Input::TextInputEXT::StartTextInput(); } else { xna::Input::TextInputEXT::StopTextInput(); }
+                }
+                serveDevices(run_.session.world()->input());
+                serveScreen(*run_.session.world());
                 const auto& size = getGraphicsDeviceProperty().getViewportProperty();
                 const ViewCamera camera = gameView(*run_.session.world(), aspectOf(size));
                 audio_->setPaused(run_.session.isPaused());
@@ -466,6 +507,64 @@ namespace CNA::Gameplay
                 for (const std::string& text : audio_->takeProblems()) { run_.log(LogLevel::Warning, text); }
                 Game::Update(time);
                 run_.updating += std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count();
+            }
+
+            /**
+             * @brief Fills the screen when the player's setting "fullscreen" says so, and lets F11 and Alt+Enter change it.
+             *
+             * The whole screen as the desktop has it, without changing the mode of the display. Not where a script
+             * plays: a test keeps the size it asked for.
+             */
+            void serveScreen(World& world)
+            {
+                if (!run_.options.inputScript.empty() || run_.options.screenshot.size() > 0) { return; }
+                const Input& input = world.input();
+                const bool alt = input.raw().down.contains("LeftAlt") || input.raw().down.contains("RightAlt");
+                const bool asked = (input.raw().down.contains("F11") && !input.rawBefore().down.contains("F11"))
+                                   || (alt && input.raw().down.contains("Enter") && !input.rawBefore().down.contains("Enter"));
+                Progress& settings = world.settings();
+                if (asked)
+                {
+                    settings.set("fullscreen", Studio::JsonValue{!settings.flag("fullscreen")});
+                    (void)settings.save();
+                }
+                const bool wanted = settings.flag("fullscreen");
+                if (wanted == graphics_.getIsFullScreenProperty()) { return; }
+                if (wanted)
+                {
+                    const gfx::DisplayMode desktop = gfx::GraphicsAdapter::getDefaultAdapterProperty().getCurrentDisplayModeProperty();
+                    if (desktop.getWidthProperty() > 0 && desktop.getHeightProperty() > 0)
+                    {
+                        graphics_.setPreferredBackBufferWidthProperty(desktop.getWidthProperty());
+                        graphics_.setPreferredBackBufferHeightProperty(desktop.getHeightProperty());
+                    }
+                }
+                else
+                {
+                    graphics_.setPreferredBackBufferWidthProperty(run_.options.width);
+                    graphics_.setPreferredBackBufferHeightProperty(run_.options.height);
+                }
+                graphics_.setIsFullScreenProperty(wanted);
+                graphics_.ApplyChanges();
+            }
+
+            /** @brief Holds the pointer and shakes the gamepad as the game wants. Studio's pause, and another window, get both back. */
+            void serveDevices(Input& input)
+            {
+                namespace in = xna::Input;
+                const bool mine = getIsActiveProperty() && !run_.session.isPaused() && run_.options.inputScript.empty();
+                if (const bool hold = mine && input.holdsPointer(); hold != in::Mouse::getIsRelativeMouseModeEXTProperty()) { in::Mouse::setIsRelativeMouseModeEXTProperty(hold); }
+                const auto now = std::chrono::steady_clock::now();
+                if (const auto wanted = input.takeRumble(); wanted && mine)
+                {
+                    (void)in::GamePad::SetVibration(xna::PlayerIndex::One, wanted->heavy, wanted->light);
+                    stillAt_ = now + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<float>{wanted->seconds});
+                }
+                if (stillAt_ && (now >= *stillAt_ || !mine))
+                {
+                    (void)in::GamePad::SetVibration(xna::PlayerIndex::One, 0.0f, 0.0f);
+                    stillAt_.reset();
+                }
             }
 
             void Draw(const xna::GameTime& time) override
@@ -511,6 +610,24 @@ namespace CNA::Gameplay
             }
 
             void fail(int code) { exitCode = code; Exit(); }
+
+            /** @brief Adds a unit of UTF-16 to what was typed, in UTF-8. */
+            void write(char16_t unit)
+            {
+                char32_t character = unit;
+                if (unit >= 0xD800 && unit < 0xDC00) { surrogate_ = unit; return; }
+                if (unit >= 0xDC00 && unit < 0xE000)
+                {
+                    if (surrogate_ == 0) { return; }
+                    character = 0x10000 + ((static_cast<char32_t>(surrogate_) - 0xD800) << 10) + (static_cast<char32_t>(unit) - 0xDC00);
+                }
+                surrogate_ = 0;
+                const auto more = [&](int shift) { typed_ += static_cast<char>(0x80 | ((character >> shift) & 0x3F)); };
+                if (character < 0x80) { typed_ += static_cast<char>(character); }
+                else if (character < 0x800) { typed_ += static_cast<char>(0xC0 | (character >> 6)); more(0); }
+                else if (character < 0x10000) { typed_ += static_cast<char>(0xE0 | (character >> 12)); more(6); more(0); }
+                else { typed_ += static_cast<char>(0xF0 | (character >> 18)); more(12); more(6); more(0); }
+            }
 
             void drawPasses(const World& world, const ViewCamera& camera)
             {
@@ -559,9 +676,47 @@ namespace CNA::Gameplay
             std::vector<Pass> passes_;
             std::uint64_t revision_ = 0;
             SceneRenderStats stats_;
+            std::string typed_;
+            char16_t surrogate_ = 0;
+            bool typing_ = false;
+            Vector2 pointer_;
+            std::optional<std::chrono::steady_clock::time_point> stillAt_;  ///< When the gamepad is to be still again.
             int wheel_ = 0;
             bool wheelKnown_ = false;
         };
+
+        /**
+         * @brief Starts this program anew with a renderer that works anywhere, as one that was chosen cannot be changed.
+         * @return What it ended with; nothing when it could not be started.
+         */
+        std::optional<int> startAgainWith([[maybe_unused]] const std::string& renderer, [[maybe_unused]] char** argv)
+        {
+#if defined(__EMSCRIPTEN__)
+            return std::nullopt;
+#elif defined(_WIN32)
+            std::wstring command = std::wstring{::GetCommandLineW()} + L" --graphics=" + std::wstring{renderer.begin(), renderer.end()};
+            STARTUPINFOW how{};
+            how.cb = sizeof how;
+            PROCESS_INFORMATION made{};
+            if (::CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &how, &made) == 0) { return std::nullopt; }
+            ::CloseHandle(made.hThread);
+            ::WaitForSingleObject(made.hProcess, INFINITE);
+            DWORD code = 1;
+            ::GetExitCodeProcess(made.hProcess, &code);
+            ::CloseHandle(made.hProcess);
+            return static_cast<int>(code);
+#else
+            std::vector<char*> arguments;
+            for (char** argument = argv; *argument != nullptr; ++argument) { arguments.push_back(*argument); }
+            std::string chosen = "--graphics=" + renderer;
+            arguments.push_back(chosen.data());
+            arguments.push_back(nullptr);
+            // The same process from here on, if it comes back it did not work.
+            ::execv("/proc/self/exe", arguments.data());
+            std::cerr << "[error] " << std::strerror(errno) << std::endl;
+            return std::nullopt;
+#endif
+        }
 
         int runHeadless(GameRun& run)
         {
@@ -617,6 +772,7 @@ namespace CNA::Gameplay
         }
 
         GameRun run{std::move(types), std::move(options)};
+        if (!run.options.saves.empty()) { run.session.setSaveDirectory(std::filesystem::absolute(run.options.saves)); }
         try
         {
             if (const std::string why = run.connect(); !why.empty()) { std::cerr << "[error] " << why << "\n"; return kExitUsage; }
@@ -647,6 +803,15 @@ namespace CNA::Gameplay
         }
         catch (const std::exception& error)
         {
+            // Before the first picture it is the machine's graphics that failed: a driver without OpenGL, or one that
+            // refuses a kind of texture. A player who chose nothing gets the game slower rather than not at all. In
+            // Studio, and where somebody asked for a renderer, the reason is worth more.
+            if (run.frames == 0 && !run.options.headless && run.options.graphics.empty() && run.options.port == 0
+                && CNA::GraphicsRendererSelection::IsAvailable(CNA::GraphicsRendererType::Software))
+            {
+                std::cerr << "[warn] " << error.what() << "\n[warn] going on with the renderer SOFTWARE, which needs no graphics driver" << std::endl;
+                if (const std::optional<int> ended = startAgainWith("SOFTWARE", argv)) { return *ended; }
+            }
             StudioMessage message;
             message.type = StudioMessageType::ReportException;
             message.payload = Studio::JsonValue::makeObject();

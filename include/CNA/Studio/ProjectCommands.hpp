@@ -49,9 +49,6 @@ namespace CNA::Studio
         void undo() override;
         [[nodiscard]] std::string getDescription() const override;
 
-        /** @brief Returns whether the last apply() managed to write the project file. */
-        [[nodiscard]] bool wasSavedToDisk() const { return savedToDisk_; }
-
     private:
         void apply(const std::vector<std::string>& layers, const Project::LayerPairs& separate);
 
@@ -62,7 +59,6 @@ namespace CNA::Studio
         Project::LayerPairs newSeparate_;
         Project::LayerPairs oldSeparate_;
         bool valid_ = false;
-        bool savedToDisk_ = false;
     };
 
     /**
@@ -104,9 +100,6 @@ namespace CNA::Studio
         void undo() override;
         [[nodiscard]] std::string getDescription() const override { return description_; }
 
-        /** @brief Returns whether the last apply() managed to write the project file. */
-        [[nodiscard]] bool wasSavedToDisk() const { return savedToDisk_; }
-
     private:
         void apply(const std::vector<StudioTargetProfile>& profiles, std::size_t activeIndex);
 
@@ -117,7 +110,6 @@ namespace CNA::Studio
         std::size_t oldActive_ = 0;
         std::string description_;
         bool valid_ = false;
-        bool savedToDisk_ = false;
     };
 
     /**
@@ -142,9 +134,6 @@ namespace CNA::Studio
         void undo() override;
         [[nodiscard]] std::string getDescription() const override;
 
-        /** @brief Returns whether the last apply() managed to write the project file. */
-        [[nodiscard]] bool wasSavedToDisk() const { return savedToDisk_; }
-
     private:
         void apply(float step);
 
@@ -152,7 +141,6 @@ namespace CNA::Studio
         float newStep_ = 0.0f;
         float oldStep_ = 0.0f;
         bool valid_ = false;
-        bool savedToDisk_ = false;
     };
 
     /** @brief Changes the scene a finished game begins with, and writes the project file. */
@@ -169,6 +157,8 @@ namespace CNA::Studio
         [[nodiscard]] std::string getDescription() const override { return "Begin with '" + new_ + "'"; }
 
     private:
+        void apply(const std::string& scene);
+
         Project* project_;
         std::string new_;
         std::string old_;

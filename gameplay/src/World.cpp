@@ -3,6 +3,8 @@
 
 #include "Physics.hpp"
 #include "CNA/Gameplay/Components.hpp"
+#include "CNA/Gameplay/Sequence.hpp"
+#include "CNA/Gameplay/Ui.hpp"
 
 #include <algorithm>
 #include <exception>
@@ -15,7 +17,7 @@
 namespace CNA::Gameplay
 {
     World::World(std::shared_ptr<const ComponentTypes> types, Studio::SceneCoordinates coordinates, WorldMode mode)
-        : types_(std::move(types)), coordinates_(coordinates), mode_(mode)
+        : types_(std::move(types)), coordinates_(coordinates), mode_(mode), ui_(std::make_unique<Ui>(*this))
     {
     }
 
@@ -26,6 +28,7 @@ namespace CNA::Gameplay
         const std::vector<Behaviour*> all = behaviours_;
         for (auto at = all.rbegin(); at != all.rend(); ++at) { retire(**at); }
         behaviours_.clear();
+        Sequence::forget(*this);
         order_.clear();
         byId_.clear();
         slots_.clear();
@@ -80,6 +83,7 @@ namespace CNA::Gameplay
         while (destructionPending_)
         {
             destructionPending_ = false;
+            ++censusOf_;
             std::vector<Behaviour*> leaving;
             for (Behaviour* behaviour : behaviours_)
             {
@@ -132,6 +136,12 @@ namespace CNA::Gameplay
         if (handle.index >= slots_.size() || slots_[handle.index].generation != handle.generation) { return nullptr; }
         Entity* entity = slots_[handle.index].entity.get();
         return entity != nullptr && !entity->destroyed_ ? entity : nullptr;
+    }
+
+    bool World::holds(EntityHandle entity, const Component* component) const
+    {
+        const Entity* at = find(entity);
+        return at != nullptr && std::ranges::any_of(at->components(), [component](const auto& one) { return one.get() == component; });
     }
 
     Entity* World::find(const Uuid& id) const
@@ -340,7 +350,14 @@ namespace CNA::Gameplay
     {
         if (mode_ == WorldMode::Preview) { return; }
         start();
-        const float elapsed = std::max(0.0f, elapsedSeconds);
+        realElapsed_ = std::max(0.0f, elapsedSeconds);
+        // Before everything else, so that a click on a button is not also a shot. What a behaviour destroys
+        // meanwhile lives until the interface is done with it.
+        ++phaseDepth_;
+        ui_->advance(realElapsed_);
+        --phaseDepth_;
+        if (destructionPending_) { freeDestroyed(); }
+        const float elapsed = realElapsed_ * timeScale_;
         accumulator_ += elapsed;
         if (physics_ != nullptr) { physics_->settle(); }
 
@@ -418,8 +435,49 @@ namespace CNA::Gameplay
         if (destructionPending_) { freeDestroyed(); }
     }
 
+    void World::tell(const UiEvent& event)
+    {
+        for (Entity* entity = &event.element; entity != nullptr; entity = entity->parent())
+        {
+            for (std::size_t i = 0; i < entity->components_.size(); ++i)
+            {
+                auto* behaviour = dynamic_cast<Behaviour*>(entity->components_[i].get());
+                if (behaviour == nullptr || !behaviour->initialized_ || !behaviour->isActive()) { continue; }
+                guarded(*behaviour, "onUi", [&] { behaviour->onUi(event); });
+            }
+        }
+    }
+
     void World::log(LogLevel level, const std::string& message) const
     {
         if (logSink_) { logSink_(level, message); }
+    }
+
+    bool World::rebind(std::string_view name, const std::vector<std::string>& keys)
+    {
+        const std::string setting = "input." + std::string{name};
+        if (keys.empty())
+        {
+            settings().remove(setting);
+            return !input().keysOf(name).empty();
+        }
+        if (!input().rebind(name, keys)) { return false; }
+        Studio::JsonValue list = Studio::JsonValue::makeArray();
+        for (const std::string& key : keys) { list.append(Studio::JsonValue{key}); }
+        settings().set(setting, std::move(list));
+        return true;
+    }
+
+    void World::applyBindings()
+    {
+        const auto apply = [this](const std::string& name) {
+            if (!settings().has("input." + name)) { return; }
+            std::vector<std::string> keys;
+            for (const Studio::JsonValue& key : settings().value("input." + name).getElements()) { keys.push_back(key.asString()); }
+            if (!keys.empty()) { (void)input().rebind(name, std::move(keys)); }
+        };
+        const InputMap map = input().map();
+        for (const ActionBinding& action : map.actions) { apply(action.name); }
+        for (const AxisBinding& axis : map.axes) { apply(axis.name + "+"); apply(axis.name + "-"); }
     }
 }

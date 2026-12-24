@@ -290,6 +290,9 @@ namespace CNA::Studio
             environmentJson.set("fogColor", colorToJson(environment_.fogColor));
             environmentJson.set("fogStart", JsonValue{static_cast<double>(environment_.fogStart)});
             environmentJson.set("fogEnd", JsonValue{static_cast<double>(environment_.fogEnd)});
+            if (environment_.shadowDistance != 0.0f) { environmentJson.set("shadowDistance", JsonValue{static_cast<double>(environment_.shadowDistance)}); }
+            if (environment_.lightsPerSurface != 1) { environmentJson.set("lightsPerSurface", JsonValue{environment_.lightsPerSurface}); }
+            if (environment_.glow != 1.0f) { environmentJson.set("glow", JsonValue{static_cast<double>(environment_.glow)}); }
 
             if (environment_.gravityScale != 1.0f)
             {
@@ -404,6 +407,9 @@ namespace CNA::Studio
                 environmentJson["fogStart"].asNumber(static_cast<double>(defaults.fogStart)));
             environment_.fogEnd = static_cast<float>(
                 environmentJson["fogEnd"].asNumber(static_cast<double>(defaults.fogEnd)));
+            environment_.shadowDistance = static_cast<float>(environmentJson["shadowDistance"].asNumber(0.0));
+            environment_.lightsPerSurface = static_cast<std::int64_t>(environmentJson["lightsPerSurface"].asNumber(1.0));
+            environment_.glow = static_cast<float>(environmentJson["glow"].asNumber(1.0));
 
             environment_.environmentMap = Uuid::parse(environmentJson["environmentMap"].asString(""));
             environment_.environmentIntensity = static_cast<float>(
@@ -504,7 +510,7 @@ namespace CNA::Studio
         // truncated in place. Truncating empties the user's document *before* the replacement is
         // written, so a crash inside that window loses it -- and this is exactly the file the
         // crash-recovery snapshot was written safely to protect.
-        const StudioFileWriteResult wrote = studioWriteFileAtomically(path, Json::write(toJson(), true));
+        const StudioFileWriteResult wrote = studioWriteFileAtomically(path, Json::write(toJson(), true), StudioWriteCare::Durable);
         if (!wrote.succeeded)
         {
             if (errorMessage != nullptr) { *errorMessage = wrote.error; }

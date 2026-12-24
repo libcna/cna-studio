@@ -44,6 +44,21 @@ namespace CNA::Gameplay
         float range = 10.0f;
         float innerAngle = 25.0f;  ///< Half-angles, in degrees.
         float outerAngle = 35.0f;
+        float drawDistance = 0.0f;  ///< Farther from the camera than this it gives no light, and little before that. 0: always.
+    };
+
+    /**
+     * @brief Another scene of the project, as part of this one: a city in which many missions take place.
+     *
+     * Its entities are made below this one when the scene opens, always with the same ids. What surrounds
+     * the scene, its sky and its fog, is that of the scene that includes; a camera of the included one is
+     * never the primary one.
+     */
+    class SceneInclude final : public Component
+    {
+    public:
+        static void describe(ComponentType<SceneInclude>& type);
+        std::string scene;  ///< "Scenes/City.cnascene"
     };
 
     /** @brief The simple solids that need no asset. All have a size of 1 and are centred, except that `Plane` lies flat. */
@@ -69,6 +84,9 @@ namespace CNA::Gameplay
         std::vector<std::pair<std::string, AssetRef>> partMaterials;
         bool castShadows = true;
         bool receiveShadows = true;
+        float drawDistance = 0.0f;  ///< Farther from the camera than this it is not drawn. 0: always.
+        AssetRef farModel;          ///< A simpler model that is drawn in its place beyond `farDistance`.
+        float farDistance = 60.0f;
     };
 
     /**
@@ -81,6 +99,13 @@ namespace CNA::Gameplay
     public:
         static void describe(ComponentType<ModelAnimation>& type);
         std::string clip;  ///< The model's first one when empty.
+        /**
+         * @brief Another model whose animations this one plays, in place of its own: joints of the same names move alike.
+         *
+         * So that twenty figures need the walk only once. Joints turn as they do there; only the topmost one that
+         * moves from its place there moves here, as much as this figure is larger or smaller.
+         */
+        AssetRef movesFrom;
         float speed = 1.0f;
         bool loop = true;
         bool playing = true;
@@ -132,6 +157,8 @@ namespace CNA::Gameplay
     private:
         friend class FollowJoint;
         [[nodiscard]] const Studio::MeshData* model() const;
+        [[nodiscard]] const std::vector<Studio::ModelClip>& moves() const;
+        [[nodiscard]] const Studio::ModelClip* find(std::string_view name) const;
         [[nodiscard]] std::optional<Studio::ModelNode> node(std::string_view name) const;
         struct Playing { std::string clip; float time = 0.0f; bool loop = true; };
         std::optional<std::string> current_;
@@ -184,6 +211,7 @@ namespace CNA::Gameplay
         TextAlignment alignment = TextAlignment::Left;  ///< What of the text is at the entity: its left, its middle...
         TextOrigin origin = TextOrigin::Top;            ///< and the same from top to bottom.
         float layerDepth = 0.0f;                        ///< Among the sprites; 0 is in front.
+        float width = 0.0f;  ///< Longer lines go on in the next one. 0: only "\n" ends a line. In a `UiElement` its box does.
     };
 
     /** @brief A place at the edge or in the middle of the window. */
@@ -254,6 +282,8 @@ namespace CNA::Gameplay
         float pan = 0.0f;
         float pitch = 0.0f;
         bool is3D = false;
+        /** @brief Which of the player's volumes counts: "volume.Music" of `World::settings()`, say. */
+        std::string group = "Sounds";
 
         void play() { ++playRequests; }
         void stop() { ++stopRequests; }
@@ -411,6 +441,7 @@ namespace CNA::Gameplay
     public:
         static void describe(ComponentType<ModelCollider>& type);
         bool convex = false;
+        AssetRef model;  ///< Of simpler shapes, in place of the one that is seen. It needs no `ModelRenderer` then.
 
         /** @brief The edges of what is solid, before the Transform's scale. A box in place of very many. */
         [[nodiscard]] const std::vector<std::pair<Vector3, Vector3>>& outline() const;
@@ -552,11 +583,22 @@ namespace CNA::Gameplay
         float brake = 0.0f;      ///< 0 to 1.
         float handBrake = 0.0f;  ///< 0 to 1, for the wheels that have one.
 
+        /**
+         * @brief Whether the driver changes gears: then `shift` is the gear and `clutch` the pedal, and nothing shifts by itself.
+         *
+         * `throttle` is then the gas and nothing else: it drives the way the gear goes, backwards in reverse, and it
+         * does not brake against the way the vehicle rolls. In no gear, or with the pedal down, the engine only turns.
+         * These three are the game's to set while it runs; a scene does not hold them.
+         */
+        bool manual = false;
+        int shift = 1;        ///< -1 backwards, 0 none, 1 to 5.
+        float clutch = 0.0f;  ///< 0: the engine drives. 1: the pedal is down, and it does not.
+
         /** @brief Forwards, in units per second; negative when it rolls backwards. */
         [[nodiscard]] float speed() const { return speed_; }
         /** @brief How fast the engine turns: 0 when idle, 1 at most. For its sound. */
         [[nodiscard]] float engine() const { return engine_; }
-        /** @brief -1 backwards, 0 none, and up to 5. It shifts by itself. */
+        /** @brief -1 backwards, 0 none, and up to 5. It shifts by itself unless `manual` is set. */
         [[nodiscard]] int gear() const { return gear_; }
 
     private:

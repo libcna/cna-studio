@@ -1,0 +1,21 @@
+{
+  "formatVersion": 1,
+  "id": "fab1aa45-00a9-54f9-9c02-fc72e1bd641d",
+  "type": "Texture2D",
+  "importer": "CNA.TextureImporter",
+  "settings": {
+    "wrapMode": "Wrap",
+    "filterMode": "Linear",
+    "generateMipmaps": true,
+    "pixelSize": [
+      256,
+      256
+    ],
+    "sourceFormat": "PNG",
+    "sourceAlpha": false
+  },
+  "sourceStamp": {
+    "size": 49184,
+    "modifiedTime": -4639627581
+  }
+}

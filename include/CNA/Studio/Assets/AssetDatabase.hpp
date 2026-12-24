@@ -492,6 +492,9 @@ namespace CNA::Studio
         [[nodiscard]] static JsonValue recordToJson(const AssetRecord& record);
         [[nodiscard]] static AssetRecord recordFromJson(const JsonValue& json, std::string relativePath);
 
+        /** @brief Of two files with one id, whether the one at @p path had it first. */
+        [[nodiscard]] bool ownsIdentity(const Uuid& id, const std::string& path, const std::string& other, const std::map<Uuid, std::string>& pathsBefore) const;
+
         /** @brief Stats @p path, counting the probe, and returns whether it is there. */
         [[nodiscard]] bool probe(const std::string& relativePath) const;
 

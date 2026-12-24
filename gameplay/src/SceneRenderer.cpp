@@ -17,6 +17,8 @@
 #include "CnaEngine/Enhanced/PbrMaterialBinder.hpp"
 #include "CnaEngine/Enhanced/ShadowReception.hpp"
 #include "CnaEngine/Graphics/ForwardRenderer.hpp"
+#include "CnaEngine/Graphics/Instancing.hpp"
+#include "CnaEngine/Graphics/Visibility.hpp"
 #include "CnaEngine/Graphics/LocalLights.hpp"
 #include "CnaEngine/Graphics/ShadowMap.hpp"
 #include "Microsoft/Xna/Framework/Graphics/DynamicVertexBuffer.hpp"
@@ -28,8 +30,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <deque>
 #include <exception>
+#include <filesystem>
 #include <map>
 #include <optional>
 #include <set>
@@ -65,10 +69,22 @@ namespace CNA::Gameplay
         class SceneBinder final : public eng::IMaterialBinder
         {
         public:
-            struct ItemOptions { bool receiveShadows = true; };
+            /** @brief What an item is drawn with besides its material. */
+            struct ItemOptions
+            {
+                bool receiveShadows = true;
+                int light = -1;       ///< Of `lights`; -1 for none.
+                bool lampOnly = false;  ///< Drawn over itself with one more lamp, and with nothing else.
+            };
 
             SceneBinder(gfx::GraphicsDevice& device, std::shared_ptr<eng::StockMaterialBinder> stock)
-                : stock_(stock), inner_(device, std::move(stock)) {}
+                : stock_(stock), inner_(device, std::move(stock))
+            {
+                inner_.SetEnvironmentSelector([this](const eng::RenderItem& item) -> const gfx::ImageBasedLightEXT* {
+                    const auto* options = static_cast<const ItemOptions*>(item.userData);
+                    return options != nullptr && options->lampOnly ? &nothing_ : nullptr;
+                });
+            }
 
             std::vector<eng::LocalLight> lights;
             eng::ShadowMap* shadows = nullptr;
@@ -86,22 +102,42 @@ namespace CNA::Gameplay
                     moved.SetMatrices(xna::Matrix::CreateScale(1.0f / scale) * camera.View(), camera.Projection());
                     scaled_.push_back(moved);
                 }
-                if (shadows != nullptr)
+                for (gfx::IShadowReceiverEXT* effect : {static_cast<gfx::IShadowReceiverEXT*>(&inner_.Effect()), static_cast<gfx::IShadowReceiverEXT*>(&inner_.SkinnedEffect())})
                 {
-                    inner_.Effect().setShadowMapEXT(&shadows->Map());
-                    inner_.Effect().setLightViewProjectionEXT(shadows->LightViewProjection());
+                    if (shadows == nullptr)
+                    {
+                        effect->setShadowsEnabledEXT(false);
+                        effect->setShadowMapEXT(nullptr);
+                        continue;
+                    }
+                    effect->setShadowMapEXT(&shadows->Map());
+                    effect->setLightViewProjectionEXT(shadows->LightViewProjection());
                     // Twelve texels of depth: three, on a surface four times as steep to the light as
                     // to its side. The map is 2 radii wide and 4 deep, and depth is stored in half
                     // its range. SuggestedBias() assumes that everything lies as level ground does,
                     // which stripes walls under a high sun and loses shadows under a low one.
-                    inner_.Effect().setShadowDepthBiasEXT(3.0f / static_cast<float>(shadows->Size()) + 1.5f * std::ldexp(1.0f, -shadows->PrecisionBits()));
-                    inner_.Effect().setShadowFilterRadiusEXT(1);
+                    effect->setShadowDepthBiasEXT(3.0f / static_cast<float>(shadows->Size()) + 1.5f * std::ldexp(1.0f, -shadows->PrecisionBits()));
+                    effect->setShadowFilterRadiusEXT(1);
                 }
-                else
-                {
-                    inner_.Effect().setShadowsEnabledEXT(false);
-                    inner_.Effect().setShadowMapEXT(nullptr);
-                }
+                lighting_ = lighting;
+                lampOnly_ = false;
+            }
+
+            /** @brief Takes everything but the lamps away from both effects, or gives it back. */
+            void leaveLampsOnly(bool only)
+            {
+                if (lampOnly_ == only) { return; }
+                lampOnly_ = only;
+                const auto set = [&](auto& effect) {
+                    const xna::Vector3 none{0.0f, 0.0f, 0.0f};
+                    effect.setAmbientLightColorProperty(only ? none : lighting_.ambientColor * inner_.Settings().exposure);
+                    // What is added to a picture that has its fog already must fade into nothing.
+                    effect.setFogColorProperty(only ? none : lighting_.fogColor);
+                    effect.getDirectionalLight1Property().setEnabledProperty(!only && !lighting_.defaultLighting && !lighting_.fillLights.empty());
+                    effect.getDirectionalLight2Property().setEnabledProperty(!only && !lighting_.defaultLighting && lighting_.fillLights.size() > 1);
+                };
+                set(inner_.Effect());
+                set(inner_.SkinnedEffect());
             }
 
             bool Apply(gfx::GraphicsDevice& device, const eng::RenderItem& item, eng::RenderBucket bucket,
@@ -115,11 +151,13 @@ namespace CNA::Gameplay
                 float scale = 1.0f;
                 const eng::Camera* seenFrom = &camera;
                 eng::RenderItem drawn = item;
-                if (const auto chosen = eng::StrongestLight(lights, item.bounds))
+                const auto* options = static_cast<const ItemOptions*>(item.userData);
+                if (options != nullptr && options->light >= 0)
                 {
-                    const eng::LocalLight& light = lights[*chosen];
+                    const auto chosen = static_cast<std::size_t>(options->light);
+                    const eng::LocalLight& light = lights[chosen];
                     scale = kFalloffReach / light.range;
-                    seenFrom = &scaled_[*chosen];
+                    seenFrom = &scaled_[chosen];
                     drawn.world = item.world * xna::Matrix::CreateScale(scale);
                     punctual.Kind = light.kind == eng::LocalLight::Kind::Spot ? gfx::PunctualLightKindEXT::Spot : gfx::PunctualLightKindEXT::Point;
                     punctual.Position = light.position * scale;
@@ -129,12 +167,14 @@ namespace CNA::Gameplay
                     punctual.InnerAngle = light.innerAngle;
                     punctual.OuterAngle = light.outerAngle;
                 }
-                inner_.Effect().setPunctualLightEXT(punctual);
+                const bool lampOnly = options != nullptr && options->lampOnly;
+                leaveLampsOnly(lampOnly);
+                gfx::IShadowReceiverEXT& effect = item.bones != nullptr ? static_cast<gfx::IShadowReceiverEXT&>(inner_.SkinnedEffect()) : inner_.Effect();
+                effect.setPunctualLightEXT(punctual);
                 if (shadows != nullptr)
                 {
-                    inner_.Effect().setLightViewProjectionEXT(xna::Matrix::CreateScale(1.0f / scale) * shadows->LightViewProjection());
-                    const auto* options = static_cast<const ItemOptions*>(item.userData);
-                    inner_.Effect().setShadowsEnabledEXT(options == nullptr || options->receiveShadows);
+                    effect.setLightViewProjectionEXT(xna::Matrix::CreateScale(1.0f / scale) * shadows->LightViewProjection());
+                    effect.setShadowsEnabledEXT(!lampOnly && (options == nullptr || options->receiveShadows));
                 }
                 return inner_.Apply(device, drawn, bucket, *seenFrom, fallback);
             }
@@ -145,12 +185,15 @@ namespace CNA::Gameplay
             static constexpr float kFalloffReach = 3.5f;
 
             std::vector<eng::Camera> scaled_;  ///< The frame's camera in the space of each light.
+            const gfx::ImageBasedLightEXT nothing_;
+            eng::ForwardLighting lighting_;
+            bool lampOnly_ = false;
             std::shared_ptr<eng::StockMaterialBinder> stock_;
             CnaEngine::Enhanced::PbrMaterialBinder inner_;
         };
 
-        const SceneBinder::ItemOptions kReceives{true};
-        const SceneBinder::ItemOptions kReceivesNot{false};
+        /** @brief Fewer of one kind than this are drawn one by one: a stream of places costs as much as a few draws. */
+        constexpr std::size_t kFewInstances = 4;
     }
 
     struct SceneRenderer::Impl
@@ -193,12 +236,15 @@ namespace CNA::Gameplay
             Studio::MeshData source;
             std::vector<GpuPart> parts;
             std::vector<std::optional<Matrix>> restInverse;  ///< For each node, from the model to it, as the file was saved.
+            std::vector<std::unique_ptr<gfx::Texture2D>> images;  ///< For each of the file's; null for one that is a file of its own.
+            xna::BoundingSphere bounds;  ///< Of all the parts, as they stand in the file.
         };
 
         gfx::GraphicsDevice& device;
         const Studio::AssetDatabase& assets;
         eng::ForwardRenderer forward;
         MeshView meshView = MeshView::Picture;
+        float glow = 1.0f;  ///< Of the scene.
         std::shared_ptr<SceneBinder> binder;
         std::unique_ptr<eng::ShadowMap> shadowMap;
         bool shadowsUnavailable = false;
@@ -241,6 +287,9 @@ namespace CNA::Gameplay
         std::unique_ptr<gfx::BasicEffect> spriteEffect;
         std::unique_ptr<gfx::Texture2D> white;
         std::deque<std::vector<xna::Matrix>> palettes;  ///< Of this frame's animated models; a deque, as items point into it.
+        std::deque<std::vector<Matrix>> borrowedPlaces;   ///< Of far models, which move as the model they stand for.
+        std::size_t usedPlaces = 0;
+        std::map<std::pair<const Model*, const Model*>, std::vector<int>> sameNodes;  ///< For each node of a far model, that of the model; -1 for none.
         std::size_t usedPalettes = 0;
         std::unique_ptr<gfx::Texture2D> dot;  ///< Round, and gone towards its edge.
         std::vector<Vector3> particleCorners;
@@ -250,6 +299,18 @@ namespace CNA::Gameplay
         eng::RenderQueue queue;
         std::vector<eng::RenderItem> items;
         std::vector<char> casts;
+        struct Box { Vector3 low, high; };
+        std::vector<Box> boxes;                        ///< Of each item, in the scene: a ball round a street is a town.
+        std::deque<eng::Material> lampMaterials;       ///< Those of surfaces that are drawn once more for another lamp.
+        std::size_t usedLampMaterials = 0;
+        std::map<const eng::Material*, const eng::Material*> lampMaterialOf;
+        std::unordered_map<const eng::GpuMesh*, Box> meshBoxes;
+        std::deque<SceneBinder::ItemOptions> options;  ///< For each item; a deque, as items point into it.
+        std::vector<eng::RenderItem> seen;             ///< Of this view: what is in the picture, the many of a kind as one.
+        std::deque<eng::InstanceSet> instances;        ///< Kept from frame to frame for their buffers.
+        std::size_t usedInstances = 0;
+        /** @brief Materials that several items share, by what they were made from and whether the item is mirrored. */
+        std::map<std::tuple<const void*, int, bool>, eng::Material*> shared;
         std::vector<std::unique_ptr<eng::Material>> frameMaterials;
         std::size_t usedMaterials = 0;
 
@@ -349,8 +410,13 @@ namespace CNA::Gameplay
             if (asset == nullptr) { return nullptr; }
             const Studio::StudioImageDecodeResult decoded = Studio::studioDecodeImageFile(assets.resolvePath(asset->sourcePath));
             if (!decoded.succeeded()) { problem("'" + asset->sourcePath + "': " + decoded.error); return nullptr; }
-            const bool smaller = Studio::StudioTextureImportSettings::fromJson(asset->importerSettings).generateMipmaps;
-            Studio::StudioDecodedImage image = decoded.image;
+            slot = uploadPicture(decoded.image, Studio::StudioTextureImportSettings::fromJson(asset->importerSettings).generateMipmaps, asset->sourcePath);
+            return slot.get();
+        }
+
+        /** @return Null, and the reason noted, when the device refuses it. */
+        std::unique_ptr<gfx::Texture2D> uploadPicture(Studio::StudioDecodedImage image, bool smaller, const std::string& name)
+        {
             try
             {
                 auto made = std::make_unique<gfx::Texture2D>(device, static_cast<int>(image.width), static_cast<int>(image.height), smaller, gfx::SurfaceFormat::Color);
@@ -365,10 +431,10 @@ namespace CNA::Gameplay
                     }
                     made->SetData(level, nullptr, pixels.data(), 0, static_cast<int>(pixels.size()));
                 }
-                slot = std::move(made);
+                return made;
             }
-            catch (const std::exception& error) { problem("'" + asset->sourcePath + "': " + error.what()); }
-            return slot.get();
+            catch (const std::exception& error) { problem("'" + name + "': " + error.what()); }
+            return nullptr;
         }
 
         std::vector<SkinnedPiece> makePieces(const Studio::MeshPart& part, const Studio::ModelSkin& skin)
@@ -459,7 +525,12 @@ namespace CNA::Gameplay
                 data.normals.emplace_back(vertex.normal.x, vertex.normal.y * y, vertex.normal.z);
                 data.texCoords0.emplace_back(vertex.texCoord.x, vertex.texCoord.y);
             }
+            // Every triangle the other way round, and drawn so (`newMaterial`). Which side is culled stays
+            // as it was; but a surface of two sides has the normal of its back turned by the effect, and
+            // the effect takes for the back what is wound as glTF winds a back, seen on the screen. Wound
+            // as XNA does it, it was the front that got the normal of the back, and both were lit wrongly.
             data.indices = part.indices;
+            for (std::size_t corner = 0; corner + 2 < data.indices.size(); corner += 3) { std::swap(data.indices[corner + 1], data.indices[corner + 2]); }
             data.ComputeTangents();
             // The engine's bitangent runs with v, which is down the picture. In a normal map as glTF has
             // it, and as Studio's materials do, green is up the picture.
@@ -531,6 +602,7 @@ namespace CNA::Gameplay
             for (const Studio::ModelImportWarning& warning : imported.warnings) { problem("'" + asset->sourcePath + "' " + warning.subject + ": " + warning.reason); }
             if (!imported.succeeded) { problem("'" + asset->sourcePath + "' cannot be read as a model"); return nullptr; }
             auto made = std::make_unique<Model>();
+            std::vector<Box> partBoxes;  // As `prepare` turns the vertices: Y goes the other way.
             for (const Studio::MeshPart& part : imported.mesh.parts)
             {
                 if (part.vertices.empty() || part.indices.size() < 3) { continue; }
@@ -538,11 +610,44 @@ namespace CNA::Gameplay
                 {
                     eng::MeshData data = prepare(part, true);
                     made->parts.push_back({eng::GpuMesh::Upload(device, data, layoutOf(data)), part.name, part.materialIndex, static_cast<std::size_t>(&part - imported.mesh.parts.data()), {}, {}});
+                    Box box{part.vertices.front().position, part.vertices.front().position};
+                    for (const Studio::MeshVertex& vertex : part.vertices)
+                    {
+                        box.low = {std::min(box.low.x, vertex.position.x), std::min(box.low.y, vertex.position.y), std::min(box.low.z, vertex.position.z)};
+                        box.high = {std::max(box.high.x, vertex.position.x), std::max(box.high.y, vertex.position.y), std::max(box.high.z, vertex.position.z)};
+                    }
+                    partBoxes.push_back({{box.low.x, -box.high.y, box.low.z}, {box.high.x, -box.low.y, box.high.z}});
                     if (!part.shapes.empty() && part.skin < 0) { made->parts.back().shapeable = std::make_unique<Shapeable>(std::move(data), std::vector<std::uint32_t>{}, -1.0f); }
                 }
                 catch (const std::exception& error) { problem("'" + asset->sourcePath + "' part '" + part.name + "': " + error.what()); }
             }
             made->source = std::move(imported.mesh);
+            for (Studio::MeshImage& image : made->source.images)
+            {
+                std::unique_ptr<gfx::Texture2D>& picture = made->images.emplace_back();
+                if (image.bytes.empty()) { continue; }
+                const std::string name = asset->sourcePath + "' picture '" + image.name;
+                Studio::StudioImageDecodeResult decoded = Studio::studioDecodeImage(image.bytes, name);
+                image.bytes = {};
+                if (!decoded.succeeded()) { problem("'" + name + "': " + decoded.error); continue; }
+                picture = uploadPicture(std::move(decoded.image), true, name);
+            }
+            // The file names its pictures from where it lies, the project from its own directory.
+            const std::filesystem::path folder = std::filesystem::path{asset->sourcePath}.parent_path();
+            for (Studio::MeshMaterial& one : made->source.materials)
+            {
+                for (std::string* path : {&one.diffuseTexturePath, &one.normalTexturePath, &one.metallicRoughnessTexturePath, &one.emissiveTexturePath, &one.occlusionTexturePath})
+                {
+                    if (!path->empty() && !path->starts_with('#')) { *path = (folder / *path).lexically_normal().generic_string(); }
+                }
+            }
+            for (std::size_t i = 0; i < made->parts.size(); ++i)
+            {
+                const xna::BoundingSphere one = eng::WorldBounds(made->parts[i].mesh, xna::Matrix::getIdentityProperty());
+                made->bounds = i == 0 ? one : xna::BoundingSphere::CreateMerged(made->bounds, one);
+                // One that changes its form has the ball of its present one.
+                if (made->parts[i].shapeable == nullptr && i < partBoxes.size()) { meshBoxes[&made->parts[i].mesh] = partBoxes[i]; }
+            }
             for (const Matrix& place : Studio::ModelPose{made->source}.places(made->source)) { made->restInverse.push_back(Studio::invert(place)); }
             slot = std::move(made);
             return slot.get();
@@ -572,6 +677,7 @@ namespace CNA::Gameplay
             fresh = {};
             fresh.shading = eng::ShadingModel::PhysicallyBased;
             fresh.roughness = 0.7f;
+            fresh.frontFace = eng::FrontFace::CounterClockwise;  // As `prepare` winds every mesh.
             return fresh;
         }
 
@@ -593,6 +699,7 @@ namespace CNA::Gameplay
             target.metallic = source.metallic;
             target.roughness = source.roughness;
             setAlpha(target, source.alphaMode, source.alpha, source.alphaCutoff);
+            target.doubleSided = source.doubleSided;
             target.baseTexture = texture(source.diffuseTexture);
             target.normalTexture = texture(source.normalTexture);
             target.emissiveTexture = texture(source.emissiveTexture);
@@ -608,11 +715,17 @@ namespace CNA::Gameplay
             if (source.occlusionTexture.isValid() && !shared) { problem("material '" + source.name + "': an occlusion map of its own is not drawn; use the red channel of the metallic-roughness map"); }
         }
 
-        void apply(eng::Material& target, const Studio::MeshMaterial& source)
+        void apply(eng::Material& target, const Model& owner, const Studio::MeshMaterial& source)
         {
             target.sampler = nullptr;
             const auto byPath = [&](const std::string& path) -> gfx::Texture2D* {
                 if (path.empty()) { return nullptr; }
+                if (path.front() == '#')
+                {
+                    const std::size_t index = std::strtoul(path.c_str() + 1, nullptr, 10);
+                    if (target.sampler == nullptr) { target.sampler = &sampler({}, true); }
+                    return index < owner.images.size() ? owner.images[index].get() : nullptr;
+                }
                 const Studio::AssetRecord* found = assets.findByPath(path);
                 if (found == nullptr) { problem("material '" + source.name + "': '" + path + "' is not in the project"); return nullptr; }
                 if (target.sampler == nullptr) { target.sampler = &sampler(found->id, true); }
@@ -624,6 +737,7 @@ namespace CNA::Gameplay
             target.metallic = source.metallic;
             target.roughness = source.roughness;
             setAlpha(target, source.alphaMode, source.alpha, source.alphaCutoff);
+            target.doubleSided = source.doubleSided;
             target.baseTexture = byPath(source.diffuseTexturePath);
             target.normalTexture = byPath(source.normalTexturePath);
             target.emissiveTexture = byPath(source.emissiveTexturePath);
@@ -657,16 +771,41 @@ namespace CNA::Gameplay
         void add(const eng::GpuMesh& mesh, eng::Material& surface, const Matrix& matrix, bool castsShadow, bool receivesShadow)
         {
             if (meshView == MeshView::Nothing) { return; }
-            showInstead(surface);
-            if (determinant3(matrix) < 0.0f) { surface.frontFace = eng::FrontFace::CounterClockwise; }
             eng::RenderItem item;
             item.mesh = &mesh;
             item.material = &surface;
             item.world = toXna(matrix);
             item.bounds = eng::WorldBounds(mesh, item.world);
-            item.userData = receivesShadow ? &kReceives : &kReceivesNot;
+            item.userData = &options.emplace_back(receivesShadow, -1);
             items.push_back(item);
             casts.push_back(castsShadow ? 1 : 0);
+            const Vector3 middle{item.bounds.Center.X, item.bounds.Center.Y, item.bounds.Center.Z}, reach{item.bounds.Radius, item.bounds.Radius, item.bounds.Radius};
+            Box box{middle - reach, middle + reach};
+            if (const auto known = meshBoxes.find(&mesh); known != meshBoxes.end())
+            {
+                const auto& [low, high] = known->second;
+                const Vector3 centre = Studio::transformPosition(matrix, (low + high) * 0.5f), half = (high - low) * 0.5f;
+                const Vector3 wide{std::fabs(matrix.m11) * half.x + std::fabs(matrix.m21) * half.y + std::fabs(matrix.m31) * half.z,
+                                   std::fabs(matrix.m12) * half.x + std::fabs(matrix.m22) * half.y + std::fabs(matrix.m32) * half.z,
+                                   std::fabs(matrix.m13) * half.x + std::fabs(matrix.m23) * half.y + std::fabs(matrix.m33) * half.z};
+                box = {centre - wide, centre + wide};
+            }
+            boxes.push_back(box);
+        }
+
+        /** @brief A material as @p fill makes it, or the one that was made of the same @p source for an item before. */
+        eng::Material& surfaceOf(const void* source, int part, const Matrix& matrix, const std::function<void(eng::Material&)>& fill)
+        {
+            const bool mirrored = determinant3(matrix) < 0.0f;
+            eng::Material** known = source != nullptr ? &shared[{source, part, mirrored}] : nullptr;
+            if (known != nullptr && *known != nullptr) { return **known; }
+            eng::Material& surface = newMaterial();
+            fill(surface);
+            surface.emissiveColor = surface.emissiveColor * glow;
+            showInstead(surface);
+            if (mirrored) { surface.frontFace = eng::FrontFace::Clockwise; }
+            if (known != nullptr) { *known = &surface; }
+            return surface;
         }
 
         /** @brief Draws @p part as @p places have it. @return False when it is to be drawn as it is. */
@@ -710,6 +849,9 @@ namespace CNA::Gameplay
                 if (items.size() == before) { return true; }
                 items.back().bones = &bones;
                 items.back().bounds = {toXna(Studio::transformPosition(matrix, (low + high) * 0.5f)), length(high - low) * 0.5f * largest(matrix)};
+                const xna::BoundingSphere& ball = items.back().bounds;
+                const Vector3 middle{ball.Center.X, ball.Center.Y, ball.Center.Z}, round{ball.Radius, ball.Radius, ball.Radius};
+                boxes.back() = {middle - round, middle + round};
             }
             return true;
         }
@@ -724,52 +866,193 @@ namespace CNA::Gameplay
             return Studio::multiply(Studio::multiply(Studio::multiply(Studio::createScale({1.0f / size, 1.0f / size, 1.0f / size}), moved), Studio::createScale({size, size, size})), matrix);
         }
 
-        void collect(const World& world)
+        void collect(const World& world, const ViewCamera& camera)
         {
+            glow = std::max(world.environment().glow, 0.0f);
             items.clear();
             casts.clear();
+            boxes.clear();
+            options.clear();
+            usedLampMaterials = 0;
+            lampMaterialOf.clear();
+            shared.clear();
             usedMaterials = 0;
             usedPalettes = 0;
+            usedPlaces = 0;
             world.each<MeshRenderer>([&](MeshRenderer& renderer) {
-                eng::Material& surface = newMaterial();
-                if (const Studio::MaterialDocument* chosen = material(renderer.material.id)) { apply(surface, *chosen); }
-                const xna::Vector3 tint = toLinear(renderer.color);
-                surface.diffuseColor = {surface.diffuseColor.X * tint.X, surface.diffuseColor.Y * tint.Y, surface.diffuseColor.Z * tint.Z};
-                if (renderer.color.a < 255)
-                {
-                    surface.alpha *= static_cast<float>(renderer.color.a) / 255.0f;
-                    surface.straightAlpha = true;
-                    if (surface.blend == eng::BlendMode::Opaque) { surface.blend = eng::BlendMode::AlphaBlend; }
-                }
-                add(primitive(renderer.shape), surface, renderMatrix(renderer.entity()), renderer.castShadows, true);
+                const Matrix matrix = renderMatrix(renderer.entity());
+                const Studio::MaterialDocument* chosen = material(renderer.material.id);
+                eng::Material& surface = surfaceOf(renderer.color == Color{} ? chosen : nullptr, 0, matrix, [&](eng::Material& made) {
+                    if (chosen != nullptr) { apply(made, *chosen); }
+                    const xna::Vector3 tint = toLinear(renderer.color);
+                    made.diffuseColor = {made.diffuseColor.X * tint.X, made.diffuseColor.Y * tint.Y, made.diffuseColor.Z * tint.Z};
+                    if (renderer.color.a < 255)
+                    {
+                        made.alpha *= static_cast<float>(renderer.color.a) / 255.0f;
+                        made.straightAlpha = true;
+                        if (made.blend == eng::BlendMode::Opaque) { made.blend = eng::BlendMode::AlphaBlend; }
+                    }
+                });
+                add(primitive(renderer.shape), surface, matrix, renderer.castShadows, true);
             });
             for (auto& [whose, one] : shaped) { one.used = false; }
             world.each<ModelRenderer>([&](ModelRenderer& renderer) {
-                Model* shown = model(renderer.model.id);
-                if (shown == nullptr) { return; }
                 const Matrix matrix = renderMatrix(renderer.entity());
+                const float far = camera.orthographic ? 0.0f : length(Vector3{matrix.m41, matrix.m42, matrix.m43} - camera.position);
+                if (renderer.drawDistance > 0.0f && far > renderer.drawDistance) { return; }
+                Model* shown = renderer.farModel.isSet() && far > renderer.farDistance ? model(renderer.farModel.id) : nullptr;
+                if (shown == nullptr) { shown = model(renderer.model.id); }
+                if (shown == nullptr) { return; }
                 const ModelAnimation* animation = renderer.entity().get<ModelAnimation>();
-                const bool moves = animation != nullptr && animation->isEnabled() && !animation->places().empty() && animation->places().size() == shown->source.nodes.size();
+                // Where each node is. A far model has nodes of its own: those of the same names are where the model's are.
+                const std::vector<Matrix>* places = animation != nullptr && animation->isEnabled() && !animation->places().empty() ? &animation->places() : nullptr;
+                const Model* whole = model(renderer.model.id);
+                const bool other = shown != whole;
+                if (places != nullptr && other && whole != nullptr && places->size() == whole->source.nodes.size())
+                {
+                    auto [known, isNew] = sameNodes.try_emplace({whole, shown});
+                    if (isNew)
+                    {
+                        for (const Studio::ModelNode& node : shown->source.nodes)
+                        {
+                            const auto same = std::ranges::find(whole->source.nodes, node.name, &Studio::ModelNode::name);
+                            known->second.push_back(same != whole->source.nodes.end() ? static_cast<int>(same - whole->source.nodes.begin()) : -1);
+                        }
+                    }
+                    if (usedPlaces == borrowedPlaces.size()) { borrowedPlaces.emplace_back(); }
+                    std::vector<Matrix>& mine = borrowedPlaces[usedPlaces++];
+                    mine.clear();
+                    for (std::size_t i = 0; i < known->second.size(); ++i)
+                    {
+                        const int from = known->second[i];
+                        mine.push_back(from >= 0 ? (*places)[static_cast<std::size_t>(from)] : shown->restInverse[i] ? Studio::invert(*shown->restInverse[i]).value_or(Matrix{}) : Matrix{});
+                    }
+                    places = &mine;
+                }
+                const bool moves = places != nullptr && places->size() == shown->source.nodes.size();
                 for (GpuPart& part : shown->parts)
                 {
-                    eng::Material& surface = newMaterial();
                     Uuid wanted = renderer.material.id;
                     for (const auto& [name, asset] : renderer.partMaterials)
                     {
                         if (name == part.name && asset.isSet()) { wanted = asset.id; }
                     }
-                    if (const Studio::MaterialDocument* chosen = material(wanted)) { apply(surface, *chosen); }
-                    else if (part.material >= 0 && static_cast<std::size_t>(part.material) < shown->source.materials.size())
-                    {
-                        apply(surface, shown->source.materials[static_cast<std::size_t>(part.material)]);
-                    }
+                    const Studio::MaterialDocument* chosen = material(wanted);
+                    const bool own = chosen == nullptr && part.material >= 0 && static_cast<std::size_t>(part.material) < shown->source.materials.size();
+                    eng::Material& surface = surfaceOf(chosen != nullptr ? static_cast<const void*>(chosen) : shown, own ? part.material : -1, matrix, [&](eng::Material& made) {
+                        if (chosen != nullptr) { apply(made, *chosen); }
+                        else if (own) { apply(made, *shown, shown->source.materials[static_cast<std::size_t>(part.material)]); }
+                    });
                     const Studio::MeshPart& source = shown->source.parts[part.source];
-                    const std::vector<float>* weights = moves && source.node >= 0 && !source.shapes.empty() ? &animation->weights()[static_cast<std::size_t>(source.node)] : nullptr;
-                    if (moves && addSkinned(*shown, part, surface, matrix, animation->places(), weights, renderer)) { continue; }
-                    add(inShape(renderer.entity().id(), part.mesh, part.shapeable.get(), source, weights), surface, moves ? carried(*shown, part, matrix, animation->places()) : matrix, renderer.castShadows, renderer.receiveShadows);
+                    const std::vector<float>* weights = moves && !other && source.node >= 0 && !source.shapes.empty() ? &animation->weights()[static_cast<std::size_t>(source.node)] : nullptr;
+                    if (moves && addSkinned(*shown, part, surface, matrix, *places, weights, renderer)) { continue; }
+                    add(inShape(renderer.entity().id(), part.mesh, part.shapeable.get(), source, weights), surface, moves ? carried(*shown, part, matrix, *places) : matrix, renderer.castShadows, renderer.receiveShadows);
                 }
             });
             std::erase_if(shaped, [](const auto& one) { return !one.second.used; });
+        }
+
+        /**
+         * @brief Finds what of the items is in the picture, and puts those that are the same thing in many places together.
+         *
+         * An item is the same as another when its mesh, material, shadow and lamp are: the lamp is one for each draw.
+         */
+        void see(const eng::Camera& view, std::size_t lamps)
+        {
+            seen.clear();
+            std::vector<std::pair<float, int>> reaching;
+            usedInstances = 0;
+            using Kind = std::tuple<const eng::GpuMesh*, const eng::Material*, bool, int>;
+            std::map<Kind, std::vector<std::size_t>> kinds;
+            const eng::VisibilitySettings everywhere;
+            for (std::size_t i = 0; i < items.size(); ++i)
+            {
+                const eng::RenderItem& item = items[i];
+                if (eng::Classify(item, view, everywhere) != eng::Visibility::Visible) { continue; }
+                SceneBinder::ItemOptions& how = options[i];
+                how.light = -1;
+                reaching.clear();
+                for (std::size_t k = 0; k < binder->lights.size(); ++k)
+                {
+                    if (const float strength = strengthOf(binder->lights[k], boxes[i]); strength > 0.0f) { reaching.emplace_back(-strength, static_cast<int>(k)); }
+                }
+                std::ranges::sort(reaching);
+                if (!reaching.empty()) { how.light = reaching.front().second; }
+                const bool sorted = item.material->blend != eng::BlendMode::Opaque && item.material->blend != eng::BlendMode::AlphaTest;
+                if (!sorted)
+                {
+                    for (std::size_t k = 1; k < std::min(reaching.size(), lamps); ++k)
+                    {
+                        eng::RenderItem again = item;
+                        again.material = &forLamps(*item.material);
+                        again.userData = &options.emplace_back(false, reaching[k].second, true);
+                        seen.push_back(again);
+                    }
+                }
+                if (item.bones != nullptr || sorted || !item.mesh->Indexed()) { seen.push_back(item); continue; }
+                kinds[{item.mesh, item.material, how.receiveShadows, how.light}].push_back(i);
+            }
+            for (const auto& [kind, which] : kinds)
+            {
+                if (which.size() < kFewInstances)
+                {
+                    for (const std::size_t i : which) { seen.push_back(items[i]); }
+                    continue;
+                }
+                if (usedInstances == instances.size()) { instances.emplace_back(); }
+                eng::InstanceSet& set = instances[usedInstances++];
+                set.SetMesh(items[which.front()].mesh);
+                set.Clear();
+                eng::RenderItem all = items[which.front()];
+                all.world = xna::Matrix::getIdentityProperty();
+                for (const std::size_t i : which)
+                {
+                    set.Add(items[i].world);
+                    all.bounds = xna::BoundingSphere::CreateMerged(all.bounds, items[i].bounds);
+                }
+                set.UseAll();
+                all.instances = &set;
+                seen.push_back(all);
+            }
+        }
+
+        /** @brief How much of a lamp reaches a box, at best: as it falls off, and nothing beyond its range or outside of its cone. */
+        static float strengthOf(const eng::LocalLight& light, const Box& box)
+        {
+            const Vector3 at{light.position.X, light.position.Y, light.position.Z};
+            const Vector3 nearest{std::clamp(at.x, box.low.x, box.high.x), std::clamp(at.y, box.low.y, box.high.y), std::clamp(at.z, box.low.z, box.high.z)};
+            const float far = length(nearest - at);
+            if (far >= light.range) { return 0.0f; }
+            if (light.kind == eng::LocalLight::Kind::Spot)
+            {
+                // The cone against the ball round the box.
+                const Vector3 middle = (box.low + box.high) * 0.5f - at, way{light.direction.X, light.direction.Y, light.direction.Z};
+                const float radius = length(box.high - box.low) * 0.5f, ahead = Studio::dot(middle, way);
+                const float aside = std::sqrt(std::max(Studio::dot(middle, middle) - ahead * ahead, 0.0f));
+                if (ahead < -radius || aside * std::cos(light.outerAngle) - ahead * std::sin(light.outerAngle) > radius) { return 0.0f; }
+            }
+            const float share = 1.0f - far / light.range;
+            return (light.color.X * 0.299f + light.color.Y * 0.587f + light.color.Z * 0.114f) * share * share;
+        }
+
+        /** @brief A material as it is drawn over itself for one more lamp. */
+        const eng::Material& forLamps(const eng::Material& surface)
+        {
+            const eng::Material*& known = lampMaterialOf[&surface];
+            if (known != nullptr) { return *known; }
+            if (usedLampMaterials == lampMaterials.size()) { lampMaterials.emplace_back(); }
+            eng::Material& made = lampMaterials[usedLampMaterials++];
+            made = surface;
+            made.discardBelowCutoff = surface.blend == eng::BlendMode::AlphaTest;
+            made.blend = eng::BlendMode::Additive;
+            made.keyLight = false;
+            made.emissiveColor = {0.0f, 0.0f, 0.0f};
+            made.emissiveTexture = nullptr;
+            // Each lamp has a space of its own, and with it another last digit of the depth.
+            made.depthBias = -2.0e-6f;
+            made.slopeScaleDepthBias = -0.25f;
+            known = &made;
+            return made;
         }
 
         /** @brief What the scene says about its sky, followed to the panorama. */
@@ -983,7 +1266,7 @@ namespace CNA::Gameplay
             return suns.empty() ? nullptr : suns.front();
         }
 
-        int drawShadows(const ViewLight* sun)
+        int drawShadows(const World& world, const ViewLight* sun, const ViewCamera& camera)
         {
             binder->shadows = nullptr;
             std::vector<eng::RenderItem> casters;
@@ -999,7 +1282,7 @@ namespace CNA::Gameplay
                     shadowMap = std::make_unique<eng::ShadowMap>(device, software ? 512 : 2048);
                     (void)CnaEngine::Enhanced::CalibrateShadowMap(device, *shadowMap);
                 }
-                // One map around everything that casts, which suits the size of scene the editor makes.
+                // One map around everything that casts, or, in a scene too large for that, round what is before the camera.
                 xna::Vector3 low = casters.front().bounds.Center, high = low;
                 for (const eng::RenderItem& item : casters)
                 {
@@ -1007,8 +1290,16 @@ namespace CNA::Gameplay
                     low = xna::Vector3::Min(low, item.bounds.Center - r);
                     high = xna::Vector3::Max(high, item.bounds.Center + r);
                 }
-                const float radius = std::clamp((high - low).Length() * 0.5f, 1.0f, 200.0f);
-                shadowMap->Fit(toXna(-sun->direction), (low + high) * 0.5f, radius);
+                const float all = std::max((high - low).Length() * 0.5f, 1.0f), reach = world.environment().shadowDistance;
+                float radius = std::min(all, 200.0f);
+                xna::Vector3 middle = (low + high) * 0.5f;
+                if (reach > 0.0f && all > reach && !camera.orthographic)
+                {
+                    radius = reach;
+                    // Little of what lies behind the camera throws a shadow into the picture.
+                    middle = toXna(camera.position) + xna::Vector3{-camera.view.m13, -camera.view.m23, -camera.view.m33} * (reach * 0.8f);
+                }
+                shadowMap->Fit(toXna(-sun->direction), middle, radius);
                 shadowMap->Render(device, casters);
                 binder->shadows = shadowMap.get();
                 return shadowMap->CastersDrawn();
@@ -1022,14 +1313,14 @@ namespace CNA::Gameplay
         }
 
         /** @brief Puts what is missing of @p layout on the page. @return False when the page is full. */
-        bool place(GlyphPage& page, const TextLayout& layout, const Uuid& font, int pixels)
+        bool place(GlyphPage& page, const TextLayout& layout, int pixels)
         {
             const std::size_t area = static_cast<std::size_t>(page.side) * static_cast<std::size_t>(page.side);
             if (page.pixels.size() != area) { page.pixels.assign(area, xna::Color(255, 255, 255, 0)); }
             for (const TextLayout::Glyph& glyph : layout.glyphs)
             {
                 if (page.places.contains(glyph.character)) { continue; }
-                const GlyphImage image = fonts.glyph(font, glyph.character, pixels);
+                const GlyphImage image = fonts.glyph(glyph.font, glyph.character, pixels);
                 if (page.x + image.width + 1 > page.side) { page.x = 1; page.y += page.rowHeight + 1; page.rowHeight = 0; }
                 if (image.width + 2 > page.side || page.y + image.height + 1 > page.side) { return false; }
                 for (int row = 0; row < image.height; ++row)
@@ -1066,7 +1357,7 @@ namespace CNA::Gameplay
             const int pixels = pixelsOf(quad, camera);
             if (pages.size() > 32 && !pages.contains({font, pixels})) { pages.clear(); }
             GlyphPage& page = pages[{font, pixels}];
-            while (!place(page, quad.layout, font, pixels))
+            while (!place(page, quad.layout, pixels))
             {
                 const int side = page.side * 2;
                 if (side > 4096) { problem("a text has more characters than fit on a page"); break; }
@@ -1087,19 +1378,58 @@ namespace CNA::Gameplay
                 const auto found = page.places.find(glyph.character);
                 if (found == page.places.end()) { continue; }
                 const GlyphPage::Place& at = found->second;
+                // The letter's box in the text, and the part of it that is not cut away.
+                float x0 = glyph.x + static_cast<float>(at.left) * unit, y0 = glyph.y + static_cast<float>(at.top) * unit;
+                float x1 = x0 + static_cast<float>(at.width) * unit, y1 = y0 + static_cast<float>(at.height) * unit;
+                const float left = x0, top = y0;
+                if (quad.cut)
+                {
+                    const auto& [low, high] = *quad.cut;
+                    x0 = std::max(x0, low.x - quad.corners[0].x);
+                    x1 = std::min(x1, high.x - quad.corners[0].x);
+                    y0 = std::max(y0, quad.corners[0].y - low.y);
+                    y1 = std::min(y1, quad.corners[0].y - high.y);
+                    if (x0 >= x1 || y0 >= y1) { continue; }
+                }
                 for (const auto& [u, v] : {std::pair{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}})
                 {
-                    const float x = glyph.x + static_cast<float>(at.left + u * at.width) * unit, y = glyph.y + static_cast<float>(at.top + v * at.height) * unit;
+                    const float x = u == 0 ? x0 : x1, y = v == 0 ? y0 : y1;
                     spriteVertices.emplace_back(toXna(quad.corners[0] + right * x + down * y), tint,
-                                                xna::Vector2{static_cast<float>(at.x + u * at.width) * texel, static_cast<float>(at.y + v * at.height) * texel});
+                                                xna::Vector2{(static_cast<float>(at.x) + (x - left) / unit) * texel, (static_cast<float>(at.y) + (y - top) / unit) * texel});
                 }
             }
             return page.texture.get();
         }
 
+        /**
+         * @brief The part of its sheet a quad shows, without a hair of what lies beside it there.
+         *
+         * Where edges are smoothed by several samples a pixel, a pixel at the edge is coloured from its middle, which
+         * may lie up to half a pixel outside of the quad, and so in the next tile of the sheet. That much is taken off
+         * where the part does not end with the picture. No pixel shows another texel for it than it should.
+         */
+        static std::array<Vector2, 4> within(const SpriteQuad& quad, const ViewCamera& camera, Vector2 size)
+        {
+            std::array<Vector2, 4> uv = quad.uv;
+            const auto from = project(camera, quad.corners[0], size), right = project(camera, quad.corners[1], size), down = project(camera, quad.corners[3], size);
+            if (!from || !right || !down) { return uv; }
+            const auto cut = [](float& low, float& high, float pixels) {
+                const float by = (high - low) * std::min(0.4f / std::max(pixels, 1e-3f), 0.25f);
+                const auto ends = [](float value) { return value <= 0.0f || value >= 1.0f; };
+                if (!ends(low)) { low += by; }
+                if (!ends(high)) { high -= by; }
+            };
+            float u0 = uv[0].x, v0 = uv[0].y, u1 = uv[2].x, v1 = uv[2].y;
+            cut(u0, u1, length(*right - *from));
+            cut(v0, v1, length(*down - *from));
+            return {{{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}}};
+        }
+
         int drawSprites(const std::vector<SpriteQuad>& quads, const ViewCamera& camera)
         {
             if (quads.empty()) { return 0; }
+            const auto& viewport = device.getViewportProperty();
+            const Vector2 seen{static_cast<float>(viewport.getWidthProperty()), static_cast<float>(viewport.getHeightProperty())};
             device.setDepthStencilStateProperty(camera.orthographic ? gfx::DepthStencilState::None : gfx::DepthStencilState::DepthRead);
             device.setRasterizerStateProperty(gfx::RasterizerState::CullNone);
             spriteEffect->setWorldProperty(xna::Matrix::getIdentityProperty());
@@ -1131,16 +1461,17 @@ namespace CNA::Gameplay
                     if (image == nullptr) { image = dot.get(); }
                     ++end;
                 }
-                else for (; end < quads.size() && quads[end].text == nullptr && quads[end].emitter == nullptr && quads[end].texture == quads[begin].texture && quads[end].missing == quads[begin].missing; ++end)
+                else for (; end < quads.size() && quads[end].text == nullptr && quads[end].emitter == nullptr && quads[end].texture == quads[begin].texture && quads[end].missing == quads[begin].missing && quads[end].plain == quads[begin].plain; ++end)
                 {
                     const SpriteQuad& quad = quads[end];
                     const xna::Color tint = quad.missing ? xna::Color(200, 60, 140, 255) : toXna(quad.tint);
+                    const std::array<Vector2, 4> uv = quad.missing || quad.plain ? quad.uv : within(quad, camera, seen);
                     for (const std::size_t corner : {0u, 1u, 2u, 0u, 2u, 3u})
                     {
-                        spriteVertices.emplace_back(toXna(quad.corners[corner]), tint, toXna(quad.uv[corner]));
+                        spriteVertices.emplace_back(toXna(quad.corners[corner]), tint, toXna(uv[corner]));
                     }
                 }
-                if (image == nullptr) { image = quads[begin].missing ? white.get() : texture(quads[begin].texture); }
+                if (image == nullptr) { image = quads[begin].missing || quads[begin].plain ? white.get() : texture(quads[begin].texture); }
                 device.setBlendStateProperty(emitter != nullptr && emitter->additive ? gfx::BlendState::Additive : gfx::BlendState::NonPremultiplied);
                 device.getSamplerStatesProperty()[0] = sampler(quads[begin].texture, false);
                 spriteEffect->setTextureProperty(image);
@@ -1160,10 +1491,17 @@ namespace CNA::Gameplay
     SceneRenderer::SceneRenderer(gfx::GraphicsDevice& device, const Studio::AssetDatabase& assets) : impl_(std::make_unique<Impl>(device, assets)) {}
     SceneRenderer::~SceneRenderer() = default;
 
-    void SceneRenderer::prepare(const World& world, const ViewCamera&)
+    void SceneRenderer::prepare(const World& world, const ViewCamera& camera)
     {
-        impl_->collect(world);
-        const std::vector<ViewLight> lights = collectLights(world);
+        impl_->collect(world, camera);
+        std::vector<ViewLight> lights = collectLights(world);
+        std::erase_if(lights, [&](ViewLight& light) {
+            if (!(light.drawDistance > 0.0f) || camera.orthographic || light.kind == LightKind::Directional) { return false; }
+            // Gone little by little, over the last fifth of the way.
+            const float left = std::clamp((light.drawDistance - length(light.position - camera.position)) / (light.drawDistance * 0.2f), 0.0f, 1.0f);
+            light.color = light.color * left;
+            return left <= 0.0f;
+        });
         const ViewLight* sun = impl_->setLighting(world, lights);
         impl_->setSurroundings(world);
         if (impl_->isFlat())
@@ -1177,7 +1515,7 @@ namespace CNA::Gameplay
             impl_->binder->setEnvironment({});
             sun = nullptr;
         }
-        impl_->drawShadows(sun);
+        impl_->drawShadows(world, sun, camera);
     }
 
     SceneRenderStats SceneRenderer::draw(const World& world, const ViewCamera& camera)
@@ -1206,7 +1544,8 @@ namespace CNA::Gameplay
         lighting.fogEnd += back;
 
         self.queue.Clear();
-        for (const eng::RenderItem& item : self.items) { self.queue.Submit(item); }
+        self.see(view, static_cast<std::size_t>(std::clamp<std::int64_t>(world.environment().lightsPerSurface, 1, 16)));
+        for (const eng::RenderItem& item : self.seen) { self.queue.Submit(item); }
         self.queue.Sort(eye);
 
         const auto& viewport = self.device.getViewportProperty();
@@ -1224,10 +1563,14 @@ namespace CNA::Gameplay
         lighting.fogEnd -= back;
         for (const std::string& fallback : self.forward.LastFallbacks()) { self.problem(fallback); }
 
-        stats.meshes = static_cast<int>(self.items.size());
+        for (const eng::RenderItem& item : self.seen)
+        {
+            const int count = item.instances != nullptr ? static_cast<int>(item.instances->Count()) : 1;
+            stats.meshes += count;
+            stats.triangles += item.mesh->PrimitiveCount() * count;
+        }
         stats.sprites = static_cast<int>(quads.size() + over.size());
-        for (const eng::RenderItem& item : self.items) { stats.triangles += item.mesh->PrimitiveCount(); }
-        stats.drawCalls = stats.meshes + spriteCalls + skyCalls;
+        stats.drawCalls = static_cast<int>(self.seen.size()) + spriteCalls + skyCalls;
         stats.lights = static_cast<int>(collectLights(world).size());
         stats.shadowCasters = self.binder->shadows != nullptr ? self.shadowMap->CastersDrawn() : 0;
         return stats;
@@ -1246,9 +1589,14 @@ namespace CNA::Gameplay
         if (impl_->surroundings && (!asset.isValid() || asset == impl_->surroundings->map || asset == impl_->surroundings->panorama)) { impl_->surroundings.reset(); }
         impl_->fonts.invalidate(asset);
         std::erase_if(impl_->pages, [&](const auto& page) { return !asset.isValid() || page.first.first == asset; });
-        if (!asset.isValid()) { impl_->textures.clear(); impl_->shaped.clear(); impl_->models.clear(); return; }
+        if (!asset.isValid()) { impl_->textures.clear(); impl_->shaped.clear(); impl_->models.clear(); impl_->meshBoxes.clear(); impl_->sameNodes.clear(); return; }
         impl_->textures.erase(asset);
         impl_->shaped.clear();  // They borrow from the models.
+        impl_->sameNodes.clear();
+        if (const auto gone = impl_->models.find(asset); gone != impl_->models.end() && gone->second != nullptr)
+        {
+            for (const Impl::GpuPart& part : gone->second->parts) { impl_->meshBoxes.erase(&part.mesh); }
+        }
         impl_->models.erase(asset);
     }
 

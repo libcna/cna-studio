@@ -6,7 +6,7 @@ C++ reimplementation of the XNA 4.0 framework.
 You build a scene, give its entities behaviours written in C++, tune their fields in the Inspector, press
 Play, and ship a game that runs without Studio.
 
-> **State.** In development, on Linux. [`docs/STATUS.md`](docs/STATUS.md) says what works, what each claim is
+> **State.** 2.0 Alpha, on Linux. [`docs/STATUS.md`](docs/STATUS.md) says what works, what each claim is
 > tested by, and what was never tried. Games also become web pages and programs for Windows; Studio itself was
 > built on nothing but Linux.
 > Studio 1.0, finished in September 2026, was a companion to an external editor. Why this repository goes
@@ -14,6 +14,12 @@ Play, and ship a game that runs without Studio.
 > build here, and its last sources are on the branch `archive/studio-1.0.0`.
 
 ![The editor with a 3D scene](docs/images/editor-3d.png)
+
+Two whole games come with it, each from a menu to an end, with their source, scenes and saved games:
+[`examples/Ember`](examples/Ember/README.md), a 2D platformer, and [`examples/Beacon`](examples/Beacon/README.md), a small
+adventure in 3D. The tests play both to the end, as programs for Linux and for Windows, and open both in a browser.
+
+![Ember and Beacon](docs/images/example-games.png)
 
 ## What is where
 
@@ -49,7 +55,7 @@ when there are any. It also needs CMake 3.30, Ninja, a C++23 compiler, and the p
 ```bash
 tools/fetch-dependencies.sh
 cmake -S . -B build -G Ninja -DCNA_STUDIO_WITH_CNA=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo
-cmake --build build --parallel 3
+cmake --build build --parallel 4
 cmake --build build --target cna-game-sdk     # what games are built against
 build/cna-studio-editor
 ```
@@ -59,7 +65,7 @@ their tests, and the command-line tool, but nothing that draws:
 
 ```bash
 tools/fetch-dependencies.sh jolt
-cmake -S . -B build && cmake --build build --parallel 3 && ctest --test-dir build
+cmake -S . -B build && cmake --build build --parallel 4 && ctest --test-dir build
 ```
 
 | Program | |

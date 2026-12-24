@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <span>
 #include <string_view>
@@ -242,25 +243,46 @@ namespace CNA::Studio
             part.indices = std::move(indices);
         }
 
-        /**
-         * @brief Returns @p view's image URI, or empty when there is no file to point at.
-         *
-         * A data URI is the texture *itself* rather than a path to one, and reporting it as a path
-         * would have a caller trying to resolve a hundred kilobytes of base64 against the project
-         * directory. Empty is the honest answer in that case, and in the `.glb`-embedded case, for
-         * the same reason: there is no file.
-         */
-        std::string textureUri(const cgltf_texture_view& view)
+        /** @brief What a percent-encoded URI says. */
+        std::string decodedUri(const char* uri)
         {
-            if (view.texture == nullptr || view.texture->image == nullptr
-                || view.texture->image->uri == nullptr)
-            {
-                return {};
-            }
+            std::string decoded{uri};
+            cgltf_decode_uri(decoded.data());
+            decoded.resize(std::strlen(decoded.c_str()));
+            return decoded;
+        }
+        bool isData(const char* uri) { return std::string_view{uri}.starts_with("data:"); }
 
-            const std::string_view uri{view.texture->image->uri};
-            if (uri.starts_with("data:")) { return {}; }
-            return std::string{uri};
+        /** @brief The file of @p view's image, `#` and its index when it lies inside the model's, or empty when there is none. */
+        std::string texturePath(const cgltf_data& data, const cgltf_texture_view& view)
+        {
+            if (view.texture == nullptr || view.texture->image == nullptr) { return {}; }
+            const cgltf_image& image = *view.texture->image;
+            if (image.uri != nullptr && !isData(image.uri)) { return decodedUri(image.uri); }
+            return image.uri != nullptr || image.buffer_view != nullptr ? "#" + std::to_string(cgltf_image_index(&data, &image)) : std::string{};
+        }
+
+        /** @brief The bytes of a picture inside the model's file; empty when it is outside, or damaged. */
+        std::vector<unsigned char> embeddedBytes(const cgltf_options& options, const cgltf_image& image)
+        {
+            if (image.buffer_view != nullptr)
+            {
+                const std::uint8_t* bytes = cgltf_buffer_view_data(image.buffer_view);
+                return bytes != nullptr ? std::vector<unsigned char>(bytes, bytes + image.buffer_view->size) : std::vector<unsigned char>{};
+            }
+            if (image.uri == nullptr || !isData(image.uri)) { return {}; }
+            std::string_view text{image.uri};
+            const std::size_t comma = text.find(',');
+            if (comma == std::string_view::npos || !text.substr(0, comma).ends_with(";base64")) { return {}; }
+            text.remove_prefix(comma + 1);
+            while (text.ends_with('=')) { text.remove_suffix(1); }
+            const std::size_t size = text.size() * 3 / 4;
+            void* decoded = nullptr;
+            if (size == 0 || cgltf_load_buffer_base64(&options, size, text.data(), &decoded) != cgltf_result_success) { return {}; }
+            const auto* bytes = static_cast<const unsigned char*>(decoded);
+            std::vector<unsigned char> made(bytes, bytes + size);
+            std::free(decoded);
+            return made;
         }
 
         /**
@@ -272,9 +294,10 @@ namespace CNA::Studio
          * The Blinn-Phong pair is *derived* from the PBR pair right here, which is what stops the
          * two from ever describing different materials.
          */
-        MeshMaterial convertMaterial(const cgltf_material& source,
+        MeshMaterial convertMaterial(const cgltf_data& data, const cgltf_material& source,
                                      std::vector<ModelImportWarning>& warnings)
         {
+            const auto textureUri = [&data](const cgltf_texture_view& view) { return texturePath(data, view); };
             MeshMaterial material;
             material.name = source.name != nullptr ? source.name : std::string{};
 
@@ -323,6 +346,7 @@ namespace CNA::Studio
                 default:                     material.alphaMode = MeshAlphaMode::Opaque; break;
             }
             material.alphaCutoff = std::clamp(source.alpha_cutoff, 0.0f, 1.0f);
+            material.doubleSided = source.double_sided != 0;
 
             material.emissiveColor = StudioVector3{source.emissive_factor[0],
                                                    source.emissive_factor[1],
@@ -788,6 +812,21 @@ namespace CNA::Studio
         }
     }
 
+    std::vector<std::string> modelFiles(const std::string& absolutePath)
+    {
+        std::vector<std::string> files;
+        cgltf_options options{};
+        GltfHandle handle;
+        if (cgltf_parse_file(&options, absolutePath.c_str(), &handle.data) != cgltf_result_success) { return files; }
+        const auto note = [&files](const char* uri) {
+            if (uri == nullptr || isData(uri)) { return; }
+            if (std::string file = decodedUri(uri); std::ranges::find(files, file) == files.end()) { files.push_back(std::move(file)); }
+        };
+        for (cgltf_size i = 0; i < handle.data->buffers_count; ++i) { note(handle.data->buffers[i].uri); }
+        for (cgltf_size i = 0; i < handle.data->images_count; ++i) { note(handle.data->images[i].uri); }
+        return files;
+    }
+
     ModelImportResult loadModel(const std::string& absolutePath, const ModelImportSettings& settings)
     {
         ModelImportResult failure;
@@ -857,11 +896,16 @@ namespace CNA::Studio
 
         if (settings.importMaterials)
         {
+            for (cgltf_size i = 0; i < handle.data->images_count; ++i)
+            {
+                const cgltf_image& image = handle.data->images[i];
+                loader.result.mesh.images.push_back({image.name != nullptr ? image.name : "image " + std::to_string(i), embeddedBytes(options, image)});
+            }
             loader.result.mesh.materials.reserve(handle.data->materials_count);
             for (cgltf_size i = 0; i < handle.data->materials_count; ++i)
             {
                 loader.result.mesh.materials.push_back(
-                    convertMaterial(handle.data->materials[i], loader.result.warnings));
+                    convertMaterial(*handle.data, handle.data->materials[i], loader.result.warnings));
             }
         }
 

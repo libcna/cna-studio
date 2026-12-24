@@ -4,6 +4,7 @@ add_executable(cna-gameplay-tests
     WorldTests.cpp
     PhysicsTests.cpp
     ProfileTests.cpp
+    NavigationTests.cpp
     ParticleTests.cpp
     ModelAnimationTests.cpp
     ComponentTests.cpp
@@ -11,8 +12,11 @@ add_executable(cna-gameplay-tests
     PlaySessionTests.cpp
     SceneViewTests.cpp
     TextTests.cpp
+    UiTests.cpp
+    ProgressTests.cpp
     EnvironmentLightTests.cpp
-    SceneCoordinatesTests.cpp)
+    SceneCoordinatesTests.cpp
+    SequenceTests.cpp)
 target_include_directories(cna-gameplay-tests PRIVATE ../../tests)
 # cna-studio-scene only for the command that converts a scene, which this checks by its picture.
 target_link_libraries(cna-gameplay-tests PRIVATE cna-gameplay-core cna-studio-scene cna-studio-settings)

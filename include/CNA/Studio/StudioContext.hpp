@@ -171,8 +171,20 @@ namespace CNA::Studio
         /** @brief Loads a scene file into the context, clearing the undo history. */
         bool openScene(const std::string& path, std::string* problem = nullptr);
 
-        /** @brief Saves the open scene back to getScenePath(), or to @p path when supplied. */
-        bool saveScene(const std::string& path = {});
+        /**
+         * @brief Saves the open scene back to getScenePath(), or to @p path when supplied.
+         *
+         * Refused when another program wrote the scene's file since Studio read or wrote it: saving
+         * would undo that without a word.
+         * @param overwrite Saves in spite of that.
+         */
+        bool saveScene(const std::string& path = {}, bool overwrite = false);
+
+        /** @brief Whether the open scene's file is there and no longer holds what Studio last read or wrote. */
+        [[nodiscard]] bool isSceneChangedOutside() const;
+
+        /** @brief Says which file the open document belongs to, for one that did not come from it; empty for none. */
+        void setScenePath(const std::string& path);
 
         /**
          * @brief Saves the scene as a new file, which gives the scene its name.
@@ -299,6 +311,11 @@ namespace CNA::Studio
         std::vector<Uuid> selection_;
         Uuid selectedAsset_;
         std::string scenePath_;
+        /** @brief What Studio last read from or wrote to the scene's file: its hash, and when it was written. */
+        std::string sceneOnDisk_;
+        /** @brief When the file with the hash last compared was written, and the answer. Reading it anew each time is spared. */
+        mutable std::int64_t comparedTime_ = 0;
+        mutable bool comparedChanged_ = false;
         std::vector<std::string> gameComponents_;
         LogSink logSink_;
         CommandObserver commandObserver_;

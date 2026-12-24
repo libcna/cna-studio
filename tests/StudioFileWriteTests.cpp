@@ -17,11 +17,18 @@
 
 #include "CNA/Studio/Assets/AssetDatabase.hpp"
 #include "CNA/Studio/Core/StudioFileWrite.hpp"
+#include "CNA/Studio/Project/ProjectLock.hpp"
 
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
+
+#if !defined(_WIN32)
+#    include <csignal>
+#    include <sys/wait.h>
+#    include <unistd.h>
+#endif
 
 using namespace CNA::Studio;
 
@@ -289,3 +296,113 @@ CNA_STUDIO_TEST(ASidecarIsRefusedWhereWritingOneWouldInventAFolder)
         CNA_STUDIO_EXPECT(std::filesystem::exists(directory.at("Assets/Missing/Crate.png.cnaasset")));
     }
 }
+
+CNA_STUDIO_TEST(AWriteKeepsThePermissionsAndTheLinkAndRefusesWhatIsReadOnly)
+{
+    ScopedDirectory directory{"kept"};
+    using std::filesystem::perms;
+    directory.write("run.sh", "old");
+    const perms mode = perms::owner_all | perms::group_read | perms::group_exec;
+    std::filesystem::permissions(directory.at("run.sh"), mode);
+    CNA_STUDIO_EXPECT(studioWriteFileAtomically(directory.at("run.sh"), "new", StudioWriteCare::Durable).succeeded);
+    CNA_STUDIO_EXPECT(std::filesystem::status(directory.at("run.sh")).permissions() == mode);
+
+#if !defined(_WIN32)
+    std::filesystem::create_directories(directory.at("shared"));
+    directory.write("shared/real.txt", "old");
+    std::filesystem::create_symlink("shared/real.txt", directory.at("link.txt"));
+    CNA_STUDIO_EXPECT(studioWriteFileAtomically(directory.at("link.txt"), "new").succeeded);
+    CNA_STUDIO_EXPECT(std::filesystem::is_symlink(directory.at("link.txt")));
+    CNA_STUDIO_EXPECT_EQ(directory.read("shared/real.txt"), std::string{"new"});
+#endif
+
+    directory.write("locked.txt", "mine");
+    std::filesystem::permissions(directory.at("locked.txt"), perms::owner_read);
+    const StudioFileWriteResult refused = studioWriteFileAtomically(directory.at("locked.txt"), "yours");
+    CNA_STUDIO_EXPECT(!refused.succeeded && refused.error.find("read-only") != std::string::npos);
+    CNA_STUDIO_EXPECT_EQ(directory.read("locked.txt"), std::string{"mine"});
+    std::filesystem::permissions(directory.at("locked.txt"), perms::owner_all);
+
+    CNA_STUDIO_EXPECT(studioCopyFileAtomically(directory.at("run.sh"), directory.at("new/copy.sh")).succeeded);
+    CNA_STUDIO_EXPECT_EQ(directory.read("new/copy.sh"), std::string{"new"});
+    CNA_STUDIO_EXPECT(!studioCopyFileAtomically(directory.at("none"), directory.at("new/other.sh")).succeeded);
+    for (const auto& entry : std::filesystem::recursive_directory_iterator{directory.root()}) { CNA_STUDIO_EXPECT(!studioIsWriteTemporaryName(entry.path().filename().string())); }
+}
+
+#if !defined(_WIN32)
+CNA_STUDIO_TEST(SeveralProcessesWritingOneFileLeaveOneWholeVersion)
+{
+    ScopedDirectory directory{"processes"};
+    std::vector<pid_t> writers;
+    for (char letter = 'a'; letter < 'e'; ++letter)
+    {
+        const pid_t child = ::fork();
+        if (child == 0)
+        {
+            for (int i = 0; i < 200; ++i)
+            {
+                const StudioFileWriteResult wrote = studioWriteFileAtomically(directory.at("scene"), std::string(50000, letter));
+                if (!wrote.succeeded) { std::cerr << wrote.error << std::endl; ::_exit(1); }
+            }
+            ::_exit(0);
+        }
+        writers.push_back(child);
+    }
+    // Whoever reads meanwhile sees one of them, never a part or a mixture.
+    std::size_t looked = 0, wrong = 0, left = writers.size();
+    while (left > 0)
+    {
+        if (const std::string now = directory.read("scene"); !now.empty())
+        {
+            ++looked;
+            if (now != std::string(50000, now.front())) { ++wrong; }
+        }
+        int status = 0;
+        for (pid_t& writer : writers)
+        {
+            if (writer == 0 || ::waitpid(writer, &status, WNOHANG) == 0) { continue; }
+            writer = 0;
+            --left;
+            CNA_STUDIO_EXPECT(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+        }
+    }
+    CNA_STUDIO_EXPECT(looked > 0);
+    CNA_STUDIO_EXPECT_EQ(wrong, std::size_t{0});
+    CNA_STUDIO_EXPECT_EQ(directory.fileCount(), std::size_t{1});
+}
+
+CNA_STUDIO_TEST(AProjectOpenInAnotherProcessIsKnownUntilThatEnds)
+{
+    ScopedDirectory directory{"lock"};
+    directory.write("Game.cnaproject", "{}");
+    const std::string project = directory.at("Game.cnaproject").string();
+    int ready[2];
+    CNA_STUDIO_EXPECT(::pipe(ready) == 0);
+    const pid_t child = ::fork();
+    if (child == 0)
+    {
+        ProjectLock lock;
+        const char taken = lock.take(project) ? 'y' : 'n';
+        (void)!::write(ready[1], &taken, 1);
+        ::pause();
+        ::_exit(0);
+    }
+    char taken = 0;
+    CNA_STUDIO_EXPECT(::read(ready[0], &taken, 1) == 1 && taken == 'y');
+    ProjectLock lock;
+    CNA_STUDIO_EXPECT(!lock.take(project) && lock.isHeldElsewhere());
+    CNA_STUDIO_EXPECT_EQ(lock.otherProcess(), static_cast<std::int64_t>(child));
+    std::filesystem::create_directory_symlink(directory.root(), directory.root().string() + "-link");
+    CNA_STUDIO_EXPECT(!lock.take(directory.root().string() + "-link/Game.cnaproject"));
+    std::filesystem::remove(directory.root().string() + "-link");
+    ProjectLock other;
+    CNA_STUDIO_EXPECT(other.take(directory.at("Other.cnaproject").string()));
+    // Killed, not ended: nothing has to be cleaned up.
+    ::kill(child, SIGKILL);
+    int status = 0;
+    ::waitpid(child, &status, 0);
+    CNA_STUDIO_EXPECT(lock.take(project) && !lock.isHeldElsewhere());
+    ::close(ready[0]);
+    ::close(ready[1]);
+}
+#endif

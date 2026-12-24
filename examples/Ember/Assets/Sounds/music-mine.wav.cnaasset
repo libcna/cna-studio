@@ -1,0 +1,17 @@
+{
+  "formatVersion": 1,
+  "id": "066e97aa-3d09-5f8a-bfb2-63d5f92ebbe4",
+  "type": "SoundEffect",
+  "importer": "CNA.SoundEffectImporter",
+  "settings": {
+    "sourceFormat": "WAV",
+    "duration": "0:16.6",
+    "sampleRate": 22050,
+    "channels": 1,
+    "decodedBytes": 729920
+  },
+  "sourceStamp": {
+    "size": 729964,
+    "modifiedTime": -4639628572
+  }
+}

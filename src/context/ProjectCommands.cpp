@@ -5,6 +5,17 @@
 
 namespace CNA::Studio
 {
+    namespace
+    {
+        /** @return Why the project's file was not written, or nothing. One that has no file yet is written later. */
+        std::string write(Project& project)
+        {
+            std::string why;
+            if (project.getFilePath().empty() || project.saveToFile({}, &why)) { return {}; }
+            return why.empty() ? "the project file cannot be written" : why;
+        }
+    }
+
     SetProjectLayersCommand::SetProjectLayersCommand(Project& project,
                                                      ComponentRegistry& registry,
                                                      std::vector<std::string> layers,
@@ -34,15 +45,22 @@ namespace CNA::Studio
 
     void SetProjectLayersCommand::apply(const std::vector<std::string>& layers, const Project::LayerPairs& separate)
     {
+        const std::vector<std::string> layersBefore = project_->getLayers();
+        const Project::LayerPairs separateBefore = project_->getSeparateLayers();
         project_->setSeparateLayers(separate);
         project_->setLayers(layers);
         applyProjectLayers(*registry_, layers);
 
         // Written through, like an importer setting. A project change that lived only in memory
         // would be lost by a crash the recovery snapshot cannot help with -- that snapshot holds
-        // the scene, not the project. A failed write is left to the caller to notice: refusing the
-        // edit over it would leave the registry and the project disagreeing about what exists.
-        savedToDisk_ = project_->saveToFile();
+        // the scene, not the project. When it cannot be written, everything is as before.
+        if (std::string why = write(*project_); !why.empty())
+        {
+            project_->setSeparateLayers(separateBefore);
+            project_->setLayers(layersBefore);
+            applyProjectLayers(*registry_, layersBefore);
+            fail(why);
+        }
     }
 
     std::string SetProjectLayersCommand::getDescription() const
@@ -93,6 +111,9 @@ namespace CNA::Studio
     void SetTargetProfilesCommand::apply(const std::vector<StudioTargetProfile>& profiles,
                                          std::size_t activeIndex)
     {
+        const std::vector<StudioTargetProfile> profilesBefore = project_->getTargetProfiles();
+        const std::size_t activeBefore = project_->getActiveTargetProfileIndex();
+
         // The list first, then the index: `setActiveTargetProfileIndex` validates against the list
         // it is given, so an index into the *new* list applied against the old one would be
         // refused whenever the list grew.
@@ -101,8 +122,13 @@ namespace CNA::Studio
 
         // Written through, like the two commands above and for the reason they give: the recovery
         // snapshot holds the scene, not the project, so a project change that lived only in memory
-        // is a project change a crash loses entirely.
-        savedToDisk_ = project_->saveToFile();
+        // is a project change a crash loses entirely. When it cannot be written, all is as before.
+        if (std::string why = write(*project_); !why.empty())
+        {
+            project_->setTargetProfiles(profilesBefore);
+            project_->setActiveTargetProfileIndex(activeBefore);
+            fail(why);
+        }
     }
 
     SetProjectGridSnapCommand::SetProjectGridSnapCommand(Project& project, float step)
@@ -125,12 +151,17 @@ namespace CNA::Studio
 
     void SetProjectGridSnapCommand::apply(float step)
     {
+        const float before = project_->getGridSnap();
         project_->setGridSnap(step);
 
         // Written through, like the layer list beside it and for the same reason: the recovery
         // snapshot holds the scene, not the project, so a project change that lived only in
         // memory is a project change a crash loses entirely.
-        savedToDisk_ = project_->saveToFile();
+        if (std::string why = write(*project_); !why.empty())
+        {
+            project_->setGridSnap(before);
+            fail(why);
+        }
     }
 
     std::string SetProjectGridSnapCommand::getDescription() const
@@ -143,15 +174,17 @@ namespace CNA::Studio
     {
     }
 
-    void SetStartupSceneCommand::execute()
-    {
-        project_->setStartupScene(new_);
-        (void)project_->saveToFile();
-    }
+    void SetStartupSceneCommand::execute() { apply(new_); }
+    void SetStartupSceneCommand::undo() { apply(old_); }
 
-    void SetStartupSceneCommand::undo()
+    void SetStartupSceneCommand::apply(const std::string& scene)
     {
-        project_->setStartupScene(old_);
-        (void)project_->saveToFile();
+        const std::string before = project_->getStartupScene();
+        project_->setStartupScene(scene);
+        if (std::string why = write(*project_); !why.empty())
+        {
+            project_->setStartupScene(before);
+            fail(why);
+        }
     }
 }

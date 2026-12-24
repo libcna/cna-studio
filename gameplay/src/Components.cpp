@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MS-PL
 #include "CNA/Gameplay/Components.hpp"
+#include "CNA/Gameplay/Sequence.hpp"
+#include "CNA/Gameplay/Ui.hpp"
 #include "CNA/Gameplay/World.hpp"
 
 #include "CNA/Studio/Scene/BuiltinComponents.hpp"
@@ -58,6 +60,13 @@ namespace CNA::Gameplay
         type.field("range", &Light::range);
         type.field("innerAngle", &Light::innerAngle).range(0, 89);
         type.field("outerAngle", &Light::outerAngle).range(0, 89);
+        type.field("drawDistance", &Light::drawDistance).tooltip("Farther from the camera than this it gives no light. 0: always.");
+    }
+
+    void SceneInclude::describe(ComponentType<SceneInclude>& type)
+    {
+        type.label("Scene Include").category("Core");
+        type.field("scene", &SceneInclude::scene).tooltip("A scene of the project that is part of this one, such as \"Scenes/City.cnascene\".");
     }
 
     void MeshRenderer::describe(ComponentType<MeshRenderer>& type)
@@ -79,6 +88,9 @@ namespace CNA::Gameplay
         type.field("materials", &ModelRenderer::partMaterials);
         type.field("castShadows", &ModelRenderer::castShadows);
         type.field("receiveShadows", &ModelRenderer::receiveShadows);
+        type.field("drawDistance", &ModelRenderer::drawDistance);
+        type.field("farModel", &ModelRenderer::farModel).asset("Model");
+        type.field("farDistance", &ModelRenderer::farDistance);
     }
 
     void SpriteRenderer::describe(ComponentType<SpriteRenderer>& type)
@@ -102,6 +114,7 @@ namespace CNA::Gameplay
         type.enumField("alignment", &Text::alignment, {{"Left", TextAlignment::Left}, {"Center", TextAlignment::Center}, {"Right", TextAlignment::Right}});
         type.enumField("origin", &Text::origin, {{"Top", TextOrigin::Top}, {"Middle", TextOrigin::Middle}, {"Bottom", TextOrigin::Bottom}});
         type.field("layerDepth", &Text::layerDepth).range(0, 1);
+        type.field("width", &Text::width);
     }
 
     void OnScreen::describe(ComponentType<OnScreen>& type)
@@ -176,6 +189,7 @@ namespace CNA::Gameplay
         type.field("pan", &AudioSource::pan).range(-1, 1);
         type.field("pitch", &AudioSource::pitch).range(-1, 1);
         type.field("is3D", &AudioSource::is3D);
+        type.field("group", &AudioSource::group);
     }
 
     void AudioListener::describe(ComponentType<AudioListener>& type)
@@ -233,6 +247,7 @@ namespace CNA::Gameplay
         type.label("Model Collider").category("Physics");
         type.field("convex", &ModelCollider::convex)
             .tooltip("A hull round the model that leaves out its hollows. What has a Rigid Body, a trigger, and everything in a 2D scene gets one anyway.");
+        type.field("model", &ModelCollider::model).asset("Model").tooltip("One of simpler shapes, in place of the one that is seen. Without a Model Renderer it is all there is.");
         describeCollider(type);
     }
 
@@ -364,13 +379,24 @@ namespace CNA::Gameplay
         types.add<SpriteRenderer>(Ids::kSpriteRenderer);
         types.add<Text>(Ids::kText);
         types.add<OnScreen>(Ids::kOnScreen);
+        types.add<UiElement>(Ids::kUiElement);
+        types.add<UiLayout>(Ids::kUiLayout);
+        types.add<UiImage>(Ids::kUiImage);
+        types.add<UiButton>(Ids::kUiButton);
+        types.add<UiToggle>(Ids::kUiToggle);
+        types.add<UiSlider>(Ids::kUiSlider);
+        types.add<UiProgress>(Ids::kUiProgress);
+        types.add<UiTextInput>(Ids::kUiTextInput);
         types.add<SpriteAnimation>(Ids::kSpriteAnimation);
         types.add<Tilemap>(Ids::kTilemap);
         types.add<AudioSource>(Ids::kAudioSource);
         types.add<AudioListener>(Ids::kAudioListener);
         types.add<Tags>(Ids::kTags);
+        types.add<Sequence>(Ids::kSequence);
+        types.add<Trigger>(Ids::kTrigger);
         types.add<ModelAnimation>(Ids::kModelAnimation);
         types.add<FollowJoint>(Ids::kFollowJoint);
+        types.add<SceneInclude>(Ids::kSceneInclude);
         types.add<ParticleEmitter>(Ids::kParticleEmitter);
         types.add<BoxCollider>(Ids::kBoxCollider);
         types.add<SphereCollider>(Ids::kSphereCollider);

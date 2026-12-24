@@ -1035,6 +1035,73 @@ CNA_STUDIO_TEST(AVehicleReachesItsTopSpeedAndGoesBackwards)
     CNA_STUDIO_EXPECT(vehicle.speed() < -2.5f && vehicle.speed() > -5.0f && vehicle.gear() == -1);
 }
 
+/** @brief With `manual` the gear is the driver's: none and it stands, the pedal down and it stands, reverse and it goes backwards. */
+CNA_STUDIO_TEST(AVehicleWhoseDriverChangesGearsGoesAsTheGearSays)
+{
+    World world{types()};
+    road(world);
+    Entity& entity = car(world, {0, 0.8f, 0});
+    Vehicle& vehicle = *entity.get<Vehicle>();
+    vehicle.manual = true;
+    vehicle.shift = 0;
+    vehicle.throttle = 1.0f;
+    run(world, 2.0f);
+    // Gas in no gear: the engine turns, the car does not go.
+    CNA_STUDIO_EXPECT(near(vehicle.speed(), 0.0f, 0.1f) && vehicle.gear() == 0 && vehicle.engine() > 0.3f);
+    vehicle.shift = 1;
+    vehicle.clutch = 1.0f;
+    run(world, 2.0f);
+    CNA_STUDIO_EXPECT(near(vehicle.speed(), 0.0f, 0.1f));
+    vehicle.clutch = 0.0f;
+    run(world, 3.0f);
+    // In the first gear it goes, and it stays in it however fast the engine turns.
+    CNA_STUDIO_EXPECT(vehicle.speed() > 4.0f && vehicle.gear() == 1);
+    const float first = vehicle.speed();
+    vehicle.shift = 3;
+    run(world, 6.0f);
+    CNA_STUDIO_EXPECT(vehicle.speed() > first + 3.0f && vehicle.gear() == 3);
+    // Reverse, from standing: gas drives it backwards.
+    vehicle.throttle = 0.0f;
+    vehicle.brake = 1.0f;
+    run(world, 6.0f);
+    vehicle.brake = 0.0f;
+    vehicle.shift = -1;
+    vehicle.throttle = 1.0f;
+    run(world, 3.0f);
+    CNA_STUDIO_EXPECT(vehicle.speed() < -1.0f && vehicle.gear() == -1);
+}
+
+CNA_STUDIO_TEST(AVehicleFarFromTheOriginDrivesAsOneNearIt)
+{
+    // Three kilometres out a place in the world is known to a quarter of a millimetre only. Where a collider below a
+    // body is in that body must not be found from two such places: the body seemed to change shape every few steps,
+    // was made anew with its wheels, and the vehicle braked by itself. A game with a large country showed it.
+    float reached[2] = {};
+    for (int far = 0; far < 2; ++far)
+    {
+        World world{types()};
+        const Vector3 out = far != 0 ? Vector3{3100.0f, 0.0f, 2900.0f} : Vector3{};
+        Entity& ground = box(world, "Road", out + Vector3{0, -0.5f, 0}, {2000, 1, 2000}, false);
+        ground.get<BoxCollider>()->friction = 1.0f;
+        Entity& entity = car(world, out + Vector3{0, 0.8f, 0});
+        // A cabin, turned a little, on an entity of its own: what a car of a game has.
+        Entity& cabin = world.createEntity("Cabin", &entity);
+        cabin.transform().position = {0.013f, 0.47f, 0.211f};
+        cabin.transform().rotation = CNA::Studio::quaternionFromZRotation(0.03f);
+        cabin.add<BoxCollider>().size = {1.4f, 0.5f, 1.7f};
+        Vehicle& vehicle = *entity.get<Vehicle>();
+        vehicle.topSpeed = 30.0f;
+        vehicle.throttle = 1.0f;
+        vehicle.steering = 0.04f;  // Round a wide bend, so that it is turned every way there is.
+        run(world, 12.0f);
+        reached[far] = vehicle.speed();
+        const Vector3 inside = cabin.transform().within(entity).position;
+        CNA_STUDIO_EXPECT(near(inside.x, 0.013f, 1.0e-6f) && near(inside.y, 0.47f, 1.0e-6f) && near(inside.z, 0.211f, 1.0e-6f));
+    }
+    CNA_STUDIO_EXPECT(reached[0] > 15.0f);
+    CNA_STUDIO_EXPECT(near(reached[1], reached[0], 0.6f));
+}
+
 CNA_STUDIO_TEST(AVehicleTurnsWhereItIsSteeredAndSlidesOnIce)
 {
     World world{types()};

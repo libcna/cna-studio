@@ -1,0 +1,16 @@
+{
+ "formatVersion": 1,
+ "name": "Beam",
+ "diffuseColor": [
+  0,
+  0,
+  0
+ ],
+ "emissiveColor": [
+  1.0,
+  0.92,
+  0.7
+ ],
+ "alpha": 0.14,
+ "alphaMode": "Blend"
+}

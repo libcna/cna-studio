@@ -58,6 +58,24 @@ namespace CNA::Studio
         float fogEnd = 1600.0f;
 
         /**
+         * @brief How far round the camera shadows are drawn, for a scene too large for one shadow map.
+         *
+         * 0 puts all of the scene on the map, up to 200 units from its middle.
+         */
+        float shadowDistance = 0.0f;
+
+        /**
+         * @brief How many lamps, at most, light one and the same surface.
+         *
+         * Each beyond the first draws the surface once more, so one is the default. A street at night,
+         * whose pavement runs past many lamps, needs four to eight.
+         */
+        std::int64_t lightsPerSurface = 1;
+
+        /** @brief Multiplies the light that materials give off themselves: 0 switches the windows of a city off by day. */
+        float glow = 1.0f;
+
+        /**
          * @brief The `.cnaenv` this scene's sky comes from, or nil for no sky (STUDIO-20005).
          *
          * A reference by id rather than a panorama by path, for the reason every other asset
@@ -108,7 +126,7 @@ namespace CNA::Studio
             const SceneEnvironment fresh;
             return ambientColor == fresh.ambientColor && fogEnabled == fresh.fogEnabled
                    && fogColor == fresh.fogColor && fogStart == fresh.fogStart
-                   && fogEnd == fresh.fogEnd && environmentMap == fresh.environmentMap
+                   && fogEnd == fresh.fogEnd && shadowDistance == fresh.shadowDistance && lightsPerSurface == fresh.lightsPerSurface && glow == fresh.glow && environmentMap == fresh.environmentMap
                    && environmentIntensity == fresh.environmentIntensity
                    && environmentYaw == fresh.environmentYaw && showSky == fresh.showSky
                    && lightFromEnvironment == fresh.lightFromEnvironment && gravityScale == fresh.gravityScale;
