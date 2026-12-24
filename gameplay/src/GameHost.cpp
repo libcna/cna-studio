@@ -13,8 +13,11 @@
 #include "CNA/GraphicsRendererSelection.hpp"
 #include "CNA/GraphicsRendererType.hpp"
 #include "CnaEngine/Graphics/ScreenCapture.hpp"
-#if defined(CNA_PLATFORM_SDL3)
+// To ask an OpenGL driver its name: only where the window library's own headers are at hand and OpenGL draws at all.
+// A game for Windows is drawn by Direct3D and built without them.
+#if defined(CNA_PLATFORM_SDL3) && !defined(_WIN32) && __has_include(<SDL3/SDL_video.h>)
 #    include <SDL3/SDL_video.h>
+#    define CNA_HOST_ASKS_OPENGL 1
 #endif
 #include "CnaEngine/Input/InputNames.hpp"
 #include "Microsoft/Xna/Framework/Game.hpp"
@@ -462,7 +465,7 @@ namespace CNA::Gameplay
                 {
                     // Asked of the driver itself, through the window's library: the renderer keeps its own table of OpenGL to itself.
                     std::string driver;
-#if defined(CNA_PLATFORM_SDL3)
+#if defined(CNA_HOST_ASKS_OPENGL)
                     using GetString = const unsigned char* (*)(unsigned int);
                     if (const auto ask = reinterpret_cast<GetString>(SDL_GL_GetProcAddress("glGetString")))
                     {

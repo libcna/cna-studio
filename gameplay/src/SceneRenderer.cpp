@@ -323,6 +323,8 @@ namespace CNA::Gameplay
         {
             std::size_t operator()(const SurfaceKey& key) const { return std::hash<const void*>{}(key.source) * 31u + static_cast<std::size_t>(key.part + 2) * 2u + (key.mirrored ? 1u : 0u); }
         };
+        Uuid skyAverageOf;                 ///< The sky's picture whose middling colour is known.
+        xna::Vector3 skyAverage{};         ///< And that colour, linear.
         std::vector<float> nearEye;  ///< For each lamp of this frame, how much it counts for being near the eye: see `see`.
         std::unordered_map<SurfaceKey, std::unique_ptr<eng::Material>, SurfaceKeyHash> kept;
         float keptGlow = -1.0f;                    ///< The scene's glow the kept ones were made with.
@@ -1127,11 +1129,46 @@ namespace CNA::Gameplay
             return made;
         }
 
+        /** @brief The middling colour of the sky's picture, as light: every part of it weighed by how much of the sphere it is. */
+        xna::Vector3 skyAmbient()
+        {
+            if (skyAverageOf == sky.panorama) { return skyAverage; }
+            skyAverageOf = sky.panorama;
+            skyAverage = {0.0f, 0.0f, 0.0f};
+            const Studio::AssetRecord* panorama = assets.find(sky.panorama);
+            if (panorama == nullptr) { return skyAverage; }
+            const Studio::StudioImageDecodeResult decoded = Studio::studioDecodeImageFile(assets.resolvePath(panorama->sourcePath));
+            if (!decoded.succeeded() || decoded.image.isEmpty()) { return skyAverage; }
+            const Studio::StudioDecodedImage& image = decoded.image;
+            double sum[3] = {0.0, 0.0, 0.0}, weights = 0.0;
+            const std::uint32_t step = std::max<std::uint32_t>(image.width / 256, 1);
+            for (std::uint32_t y = 0; y < image.height; y += step)
+            {
+                // A row near a pole of the picture is a small ring of the sky.
+                const double weight = std::sin((static_cast<double>(y) + 0.5) / static_cast<double>(image.height) * 3.14159265358979);
+                for (std::uint32_t x = 0; x < image.width; x += step)
+                {
+                    const unsigned char* texel = &image.pixels[(static_cast<std::size_t>(y) * image.width + x) * Studio::StudioDecodedImage::kChannels];
+                    for (int c = 0; c < 3; ++c) { sum[c] += std::pow(static_cast<double>(texel[c]) / 255.0, 2.2) * weight; }
+                    weights += weight;
+                }
+            }
+            if (weights > 0.0) { skyAverage = {static_cast<float>(sum[0] / weights), static_cast<float>(sum[1] / weights), static_cast<float>(sum[2] / weights)}; }
+            return skyAverage;
+        }
+
         void setSurroundings(const World& world)
         {
             planSky(world.environment());
             gfx::ImageBasedLightEXT light;
-            if (sky.isUsable() && sky.lights && !device.SupportsImageBasedLightingEXT()) { problem("this renderer does not light a scene from its sky"); }
+            if (sky.isUsable() && sky.lights && !device.SupportsImageBasedLightingEXT())
+            {
+                // A renderer that cannot light a scene from its sky gets the sky's middling colour as light from
+                // everywhere: no reflections and no difference between up and down, but what the sun does not reach is
+                // not black, which is what a scene made for the sky's light would be.
+                eng::ForwardLighting& lighting = forward.Lighting();
+                lighting.ambientColor = lighting.ambientColor + skyAmbient() * sky.intensity;
+            }
             else if (sky.isUsable() && sky.lights)
             {
                 const Quaternion turn = toRender(world, axisAngle({0.0f, 1.0f, 0.0f}, sky.yaw));

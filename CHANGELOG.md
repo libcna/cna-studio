@@ -59,6 +59,9 @@ CNA Studio 2 is an environment for making whole games, with an editor of its own
 - **The lamps on a long thing are those near the eye**: a wall as long as a street is reached by a dozen lamps and
   drawn with as many as the scene's **Lamps per Surface**; they were the first of the scene's list, and are now those
   nearest to whoever looks.
+- **A renderer that cannot light a scene from its sky**, as the one for Windows cannot, gives it the sky's middling
+  colour as light from everywhere instead of a warning: a scene made for the sky's light was black there wherever
+  the sun did not reach.
 - **Something to read while a scene is loaded**: a UI Element with **Over Curtain** is drawn over the dark the
   picture fades to, it and what is in it; and one picture is shown with the curtain closed before the next scene is
   read, so that it is on the window for as long as the reading takes.
