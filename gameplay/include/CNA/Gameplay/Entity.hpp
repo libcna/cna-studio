@@ -124,7 +124,7 @@ namespace CNA::Gameplay
         [[nodiscard]] EntityHandle handle() const { return handle_; }
         [[nodiscard]] World& world() const { return *world_; }
         [[nodiscard]] const std::string& name() const { return name_; }
-        void setName(std::string name) { name_ = std::move(name); }
+        void setName(std::string name);
 
         [[nodiscard]] Transform& transform() { return transform_; }
         [[nodiscard]] const Transform& transform() const { return transform_; }

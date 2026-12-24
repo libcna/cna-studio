@@ -115,6 +115,12 @@ namespace CNA::Gameplay
         return true;
     }
 
+    void Entity::setName(std::string name)
+    {
+        name_ = std::move(name);
+        world_->namesKnown_ = false;  // Which is the first of each name may be another now.
+    }
+
     Component& Entity::addComponent(std::unique_ptr<Component> component, const ComponentTypeInfo* type)
     {
         Component& added = *component;

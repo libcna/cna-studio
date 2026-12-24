@@ -283,3 +283,24 @@ CNA_STUDIO_TEST(ActionsAndAxesFollowTheirBindings)
     CNA_STUDIO_EXPECT(read.toJson()["axes"].getElements().size() == InputMap::defaults().axes.size());
     CNA_STUDIO_EXPECT(!read.loadFromJson(CNA::Studio::JsonValue::makeObject()).empty());
 }
+
+CNA_STUDIO_TEST(FindingByNameGivesTheFirstOfThatNameWhateverComesAndGoes)
+{
+    // The world keeps an index of names. It has to say what a walk through all entities said: the first of the name,
+    // in the order they were made, and nobody who is gone.
+    World world{testTypes()};
+    Entity& first = world.createEntity("Lamp");
+    Entity& second = world.createEntity("Lamp");
+    Entity& door = world.createEntity("Door");
+    CNA_STUDIO_EXPECT(world.find("Lamp") == &first && world.find("Door") == &door && world.find("Nobody") == nullptr);
+    world.destroy(first);
+    CNA_STUDIO_EXPECT(world.find("Lamp") == &second);
+    door.setName("Lamp");
+    CNA_STUDIO_EXPECT(world.find("Lamp") == &second && world.find("Door") == nullptr);
+    second.setName("Gate");
+    CNA_STUDIO_EXPECT(world.find("Lamp") == &door && world.find("Gate") == &second);
+    Entity& late = world.createEntity("Gate");
+    CNA_STUDIO_EXPECT(world.find("Gate") == &second);
+    world.destroy(second);
+    CNA_STUDIO_EXPECT(world.find("Gate") == &late);
+}

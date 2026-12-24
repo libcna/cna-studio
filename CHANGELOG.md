@@ -59,6 +59,8 @@ CNA Studio 2 is an environment for making whole games, with an editor of its own
 - **The lamps on a long thing are those near the eye**: a wall as long as a street is reached by a dozen lamps and
   drawn with as many as the scene's **Lamps per Surface**; they were the first of the scene's list, and are now those
   nearest to whoever looks.
+- **Finding an entity by its name** no longer walks through all of them: the world keeps the first of each name. A
+  game that writes a dozen words on its screen in every frame asked a world of eleven thousand that many times.
 - **A Vehicle whose driver changes gears**: with `manual` set by the game, `shift` is the gear and `clutch` the pedal,
   and nothing shifts by itself.
 - **A scene as part of another** (**Scene Include**): the town that ten missions take place in is made once.

@@ -290,6 +290,16 @@ namespace CNA::Gameplay
         std::vector<std::uint32_t> freeSlots_;
         std::vector<Entity*> order_;
         std::unordered_map<Uuid, Entity*> byId_;
+        /** @brief The first entity of each name, in creation order, so that `find` by name does not walk through a world
+            of thousands for every word a game writes on its screen. Made when asked for; kept as entities come, made
+            again when one that was the first of its name goes or any is named anew. */
+        struct NameHash
+        {
+            using is_transparent = void;
+            std::size_t operator()(std::string_view text) const { return std::hash<std::string_view>{}(text); }
+        };
+        mutable std::unordered_map<std::string, Entity*, NameHash, std::equal_to<>> byName_;
+        mutable bool namesKnown_ = false;
         std::vector<Behaviour*> behaviours_;
         bool behavioursUnsorted_ = false;
         bool destructionPending_ = false;

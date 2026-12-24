@@ -31,6 +31,8 @@ namespace CNA::Gameplay
         Sequence::forget(*this);
         order_.clear();
         byId_.clear();
+        byName_.clear();
+        namesKnown_ = false;
         slots_.clear();
     }
 
@@ -54,6 +56,7 @@ namespace CNA::Gameplay
         Entity& entity = *slot.entity;
         order_.push_back(&entity);
         byId_.emplace(identity, &entity);
+        if (namesKnown_) { byName_.try_emplace(entity.name_, &entity); }  // The last of the order: the first of its name only if there is no other.
         if (parent != nullptr) { entity.setParent(parent, false); }
         return entity;
     }
@@ -62,6 +65,7 @@ namespace CNA::Gameplay
     {
         entity.destroyed_ = true;
         byId_.erase(entity.id_);
+        if (const auto first = byName_.find(entity.name_); first != byName_.end() && first->second == &entity) { namesKnown_ = false; }
         for (Entity* child : entity.children_)
         {
             if (!child->destroyed_) { markDestroyed(*child); }
@@ -152,11 +156,17 @@ namespace CNA::Gameplay
 
     Entity* World::find(std::string_view name) const
     {
-        for (Entity* entity : order_)
+        if (!namesKnown_)
         {
-            if (!entity->destroyed_ && entity->name_ == name) { return entity; }
+            byName_.clear();
+            for (Entity* entity : order_)
+            {
+                if (!entity->destroyed_) { byName_.try_emplace(entity->name_, entity); }
+            }
+            namesKnown_ = true;
         }
-        return nullptr;
+        const auto found = byName_.find(name);
+        return found != byName_.end() ? found->second : nullptr;
     }
 
     std::vector<Entity*> World::entities() const
