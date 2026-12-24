@@ -231,6 +231,9 @@ namespace CNA::Gameplay
         Profile profile;
         profile.physics = std::exchange(physicsTime_, 0.0);
         profile.effects = std::exchange(effectsTime_, 0.0);
+        profile.drawing = std::exchange(drawingTime_, 0.0);
+        profile.draws = draws_;
+        profile.triangles = triangles_;
         for (const auto& [type, of] : std::exchange(costs_, {}))
         {
             Cost& cost = profile.behaviours[of.first != nullptr ? of.first->id() : nameOf(type)];

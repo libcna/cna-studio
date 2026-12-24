@@ -43,6 +43,22 @@ CNA Studio 2 is an environment for making whole games, with an editor of its own
 - **Streets at night**: a scene says how many lamps reach one surface (**Lamps per Surface**), a Light has a **Draw
   Distance**, and **Glow** dims or brightens what materials give off, so that one town has its windows dark by day and
   lit by night.
+- **For a slow machine**: a game draws its scene smaller than the window and stretches it when the player's setting
+  `renderScale` is below one, and what lies on the window stays sharp; a scene whose **Shadow Distance** is below
+  nought has no shadows and pays for none; and with `CNA_GAME_FRAME_STATS=60` in the environment a game says every
+  sixty frames what one cost to get ready and to draw, how much was drawn, and which models cost most triangles and
+  most draws.
+  A game says in its log which driver draws it, and warns when that is one that draws on the processor;
+  `World::drawnBy()` gives the same to a game for its options, and `World::Profile` now has the time spent drawing
+  and the draw calls and triangles of the last picture.
+- **A large world costs less in every frame**: the interface is placed by looking only where there is some of it
+  (a world of eleven thousand entities was walked through twice a frame for a few dozen elements); physics looks only
+  at the entities with a body, a figure or a collider, and finds them anew only when a component comes or goes; and
+  the materials of models and material assets are made once and kept until something is read anew, not made in every
+  frame. In a town of eleven thousand entities these three were a third of a frame.
+- **The lamps on a long thing are those near the eye**: a wall as long as a street is reached by a dozen lamps and
+  drawn with as many as the scene's **Lamps per Surface**; they were the first of the scene's list, and are now those
+  nearest to whoever looks.
 - **A Vehicle whose driver changes gears**: with `manual` set by the game, `shift` is the gear and `clutch` the pedal,
   and nothing shifts by itself.
 - **A scene as part of another** (**Scene Include**): the town that ten missions take place in is made once.

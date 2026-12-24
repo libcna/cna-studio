@@ -138,15 +138,22 @@ namespace
         return entity(triple(0, 0, 0), kUpright, triple(160, 160, 2), "\"CNA.MeshRenderer\":{\"shape\":\"Box\",\"color\":[255,255,255,255],\"material\":\"" + material(fields) + "\"}");
     }
 
+    /** @brief What the player has set, for the pictures drawn from here on: the values of a settings file, or nothing. */
+    std::string settings;
+
     StudioDecodedImage draw(const std::string& name, bool yUp, const std::string& content, int frames = 2, const std::string& environment = "\"ambientColor\":[0,0,0,255]")
     {
+        // A directory of its own for what the game saves: the settings asked for, and never the ones of whoever runs the tests.
+        const fs::path saved = work / "saved" / name;
+        fs::create_directories(saved);
+        if (!settings.empty()) { std::ofstream{saved / "settings.json"} << "{\"version\":1,\"values\":{" << settings << "}}"; }
         const fs::path scene = work / "Scenes" / (name + ".cnascene");
         std::ofstream{scene} << "{\"formatVersion\":" << (yUp ? "2,\"coordinates\":\"yUp\"" : "1") << ",\"sceneId\":\"00000000-0000-4000-9000-000000000001\",\"name\":\""
                              << name << "\",\"environment\":{" << environment << "},\"entities\":[" << content.substr(1) << "]}";
         const fs::path picture = work / (name + ".png");
         fs::remove(picture);
         const std::string command = "\"" + self + "\" \"--project=" + (work / "Pictures.cnaproject").string() + "\" --scene=Scenes/" + name + ".cnascene --graphics="
-                                    + renderer + " --size=" + std::to_string(kWidth) + "x" + std::to_string(kHeight) + " --lockstep --frames=" + std::to_string(frames) + " \"--screenshot="
+                                    + renderer + " --size=" + std::to_string(kWidth) + "x" + std::to_string(kHeight) + " --lockstep --frames=" + std::to_string(frames) + " \"--save-directory=" + saved.string() + "\" \"--screenshot="
                                     + picture.string() + "\" > \"" + (work / (name + ".log")).string() + "\" 2>&1";
         expect(std::system(command.c_str()) == 0, name + " is drawn");
         std::ifstream log{work / (name + ".log")};
@@ -215,6 +222,16 @@ int main(int argc, char** argv)
     expect(at(sun, 50, 60) < 20 && at(sun, 110, 60) > 100, "a box throws its shadow to the side away from the sun");
     expect(at(both, 50, 60) < at(both, 50, 20) - 60, "a lamp does not move the shadow");
     expect(at(both, 50, 60) > at(sun, 50, 60) && at(both, 110, 60) > at(sun, 110, 60), "but adds its light");
+    // A scene that asks for no shadows, with a Shadow Distance below nought, has none: where the box's lay, the wall is lit.
+    const StudioDecodedImage none = draw("sun-without-shadows", true, scene, 2, "\"ambientColor\":[0,0,0,255],\"shadowDistance\":-1");
+    expect(at(none, 50, 60) > 100 && std::abs(at(none, 110, 60) - at(sun, 110, 60)) <= 6, "a scene that asks for no shadows has none: " + std::to_string(at(none, 50, 60)));
+    // The player's setting renderScale: the scene is drawn half as large and stretched over the window. It is the same
+    // picture, softer at its edges: the shadow lies where it lay, the lit wall is as bright.
+    settings = "\"renderScale\":0.5";
+    const StudioDecodedImage smaller = draw("sun-half-size", true, scene);
+    settings.clear();
+    expect(at(smaller, 40, 60) < 30 && std::abs(at(smaller, 115, 60) - at(sun, 115, 60)) <= 8 && std::abs(at(smaller, 80, 20) - at(sun, 80, 20)) <= 8,
+           "a scene drawn half as large and stretched is the same picture: " + std::to_string(at(smaller, 40, 60)) + ", " + std::to_string(at(smaller, 115, 60)) + " for " + std::to_string(at(sun, 115, 60)));
 
     // The ball has its highlight in the upper half. Crate.gltf puts the top of its texture at the
     // bottom of the crate's front (v = 0 at y = -1), so there it is in the lower half.

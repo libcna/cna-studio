@@ -19,6 +19,8 @@ namespace CNA::Gameplay
         int drawCalls = 0;
         int lights = 0;
         int shadowCasters = 0;
+        /** @brief Milliseconds the last `prepare` took to find what is seen, to choose its lights, and to draw the shadow map. */
+        double collecting = 0.0, lighting = 0.0, shadowing = 0.0;
     };
 
     /** @brief Something else than the picture, to find out why it is as it is. A game leaves it alone. */
@@ -51,7 +53,14 @@ namespace CNA::Gameplay
 
         /** @brief Shadow maps need render targets, so they are drawn before the target is set and cleared. */
         void prepare(const World& world, const ViewCamera& camera);
-        SceneRenderStats draw(const World& world, const ViewCamera& camera);
+        /** @param interface Whether what lies on the window is drawn too, or left for `drawInterface`. */
+        SceneRenderStats draw(const World& world, const ViewCamera& camera, bool interface = true);
+        /** @brief What lies on the window, and nothing else: for a host that drew the scene smaller than the window. */
+        void drawInterface(const World& world);
+        /** @brief Which models the last picture cost most triangles for: so many of them, each with its triangles and draws. For whoever asks why a game is slow. */
+        [[nodiscard]] std::string heaviest(std::size_t count, bool byDraws = false) const;
+        /** @brief Draws a picture over all of what is drawn to now: a scene that was drawn smaller, as large as the window. */
+        void stretch(Microsoft::Xna::Framework::Graphics::Texture2D& picture);
 
         /** @brief Forgets what was loaded for @p asset, so that it is read again. An invalid id forgets everything. */
         void invalidate(const Uuid& asset);

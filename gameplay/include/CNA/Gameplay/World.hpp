@@ -200,7 +200,22 @@ namespace CNA::Gameplay
             std::map<std::string, Cost> behaviours;  ///< By type.
             double physics = 0.0;
             double effects = 0.0;  ///< Animations and particles.
+            /** @brief Getting pictures ready and sending them to be drawn: the processor's part. What a frame took beyond
+                all of these, it waited for the graphics card or for the screen. */
+            double drawing = 0.0;
+            int draws = 0;      ///< Draw calls of the last picture.
+            int triangles = 0;  ///< And its triangles.
         };
+        /** @brief What draws the pictures: the renderer and, where the driver says it, the driver's name, as
+            "OPENGLES3: AMD Radeon Graphics". Empty before the first picture and in a world nobody draws. A game shows it
+            to a player who asks why it is slow: a driver that draws on the processor is the usual answer. */
+        [[nodiscard]] const std::string& drawnBy() const { return drawnBy_; }
+        void setDrawnBy(std::string name) { drawnBy_ = std::move(name); }
+        /** @brief The host says what a picture cost; kept only while measuring. */
+        void noteDrawing(double seconds, int draws, int triangles)
+        {
+            if (profiling_) { drawingTime_ += seconds; draws_ = draws; triangles_ = triangles; }
+        }
         /** @brief Measures from now on, or no longer. Studio's Profiler asks for it. */
         void setProfiling(bool profiling) { profiling_ = profiling; }
         /** @brief What was measured since the last call. */
@@ -316,5 +331,9 @@ namespace CNA::Gameplay
         std::unordered_map<std::type_index, std::pair<const ComponentTypeInfo*, Cost>> costs_;
         double physicsTime_ = 0.0;
         double effectsTime_ = 0.0;
+        std::string drawnBy_;
+        double drawingTime_ = 0.0;
+        int draws_ = 0;
+        int triangles_ = 0;
     };
 }

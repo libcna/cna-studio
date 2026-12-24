@@ -3,6 +3,7 @@
 
 #include "CNA/Gameplay/World.hpp"
 
+#include <unordered_set>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -129,9 +130,13 @@ namespace CNA::Gameplay
         struct Placing
         {
             std::vector<UiPlace> places;
+            /** @brief The entities with an element on them or somewhere below them. A world of thousands of entities has
+                its interface on a few dozen, and the rest is not walked through: it would be twice in every frame. */
+            std::unordered_set<const Entity*> worth;
 
             void add(Entity& entity, const UiBox& area, const UiBox& seen, const UiBox* given)
             {
+                if (!worth.contains(&entity)) { return; }
                 if (!entity.isActive()) { return; }
                 const UiElement* element = active<UiElement>(entity);
                 if (element == nullptr)
@@ -219,12 +224,13 @@ namespace CNA::Gameplay
     std::vector<UiPlace> placeUi(const World& world, float aspectRatio)
     {
         const UiBox window{0.0f, 0.0f, OnScreen::kScreenHeight * (aspectRatio > 0.0f ? aspectRatio : 1.0f), OnScreen::kScreenHeight};
-        bool any = false;
-        world.each<UiElement>([&](UiElement&) { any = true; });
-        if (!any) { return {}; }
-        std::vector<Entity*> roots;
-        for (Entity* entity : world.entities()) { if (entity->parent() == nullptr) { roots.push_back(entity); } }
         Placing placing;
+        world.each<UiElement>([&](UiElement& element) {
+            for (const Entity* at = &element.entity(); at != nullptr && placing.worth.insert(at).second; at = at->parent()) {}
+        });
+        if (placing.worth.empty()) { return {}; }
+        std::vector<Entity*> roots;
+        for (Entity* entity : world.entities()) { if (entity->parent() == nullptr && placing.worth.contains(entity)) { roots.push_back(entity); } }
         for (Entity* root : ordered(std::move(roots))) { placing.add(*root, window, window, nullptr); }
         return std::move(placing.places);
     }

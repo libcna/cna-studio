@@ -13,6 +13,9 @@
 #include "CNA/GraphicsRendererSelection.hpp"
 #include "CNA/GraphicsRendererType.hpp"
 #include "CnaEngine/Graphics/ScreenCapture.hpp"
+#if defined(CNA_PLATFORM_SDL3)
+#    include <SDL3/SDL_video.h>
+#endif
 #include "CnaEngine/Input/InputNames.hpp"
 #include "Microsoft/Xna/Framework/Game.hpp"
 #include "Microsoft/Xna/Framework/GameTime.hpp"
@@ -454,6 +457,31 @@ namespace CNA::Gameplay
                     return;
                 }
                 renderer_name_ = active;
+                // Which driver draws: a game that is slow on a good machine is often drawn by none, on the processor.
+                if (CNA::GraphicsRendererSelection::GetActive() != CNA::GraphicsRendererType::Software)
+                {
+                    // Asked of the driver itself, through the window's library: the renderer keeps its own table of OpenGL to itself.
+                    std::string driver;
+#if defined(CNA_PLATFORM_SDL3)
+                    using GetString = const unsigned char* (*)(unsigned int);
+                    if (const auto ask = reinterpret_cast<GetString>(SDL_GL_GetProcAddress("glGetString")))
+                    {
+                        constexpr unsigned int kRenderer = 0x1F01;  // GL_RENDERER
+                        if (const unsigned char* text = ask(kRenderer)) { driver = reinterpret_cast<const char*>(text); }
+                    }
+#endif
+                    drawn_by_ = active + (driver.empty() ? std::string{} : ": " + driver);
+                    run_.log(LogLevel::Info, "drawn by " + drawn_by_);
+                    if (driver.find("llvmpipe") != std::string::npos || driver.find("softpipe") != std::string::npos || driver.find("SwiftShader") != std::string::npos)
+                    {
+                        run_.log(LogLevel::Warning, "no graphics card draws this: the driver named is one that draws on the processor, and the game will be slow");
+                    }
+                }
+                else
+                {
+                    drawn_by_ = active + ", on the processor";
+                    run_.log(LogLevel::Info, "drawn by " + drawn_by_);
+                }
                 renderer_ = std::make_unique<SceneRenderer>(getGraphicsDeviceProperty(), run_.session.assets());
                 run_.session.setModelProvider(renderer_->meshes());
                 audio_ = std::make_unique<AudioPlayer>(run_.session.assets());
@@ -575,10 +603,48 @@ namespace CNA::Gameplay
                 gfx::GraphicsDevice& device = getGraphicsDeviceProperty();
                 const ViewCamera camera = gameView(world, aspectOf(device.getViewportProperty()));
                 renderer_->prepare(world, camera);
-                device.Clear(toXna(camera.clearColor));
-                stats_ = renderer_->draw(world, camera);
+                const auto prepared = std::chrono::steady_clock::now();
+                // The player's setting "renderScale": below one the scene is drawn that much smaller and stretched over
+                // the window, and what lies on the window is drawn afterwards as sharp as ever. A machine whose graphics
+                // card is slow at filling a large screen gains with the square of it.
+                const float scale = std::clamp(static_cast<float>(run_.session.world()->settings().number("renderScale", 1.0)), 0.3f, 1.0f);
+                if (scale < 0.99f)
+                {
+                    const gfx::Viewport whole = device.getViewportProperty();
+                    const int wide = std::max(static_cast<int>(static_cast<float>(whole.getWidthProperty()) * scale), 64), high = std::max(static_cast<int>(static_cast<float>(whole.getHeightProperty()) * scale), 36);
+                    if (!small_ || small_->getWidthProperty() != wide || small_->getHeightProperty() != high)
+                    {
+                        small_ = std::make_unique<gfx::RenderTarget2D>(device, wide, high, false, gfx::SurfaceFormat::Color, gfx::DepthFormat::Depth24);
+                    }
+                    device.SetRenderTarget(small_.get());
+                    device.Clear(toXna(camera.clearColor));
+                    stats_ = renderer_->draw(world, camera, false);
+                    device.SetRenderTarget(static_cast<gfx::RenderTarget2D*>(nullptr));
+                    renderer_->stretch(*small_);
+                    renderer_->drawInterface(world);
+                }
+                else
+                {
+                    device.Clear(toXna(camera.clearColor));
+                    stats_ = renderer_->draw(world, camera);
+                }
                 drawPasses(world, camera);
-                run_.drawing += std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count();
+                const auto drawn = std::chrono::steady_clock::now();
+                run_.drawing += std::chrono::duration<double>(drawn - from).count();
+                if (run_.session.world()->drawnBy().empty()) { run_.session.world()->setDrawnBy(drawn_by_); }
+                run_.session.world()->noteDrawing(std::chrono::duration<double>(drawn - from).count(), stats_.drawCalls, stats_.triangles);
+                // For whoever asks why a game is slow: with CNA_GAME_FRAME_STATS=N in the environment, every N frames what
+                // the last one cost to get ready and to draw, and how much there was of it. It costs nothing unasked.
+                static const int every = [] { const char* asked = std::getenv("CNA_GAME_FRAME_STATS"); return asked != nullptr ? std::atoi(asked) : 0; }();
+                if (every > 0 && run_.frames % every == 0)
+                {
+                    const auto ms = [](auto span) { char text[16]; std::snprintf(text, sizeof text, "%.2f", std::chrono::duration<double, std::milli>(span).count()); return std::string{text}; };
+                    run_.log(LogLevel::Info, "frame " + std::to_string(run_.frames) + ": ready in " + ms(prepared - from) + " ms, drawn in " + ms(drawn - prepared) + " ms; " + std::to_string(stats_.drawCalls) + " draw calls, "
+                                                 + std::to_string(stats_.meshes) + " meshes, " + std::to_string(stats_.triangles) + " triangles, " + std::to_string(stats_.lights) + " lights, " + std::to_string(stats_.shadowCasters) + " shadow casters; of getting ready, finding what is seen "
+                                                 + std::to_string(stats_.collecting).substr(0, 5) + " ms, lights " + std::to_string(stats_.lighting).substr(0, 5) + " ms, shadows " + std::to_string(stats_.shadowing).substr(0, 5) + " ms");
+                    run_.log(LogLevel::Info, "most triangles: " + renderer_->heaviest(12));
+                    run_.log(LogLevel::Info, "most draws: " + renderer_->heaviest(400, true));
+                }
 
                 ++run_.frames;
                 for (const PlaySession::ScreenshotRequest& request : run_.session.takeScreenshotRequests())
@@ -671,11 +737,13 @@ namespace CNA::Gameplay
             GameRun& run_;
             xna::GraphicsDeviceManager graphics_;
             std::string renderer_name_;
+            std::string drawn_by_;  ///< The renderer and the driver's name, for the world to tell the game.
             std::unique_ptr<SceneRenderer> renderer_;
             std::unique_ptr<AudioPlayer> audio_;
             std::vector<Pass> passes_;
             std::uint64_t revision_ = 0;
             SceneRenderStats stats_;
+            std::unique_ptr<gfx::RenderTarget2D> small_;  ///< What the scene is drawn into when the player asked for it smaller than the window.
             std::string typed_;
             char16_t surrogate_ = 0;
             bool typing_ = false;

@@ -622,6 +622,9 @@ namespace CNA::Gameplay
             return made;
         }
 
+        std::vector<Entity*> concerned;  ///< The entities `sync` has to look at, in the world's order.
+        std::uint64_t concernedAt = 0;   ///< The world's census they were found at.
+
         /** @brief Tells Jolt what the world has become. @param seconds Until the next step ends; 0 only looks. */
         void sync(float seconds)
         {
@@ -636,9 +639,24 @@ namespace CNA::Gameplay
             };
             bool vehicles = false;
             world.each<Vehicle>([&](Vehicle&) { vehicles = true; });
-            for (Entity* entity : world.entities())
+            // Only an entity with a body, a figure or a collider on it has anything to say here, and those are a few
+            // hundred of a town's thousands. Which they are changes only when a component comes or goes.
+            if (concernedAt != world.censusOf_)
             {
-                if (!entity->isActive()) { continue; }
+                concerned.clear();
+                for (Entity* entity : world.entities())
+                {
+                    for (const std::unique_ptr<Component>& component : entity->components())
+                    {
+                        const Component* one = component.get();
+                        if (dynamic_cast<const Collider*>(one) != nullptr || dynamic_cast<const RigidBody*>(one) != nullptr || dynamic_cast<const Character*>(one) != nullptr) { concerned.push_back(entity); break; }
+                    }
+                }
+                concernedAt = world.censusOf_;
+            }
+            for (Entity* entity : concerned)
+            {
+                if (entity->isDestroyed() || !entity->isActive()) { continue; }
                 if (vehicles && isOnWheel(*entity)) { continue; }
                 if (RigidBody* own = bodyOn(*entity)) { (void)ownerOf(*entity, own); }
                 else if (characterOn(*entity) != nullptr) { (void)ownerOf(*entity, nullptr); }

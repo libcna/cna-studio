@@ -153,7 +153,9 @@ map, only one shared with roughness and metalness.
 
 What is drawn: only meshes whose bounds are in the picture; four or more of the same mesh, material, shadow and lamp in
 one draw; a model beyond its **Draw Distance** not at all, beyond its **Far Distance** as its **Far Model**. Shadows come
-from one map; with a **Shadow Distance** it lies round what is before the camera. Models and pictures are still read when
+from one map; with a **Shadow Distance** it lies round what is before the camera, and with one below nought there are
+none and nothing is paid for them. A player's setting `renderScale` below one draws the scene that much smaller and
+stretches it over the window, with the interface sharp on top. Models and pictures are still read when
 they are first needed, in the frame that needs them: a scene with many of them halts when it begins, and when something
 new comes into view. Colliders without a body are asked about one by one in every step: two thousand boxes for the
 walls of a town took four fifths of the step, and the same town as nine Model Colliders of boxes put together takes a

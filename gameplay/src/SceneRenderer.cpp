@@ -198,6 +198,7 @@ namespace CNA::Gameplay
 
     struct SceneRenderer::Impl
     {
+        std::array<double, 3> spent{};  ///< Milliseconds of the last `prepare`: finding what is seen, its lights, the shadow map.
         /** @brief What a mesh was uploaded from, kept where its form can change. */
         struct Shapeable
         {
@@ -310,7 +311,22 @@ namespace CNA::Gameplay
         std::deque<eng::InstanceSet> instances;        ///< Kept from frame to frame for their buffers.
         std::size_t usedInstances = 0;
         /** @brief Materials that several items share, by what they were made from and whether the item is mirrored. */
-        std::map<std::tuple<const void*, int, bool>, eng::Material*> shared;
+        /** @brief The materials of models and of material assets, as they were made: for each source, part and whether the
+            thing is mirrored. Making one asks for its pictures by name, and a town asks for a thousand of them in every
+            frame. They are as good as what they were made of, so they go whenever anything is read anew. */
+        struct SurfaceKey
+        {
+            const void* source; int part; bool mirrored;
+            bool operator==(const SurfaceKey&) const = default;
+        };
+        struct SurfaceKeyHash
+        {
+            std::size_t operator()(const SurfaceKey& key) const { return std::hash<const void*>{}(key.source) * 31u + static_cast<std::size_t>(key.part + 2) * 2u + (key.mirrored ? 1u : 0u); }
+        };
+        std::vector<float> nearEye;  ///< For each lamp of this frame, how much it counts for being near the eye: see `see`.
+        std::unordered_map<SurfaceKey, std::unique_ptr<eng::Material>, SurfaceKeyHash> kept;
+        float keptGlow = -1.0f;                    ///< The scene's glow the kept ones were made with.
+        MeshView keptView = MeshView::Picture;     ///< And the view.
         std::vector<std::unique_ptr<eng::Material>> frameMaterials;
         std::size_t usedMaterials = 0;
 
@@ -670,14 +686,20 @@ namespace CNA::Gameplay
             return slot.get();
         }
 
-        eng::Material& newMaterial()
+        static void blank(eng::Material& fresh)
         {
-            if (usedMaterials == frameMaterials.size()) { frameMaterials.push_back(std::make_unique<eng::Material>()); }
-            eng::Material& fresh = *frameMaterials[usedMaterials++];
             fresh = {};
             fresh.shading = eng::ShadingModel::PhysicallyBased;
             fresh.roughness = 0.7f;
             fresh.frontFace = eng::FrontFace::CounterClockwise;  // As `prepare` winds every mesh.
+        }
+
+        /** @brief A material for this frame only. */
+        eng::Material& newMaterial()
+        {
+            if (usedMaterials == frameMaterials.size()) { frameMaterials.push_back(std::make_unique<eng::Material>()); }
+            eng::Material& fresh = *frameMaterials[usedMaterials++];
+            blank(fresh);
             return fresh;
         }
 
@@ -794,17 +816,19 @@ namespace CNA::Gameplay
         }
 
         /** @brief A material as @p fill makes it, or the one that was made of the same @p source for an item before. */
-        eng::Material& surfaceOf(const void* source, int part, const Matrix& matrix, const std::function<void(eng::Material&)>& fill)
+        template <typename Fill>
+        eng::Material& surfaceOf(const void* source, int part, const Matrix& matrix, Fill&& fill)
         {
             const bool mirrored = determinant3(matrix) < 0.0f;
-            eng::Material** known = source != nullptr ? &shared[{source, part, mirrored}] : nullptr;
+            std::unique_ptr<eng::Material>* known = source != nullptr ? &kept[{source, part, mirrored}] : nullptr;
             if (known != nullptr && *known != nullptr) { return **known; }
-            eng::Material& surface = newMaterial();
+            // One of a source is kept for the frames to come; one of no source is this item's alone and this frame's.
+            if (known != nullptr) { *known = std::make_unique<eng::Material>(); blank(**known); }
+            eng::Material& surface = known != nullptr ? **known : newMaterial();
             fill(surface);
             surface.emissiveColor = surface.emissiveColor * glow;
             showInstead(surface);
             if (mirrored) { surface.frontFace = eng::FrontFace::Clockwise; }
-            if (known != nullptr) { *known = &surface; }
             return surface;
         }
 
@@ -875,7 +899,7 @@ namespace CNA::Gameplay
             options.clear();
             usedLampMaterials = 0;
             lampMaterialOf.clear();
-            shared.clear();
+            if (glow != keptGlow || meshView != keptView) { kept.clear(); keptGlow = glow; keptView = meshView; }
             usedMaterials = 0;
             usedPalettes = 0;
             usedPlaces = 0;
@@ -965,6 +989,17 @@ namespace CNA::Gameplay
             using Kind = std::tuple<const eng::GpuMesh*, const eng::Material*, bool, int>;
             std::map<Kind, std::vector<std::size_t>> kinds;
             const eng::VisibilitySettings everywhere;
+            // A thing as long as a street has a dozen lamps along it, all of them as near to it as a lamp can be, and
+            // is drawn with one or two. Those are to be the ones near whoever looks, not the first of the list: so a
+            // lamp counts for less the further it is from the eye. For a thing the size of a lamp's pool of light
+            // this changes nothing: its lamps are all about as far from the eye as it is.
+            const xna::Vector3 eye = view.Position();
+            nearEye.clear();
+            for (const eng::LocalLight& light : binder->lights)
+            {
+                const float away = length(Vector3{light.position.X - eye.X, light.position.Y - eye.Y, light.position.Z - eye.Z}) / 40.0f;
+                nearEye.push_back(1.0f / (1.0f + away * away));
+            }
             for (std::size_t i = 0; i < items.size(); ++i)
             {
                 const eng::RenderItem& item = items[i];
@@ -974,7 +1009,7 @@ namespace CNA::Gameplay
                 reaching.clear();
                 for (std::size_t k = 0; k < binder->lights.size(); ++k)
                 {
-                    if (const float strength = strengthOf(binder->lights[k], boxes[i]); strength > 0.0f) { reaching.emplace_back(-strength, static_cast<int>(k)); }
+                    if (const float strength = strengthOf(binder->lights[k], boxes[i]); strength > 0.0f) { reaching.emplace_back(-strength * nearEye[k], static_cast<int>(k)); }
                 }
                 std::ranges::sort(reaching);
                 if (!reaching.empty()) { how.light = reaching.front().second; }
@@ -1269,6 +1304,7 @@ namespace CNA::Gameplay
         int drawShadows(const World& world, const ViewLight* sun, const ViewCamera& camera)
         {
             binder->shadows = nullptr;
+            if (world.environment().shadowDistance < 0.0f) { return 0; }  // A scene that asks for none gets none, and pays for none.
             std::vector<eng::RenderItem> casters;
             for (std::size_t i = 0; i < items.size(); ++i) { if (casts[i] != 0) { casters.push_back(items[i]); } }
             if (sun == nullptr || casters.empty() || shadowsUnavailable) { return 0; }
@@ -1493,7 +1529,9 @@ namespace CNA::Gameplay
 
     void SceneRenderer::prepare(const World& world, const ViewCamera& camera)
     {
+        const auto began = std::chrono::steady_clock::now();
         impl_->collect(world, camera);
+        const auto collected = std::chrono::steady_clock::now();
         std::vector<ViewLight> lights = collectLights(world);
         std::erase_if(lights, [&](ViewLight& light) {
             if (!(light.drawDistance > 0.0f) || camera.orthographic || light.kind == LightKind::Directional) { return false; }
@@ -1515,10 +1553,79 @@ namespace CNA::Gameplay
             impl_->binder->setEnvironment({});
             sun = nullptr;
         }
+        const auto lit = std::chrono::steady_clock::now();
         impl_->drawShadows(world, sun, camera);
+        const auto ms = [](auto span) { return std::chrono::duration<double, std::milli>(span).count(); };
+        impl_->spent = {ms(collected - began), ms(lit - collected), ms(std::chrono::steady_clock::now() - lit)};
     }
 
-    SceneRenderStats SceneRenderer::draw(const World& world, const ViewCamera& camera)
+    std::string SceneRenderer::heaviest(std::size_t count, bool byDraws) const
+    {
+        const Impl& self = *impl_;
+        std::unordered_map<const void*, std::string> names;
+        for (const auto& [id, model] : self.models)
+        {
+            if (!model) { continue; }
+            const Studio::AssetRecord* record = self.assets.find(id);
+            const std::string name = record != nullptr ? record->sourcePath : id.toString();
+            for (const auto& part : model->parts)
+            {
+                names[&part.mesh] = name;
+                if (part.pieces) { for (const auto& piece : *part.pieces) { names[&piece.mesh] = name; } }
+            }
+        }
+        std::map<std::string, std::pair<int, int>> cost;
+        for (const eng::RenderItem& item : self.seen)
+        {
+            const int times = item.instances != nullptr ? static_cast<int>(item.instances->Count()) : 1;
+            const auto named = names.find(item.mesh);
+            auto& [triangles, draws] = cost[named != names.end() ? named->second : std::string{"(shapes and what is bent)"}];
+            triangles += static_cast<int>(item.mesh->PrimitiveCount()) * times;
+            ++draws;
+        }
+        std::vector<std::pair<std::string, std::pair<int, int>>> sorted{cost.begin(), cost.end()};
+        std::ranges::sort(sorted, [byDraws](const auto& a, const auto& b) { return byDraws ? a.second.second > b.second.second : a.second.first > b.second.first; });
+        std::string out;
+        for (std::size_t i = 0; i < sorted.size() && i < count; ++i) { out += (i > 0 ? "; " : "") + sorted[i].first + " " + std::to_string(sorted[i].second.first) + " in " + std::to_string(sorted[i].second.second); }
+        return out;
+    }
+
+    void SceneRenderer::drawInterface(const World& world)
+    {
+        Impl& self = *impl_;
+        const auto& viewport = self.device.getViewportProperty();
+        const float aspect = static_cast<float>(viewport.getWidthProperty()) / static_cast<float>(std::max(viewport.getHeightProperty(), 1));
+        (void)self.drawSprites(screenQuads(world, aspect, textureSizes(), texts()), screenCamera(aspect));
+    }
+
+    void SceneRenderer::stretch(gfx::Texture2D& picture)
+    {
+        Impl& self = *impl_;
+        gfx::GraphicsDevice& device = self.device;
+        device.setBlendStateProperty(gfx::BlendState::Opaque);
+        device.setDepthStencilStateProperty(gfx::DepthStencilState::None);
+        device.setRasterizerStateProperty(gfx::RasterizerState::CullNone);
+        device.getSamplerStatesProperty()[0] = gfx::SamplerState::LinearClamp;
+        self.spriteEffect->setWorldProperty(xna::Matrix::getIdentityProperty());
+        self.spriteEffect->setViewProperty(xna::Matrix::getIdentityProperty());
+        self.spriteEffect->setProjectionProperty(xna::Matrix::getIdentityProperty());
+        self.spriteEffect->setLightingEnabledProperty(false);
+        self.spriteEffect->setVertexColorEnabledProperty(true);
+        self.spriteEffect->setTextureEnabledProperty(true);
+        self.spriteEffect->setTextureProperty(&picture);
+        // The corners of the window as the device has them, and those of the picture: its top is at the top.
+        const std::array<std::pair<xna::Vector3, xna::Vector2>, 4> corners{{{{-1.0f, 1.0f, 0.0f}, {0.0f, 0.0f}}, {{1.0f, 1.0f, 0.0f}, {1.0f, 0.0f}}, {{1.0f, -1.0f, 0.0f}, {1.0f, 1.0f}}, {{-1.0f, -1.0f, 0.0f}, {0.0f, 1.0f}}}};
+        self.spriteVertices.clear();
+        for (const std::size_t corner : {0u, 1u, 2u, 0u, 2u, 3u}) { self.spriteVertices.emplace_back(corners[corner].first, xna::Color(255, 255, 255, 255), corners[corner].second); }
+        auto& passes = self.spriteEffect->getCurrentTechniqueProperty()->getPassesProperty();
+        for (int pass = 0; pass < passes.getCountProperty(); ++pass)
+        {
+            passes[pass]->Apply();
+            device.DrawUserPrimitives(gfx::PrimitiveType::TriangleList, self.spriteVertices, 0, 2);
+        }
+    }
+
+    SceneRenderStats SceneRenderer::draw(const World& world, const ViewCamera& camera, bool interface)
     {
         Impl& self = *impl_;
         SceneRenderStats stats;
@@ -1550,7 +1657,7 @@ namespace CNA::Gameplay
 
         const auto& viewport = self.device.getViewportProperty();
         const float aspect = static_cast<float>(viewport.getWidthProperty()) / static_cast<float>(std::max(viewport.getHeightProperty(), 1));
-        const std::vector<SpriteQuad> quads = spriteQuads(world, textureSizes(), texts()), over = screenQuads(world, aspect, textureSizes(), texts());
+        const std::vector<SpriteQuad> quads = spriteQuads(world, textureSizes(), texts()), over = interface ? screenQuads(world, aspect, textureSizes(), texts()) : std::vector<SpriteQuad>{};
         world.each<Text>([&](const Text& text) { if (!text.font.isSet()) { self.problem("the text of '" + text.entity().name() + "' has no font"); } });
         int spriteCalls = 0;
         self.forward.AddPass(eng::PassPoint::AfterTransparent, "sprites", [&](gfx::GraphicsDevice&, const eng::Camera&, eng::RenderStatistics&) {
@@ -1573,6 +1680,9 @@ namespace CNA::Gameplay
         stats.drawCalls = static_cast<int>(self.seen.size()) + spriteCalls + skyCalls;
         stats.lights = static_cast<int>(collectLights(world).size());
         stats.shadowCasters = self.binder->shadows != nullptr ? self.shadowMap->CastersDrawn() : 0;
+        stats.collecting = self.spent[0];
+        stats.lighting = self.spent[1];
+        stats.shadowing = self.spent[2];
         return stats;
     }
 
@@ -1584,6 +1694,8 @@ namespace CNA::Gameplay
         impl_->reported.clear();
         // Materials and models hold others by reference, so they go whatever changed.
         impl_->materials.clear();
+        impl_->kept.clear();
+        impl_->seen.clear();  // What was found for the last picture points at them.
         impl_->skySources.clear();
         // Costly, and not to be made again at every step of a drag at some material's roughness.
         if (impl_->surroundings && (!asset.isValid() || asset == impl_->surroundings->map || asset == impl_->surroundings->panorama)) { impl_->surroundings.reset(); }
