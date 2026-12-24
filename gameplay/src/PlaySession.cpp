@@ -170,6 +170,9 @@ namespace CNA::Gameplay
         world_->setCurtain(fade_->opens ? 1.0f - share : share);
         if (share < 1.0f) { return; }
         if (fade_->opens) { fade_.reset(); return; }
+        // One picture is shown with the curtain closed before the scene is read: that is the picture that stays on the
+        // window while the reading lasts, with whatever the game has put over the curtain.
+        if (!fade_->closed) { fade_->closed = true; return; }
         go(fade_->scene);
         fade_->opens = true;
         fade_->passed = 0.0f;

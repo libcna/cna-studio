@@ -127,8 +127,27 @@ namespace CNA::Gameplay
         const float aspect = aspectRatio > 0.0f ? aspectRatio : 1.0f;
         Canvas canvas{quads, {OnScreen::kScreenHeight * aspect * 0.5f, OnScreen::kScreenHeight * 0.5f}, sizes, texts, nullptr, {}};
         const Ui& ui = world.ui();
-        for (const UiPlace& place : placeUi(world, aspect))
+        const std::vector<UiPlace> places = placeUi(world, aspect);
+        // Whether an element, or one it is in, is to be seen over the curtain.
+        const auto over = [](const Entity& entity) {
+            for (const Entity* at = &entity; at != nullptr; at = at->parent())
+            {
+                if (const UiElement* element = at->get<UiElement>(); element != nullptr && element->overCurtain) { return true; }
+            }
+            return false;
+        };
+        // Twice through what is placed: first what the curtain covers, then the curtain, then what lies over it.
+        for (int pass = 0; pass < 2; ++pass)
         {
+        if (pass == 1 && world.curtain() > 0.0f)
+        {
+            canvas.entity = nullptr;
+            canvas.seen = {0.0f, 0.0f, OnScreen::kScreenHeight * aspect, OnScreen::kScreenHeight};
+            canvas.add(canvas.seen, {0, 0, 0, static_cast<std::uint8_t>(std::lround(std::min(world.curtain(), 1.0f) * 255.0f))});
+        }
+        for (const UiPlace& place : places)
+        {
+            if (over(*place.entity) != (pass == 1)) { continue; }
             const Entity& entity = *place.entity;
             canvas.entity = place.entity;
             canvas.seen = place.seen;
@@ -215,11 +234,6 @@ namespace CNA::Gameplay
             else if (text != nullptr) { canvas.words(*text, text->text, forText, text->color); }
             if (button != nullptr && image == nullptr && focused) { canvas.frame(place.box, 2.0f, kFocus); }
         }
-        if (world.curtain() > 0.0f)
-        {
-            canvas.entity = nullptr;
-            canvas.seen = {0.0f, 0.0f, OnScreen::kScreenHeight * aspect, OnScreen::kScreenHeight};
-            canvas.add(canvas.seen, {0, 0, 0, static_cast<std::uint8_t>(std::lround(std::min(world.curtain(), 1.0f) * 255.0f))});
         }
         return quads;
     }

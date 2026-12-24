@@ -41,6 +41,10 @@ namespace CNA::Gameplay
         Vector2 margin;                       ///< but for so much on either side.
         /** @brief Has the keys and the gamepad when it appears. Until something has them, they stay the game's. */
         bool focused = false;
+        /** @brief Drawn over the curtain, it and what is in it: what is to be read while the picture is dark, as the
+            word a game shows while its next scene is read. A scene is read with the curtain closed, and the last
+            picture stays on the window for as long as that takes. */
+        bool overCurtain = false;
     };
 
     enum class UiDirection { Column, Row, Grid };

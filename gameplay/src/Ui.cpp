@@ -22,6 +22,7 @@ namespace CNA::Gameplay
         type.enumField("stretch", &UiElement::stretch, {{"None", UiStretch::None}, {"Width", UiStretch::Width}, {"Height", UiStretch::Height}, {"Both", UiStretch::Both}});
         type.field("margin", &UiElement::margin);
         type.field("focused", &UiElement::focused);
+        type.field("overCurtain", &UiElement::overCurtain).label("Over Curtain").tooltip("Drawn over the dark the picture fades to: what is read while a scene is loaded.");
     }
 
     void UiLayout::describe(ComponentType<UiLayout>& type)

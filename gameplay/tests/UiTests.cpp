@@ -409,3 +409,21 @@ CNA_STUDIO_TEST(UiIsDrawnInItsBoxesAndCutWhereItScrolls)
     CNA_STUDIO_EXPECT(std::fabs(rows[0].corners[1].x - rows[0].corners[0].x - 100.0f) < 0.01f && std::fabs(rows[1].corners[0].y - rows[1].corners[3].y - 10.0f) < 0.01f);
     fs::remove_all(root);
 }
+
+CNA_STUDIO_TEST(WhatIsOverTheCurtainIsDrawnAfterIt)
+{
+    // The curtain is the dark a picture fades to. An element that is to be read while it is dark, and what is in such
+    // an element, comes after it; everything else before it.
+    const TextLayoutProvider texts = [](const Text&) { return TextLayout{}; };
+    const TextureSizeProvider sizes = [](const Uuid&) { return Vector2{30.0f, 30.0f}; };
+    Stage stage;
+    UiImage& under = stage.make<UiImage>("Under", stage.menu, {300.0f, 100.0f});
+    UiImage& word = stage.make<UiImage>("Word", stage.menu, {100.0f, 40.0f});
+    word.entity().get<UiElement>()->overCurtain = true;
+    UiImage& inside = stage.make<UiImage>("Inside", word.entity(), {20.0f, 20.0f});
+    CNA_STUDIO_EXPECT_EQ(uiQuads(stage.world, kAspect, sizes, texts).size(), std::size_t{3});
+    stage.world.setCurtain(1.0f);
+    const auto quads = uiQuads(stage.world, kAspect, sizes, texts);
+    CNA_STUDIO_EXPECT_EQ(quads.size(), std::size_t{4});
+    CNA_STUDIO_EXPECT(quads[0].entity == &under.entity() && quads[1].entity == nullptr && quads[2].entity == &word.entity() && quads[3].entity == &inside.entity());
+}

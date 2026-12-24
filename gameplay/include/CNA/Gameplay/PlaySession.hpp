@@ -76,7 +76,7 @@ namespace CNA::Gameplay
         std::filesystem::path saveDirectory_;
         std::shared_ptr<Progress> progress_ = std::make_shared<Progress>();
         std::shared_ptr<Progress> settings_ = std::make_shared<Progress>();
-        struct Fade { std::string scene; float seconds = 0.0f; float passed = 0.0f; bool opens = false; };
+        struct Fade { std::string scene; float seconds = 0.0f; float passed = 0.0f; bool opens = false; bool closed = false; };
         std::optional<Fade> fade_;
         bool paused_ = false;
         int pendingSteps_ = 0;
