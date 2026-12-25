@@ -414,6 +414,9 @@ if(CNA_STUDIO_WITH_CNA AND UNIX)
     set_tests_properties(CnaGameSdkInstalls PROPERTIES
         FIXTURES_SETUP cna-game-sdk RESOURCE_LOCK cna-studio-heavy-build TIMEOUT 1800)
 
+    add_test(NAME CnaGameSdkHeaders COMMAND "${CMAKE_COMMAND}" "-DSCRIPT=${CMAKE_SOURCE_DIR}/gameplay/cmake/SdkHeaders.cmake"
+        "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/sdk-headers" -P "${CMAKE_CURRENT_SOURCE_DIR}/SdkHeadersTest.cmake")
+
     add_executable(cna-studio-game-e2e GameWorkflowE2E.cpp)
     target_link_libraries(cna-studio-game-e2e PRIVATE cna-studio-context cna-studio-settings)
     add_test(NAME CnaStudioGameWorkflow

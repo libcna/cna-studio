@@ -114,6 +114,9 @@ CNA Studio 2 is an environment for making whole games, with an editor of its own
 
 ### Fixed
 
+- **A game crashed after its SDK was made again.** The headers of an SDK keep the dates of their sources, which may be
+  older than the game's last build: then nothing was compiled, and old code ran with new libraries. The SDK now says which
+  headers it has, and with others a game is compiled again whatever their dates.
 - **Glass showed a white disc where one stands right before it.** The table of what a surface reflects is read with
   wrapping, so what is seen squarely took half of what is seen edge on.
 - **A project that was copied or moved is built where it is now.** It brought its build directory along, CMake refused

@@ -166,6 +166,7 @@ if(CNA_STUDIO_WITH_CNA)
     set(CNA_STUDIO_SDK_DIR "${CMAKE_BINARY_DIR}/sdk" CACHE PATH "Where cna-game-sdk installs the SDK")
     add_custom_target(cna-game-sdk
         COMMAND "${CMAKE_COMMAND}" --install "${CMAKE_BINARY_DIR}" --prefix "${CNA_STUDIO_SDK_DIR}" > "${CMAKE_BINARY_DIR}/sdk-install.log"
+        COMMAND "${CMAKE_COMMAND}" "-DSDK=${CNA_STUDIO_SDK_DIR}" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/SdkHeaders.cmake"
         DEPENDS cna_cpp_sdk cna-gameplay cna_engine_core cna_engine_graphics cna_engine_app cna_engine_audio cna_engine_ui cna_engine_enhanced
         COMMENT "Installing the game SDK into ${CNA_STUDIO_SDK_DIR}"
         VERBATIM)
