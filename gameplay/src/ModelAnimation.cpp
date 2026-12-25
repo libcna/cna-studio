@@ -138,6 +138,12 @@ namespace CNA::Gameplay
         turned_[joint] = by;
     }
 
+    void ModelAnimation::moveJoint(const std::string& joint, const Vector3& by)
+    {
+        if (std::fabs(by.x) + std::fabs(by.y) + std::fabs(by.z) < 1.0e-6f) { moved_.erase(joint); return; }
+        moved_[joint] = by;
+    }
+
     void ModelAnimation::advance(float seconds)
     {
         const Studio::MeshData* from = model();
@@ -199,20 +205,25 @@ namespace CNA::Gameplay
             return false;
         });
         places_ = pose.places(*from);
-        std::erase_if(turned_, [&](const auto& one) {
+        const auto unknown = [&](const auto& one, const char* what) {
             if (std::ranges::contains(from->nodes, one.first, &Studio::ModelNode::name)) { return false; }
-            world().log(LogLevel::Warning, "the model of '" + entity().name() + "' has no joint '" + one.first + "' to turn");
+            world().log(LogLevel::Warning, "the model of '" + entity().name() + "' has no joint '" + one.first + "' to " + what);
             return true;
-        });
-        if (!turned_.empty())
+        };
+        std::erase_if(turned_, [&](const auto& one) { return unknown(one, "turn"); });
+        std::erase_if(moved_, [&](const auto& one) { return unknown(one, "move"); });
+        if (!turned_.empty() || !moved_.empty())
         {
             // A joint comes before what is below it, so when one is reached all above it have been turned already.
             for (std::size_t i = 0; i < places_.size(); ++i)
             {
                 const auto asked = turned_.find(from->nodes[i].name);
-                if (asked == turned_.end()) { continue; }
+                const auto shifted = moved_.find(from->nodes[i].name);
+                if (asked == turned_.end() && shifted == moved_.end()) { continue; }
                 const Vector3 at{places_[i].m41, places_[i].m42, places_[i].m43};
-                const Matrix turn = Studio::multiply(Studio::multiply(Studio::createTranslation(at * -1.0f), Studio::createFromQuaternion(asked->second)), Studio::createTranslation(at));
+                const Vector3 to = shifted == moved_.end() ? at : at + shifted->second;
+                const Quaternion by = asked == turned_.end() ? Quaternion{} : asked->second;
+                const Matrix turn = Studio::multiply(Studio::multiply(Studio::createTranslation(at * -1.0f), Studio::createFromQuaternion(by)), Studio::createTranslation(to));
                 std::vector<bool> below(places_.size(), false);
                 for (std::size_t k = i; k < places_.size(); ++k)
                 {

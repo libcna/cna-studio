@@ -60,7 +60,7 @@ CNA Studio 2 is an environment for making whole games, with an editor of its own
   drawn with as many as the scene's **Lamps per Surface**; they were the first of the scene's list, and are now those
   nearest to whoever looks.
 - **A joint turned by the game**: `ModelAnimation::turnJoint` turns a joint and all below it on top of whatever
-  plays, for a head that looks at somebody.
+  plays, for a head that looks at somebody. `ModelAnimation::moveJoint` moves one likewise, for a body that falls.
 - **A game takes less memory**: CNA's copies of every picture and mesh, kept for a graphics card that loses them, are
   kept only on Windows, where Direct3D 9 does; and the points of a model's part that neither bends nor changes its
   form are let go once they are on the card.

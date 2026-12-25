@@ -146,6 +146,13 @@ namespace CNA::Gameplay
          * it go. Of two joints of which one is below the other, the lower one turns with the upper one and then by its own.
          */
         void turnJoint(const std::string& joint, const Quaternion& by);
+        /**
+         * @brief Moves a joint, and with it all below, by so much on top of whatever plays and of how it is turned: the
+         * hips of somebody who falls, while the entity stays on the ground.
+         *
+         * Along the axes of the model's file and in its measure. It stays so until it is moved otherwise; nought lets it go.
+         */
+        void moveJoint(const std::string& joint, const Vector3& by);
 
         /**
          * @brief Gives the model so much of one of its shapes (a glTF morph target): 0 none, 1 all of it.
@@ -182,6 +189,7 @@ namespace CNA::Gameplay
         std::vector<Over> over_;
         std::map<std::string, float> set_;
         std::map<std::string, Quaternion> turned_;  ///< By the joint's name: see `turnJoint`.
+        std::map<std::string, Vector3> moved_;      ///< Likewise: see `moveJoint`.
         std::vector<Matrix> places_;
         std::vector<std::vector<float>> weights_;
     };

@@ -301,4 +301,20 @@ CNA_STUDIO_TEST(AJointIsTurnedOnTopOfWhatPlays)
     world.advance(0.0f);
     CNA_STUDIO_EXPECT(near(animation.joint("Block")->position, block, 1e-3f));
     CNA_STUDIO_EXPECT(said.size() == 1 && said[0].find("'Nose'") != std::string::npos);
+    // Moved, a joint takes along what is below it and leaves what is above; turned as well, it turns about where it is now.
+    animation.moveJoint("Tip", {0.0f, 0.25f, 0.5f});
+    world.advance(0.0f);
+    CNA_STUDIO_EXPECT(near(animation.joint("Root")->position, root, 1e-3f));
+    CNA_STUDIO_EXPECT(near(animation.joint("Tip")->position, tip + Vector3{0.0f, 0.25f, 0.5f}, 1e-3f) && near(animation.joint("Block")->position, block + Vector3{0.0f, 0.25f, 0.5f}, 1e-3f));
+    animation.turnJoint("Tip", quarter);
+    world.advance(0.0f);
+    CNA_STUDIO_EXPECT(near(animation.joint("Tip")->position, tip + Vector3{0.0f, 0.25f, 0.5f}, 1e-3f));
+    CNA_STUDIO_EXPECT(near(animation.joint("Block")->position - animation.joint("Tip")->position, aside, 1e-3f));
+    animation.turnJoint("Tip", Quaternion{});
+    animation.moveJoint("Tip", {});
+    animation.moveJoint("Ear", {1.0f, 0.0f, 0.0f});
+    world.advance(0.0f);
+    world.advance(0.0f);
+    CNA_STUDIO_EXPECT(near(animation.joint("Block")->position, block, 1e-3f));
+    CNA_STUDIO_EXPECT(said.size() == 2 && said[1].find("no joint 'Ear' to move") != std::string::npos);
 }
