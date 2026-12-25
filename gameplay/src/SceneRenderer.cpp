@@ -1809,8 +1809,7 @@ namespace CNA::Gameplay
             if (binder->haze.share > 0.0f)
             {
                 measureSky();
-                const float brightness = std::pow(sky.intensity, 1.0f / 2.2f);  // As drawSky() has it.
-                for (std::size_t i = 0; i < skyRound.size(); ++i) { binder->haze.round[i] = {std::min(skyRound[i].X * brightness, 1.0f), std::min(skyRound[i].Y * brightness, 1.0f), std::min(skyRound[i].Z * brightness, 1.0f)}; }
+                for (std::size_t i = 0; i < skyRound.size(); ++i) { binder->haze.round[i] = skyRound[i] * skyBrightness(); }
                 const Vector3 middle = rotate(toRender(world, axisAngle({0.0f, 1.0f, 0.0f}, sky.yaw)), {0.0f, 0.0f, -1.0f});
                 binder->haze.turned = std::atan2(middle.x, -middle.z);
             }
@@ -1863,6 +1862,14 @@ namespace CNA::Gameplay
             }
         }
 
+        /**
+         * @brief How bright the sky is seen, as a share of its picture's own brightness.
+         *
+         * The picture is encoded and the light is not: twice the light is not twice the number. And it is never brighter than
+         * it was taken: an intensity over one is more light for the scene, and clouds that are white already would only be lost.
+         */
+        [[nodiscard]] float skyBrightness() const { return std::min(std::pow(sky.intensity, 1.0f / 2.2f), 1.0f); }
+
         /** @brief The panorama on the inside of a sphere round the camera, behind everything. @return Draw calls. */
         int drawSky(const World& world, const ViewCamera& camera)
         {
@@ -1912,8 +1919,7 @@ namespace CNA::Gameplay
             spriteEffect->setVertexColorEnabledProperty(false);
             spriteEffect->setTextureEnabledProperty(true);
             spriteEffect->setTextureProperty(picture);
-            // The picture is encoded and the light is not: twice the light is not twice the number.
-            const float brightness = std::pow(sky.intensity, 1.0f / 2.2f);
+            const float brightness = skyBrightness();
             spriteEffect->setDiffuseColorProperty({brightness, brightness, brightness});
             spriteEffect->getCurrentTechniqueProperty()->getPassesProperty()[0]->Apply();
             device.DrawUserPrimitives(gfx::PrimitiveType::TriangleList, dome, 0, static_cast<int>(dome.size() / 3));

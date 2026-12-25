@@ -442,6 +442,16 @@ int main(int argc, char** argv)
         expect(reddened.r > 200 && reddened.b < 5, "or that of the sky behind what fades: " + tell(reddened));
         expect(half1.r > 100 && half1.r < reddened.r - 20 && half1.b > 100 && half1.b < plain.b - 20, "or something of both: " + tell(half1));
         expect(greened.g > 200 && greened.r < 60, "and it turns with the sky: " + tell(greened));
+        // What has faded wholly cannot be told from the sky, however bright or dim the scene has that.
+        const std::string even = environmentMap(columns([](int) { return Rgb{120, 130, 140}; }));
+        for (const std::string intensity : {"0.4", "1", "1.8"})
+        {
+            const std::string lit = ",\"environmentIntensity\":" + intensity;
+            const auto gone = entity(triple(0, 0, -95), kUpright, triple(16, 40, 16), "\"CNA.MeshRenderer\":{\"shape\":\"Box\",\"color\":[0,0,0,255]}");
+            const Rgb seen = pixel(draw("fog-against-" + intensity, true, perspective(), 2, under(even, lit)), 80, 60),
+                      lost = pixel(draw("fog-lost-" + intensity, true, perspective() + gone, 2, under(even, lit + ",\"fogEnabled\":true,\"fogStart\":10,\"fogEnd\":50,\"fogFromSky\":1")), 80, 60);
+            expect(std::abs(seen.r - lost.r) < 5 && std::abs(seen.g - lost.g) < 5 && std::abs(seen.b - lost.b) < 5, "what has faded is as bright as the sky at an intensity of " + intensity + ": " + tell(seen) + " and " + tell(lost));
+        }
     }
 
     // In a scene of Studio 1.0 what is up in the panorama is up in the picture as well.
