@@ -24,6 +24,7 @@
 #include "CnaEngine/Graphics/ShadowMap.hpp"
 #include "Microsoft/Xna/Framework/Graphics/DynamicVertexBuffer.hpp"
 #include "Microsoft/Xna/Framework/Graphics/PunctualLightEXT.hpp"
+#include "Microsoft/Xna/Framework/Graphics/RenderTarget2D.hpp"
 #include "Microsoft/Xna/Framework/Graphics/SamplerState.hpp"
 #include "Microsoft/Xna/Framework/Graphics/SkinnedPbrEffect.hpp"
 #include "Microsoft/Xna/Framework/Graphics/TextureCube.hpp"
@@ -193,6 +194,9 @@ namespace CNA::Gameplay
             CnaEngine::Enhanced::PbrMaterialBinder inner_;
         };
 
+        /** @brief How far from the eye a thing is still mirrored in wet ground. */
+        constexpr float kMirrored = 150.0f;
+
         /** @brief Fewer of one kind than this are drawn one by one: a stream of places costs as much as a few draws. */
         constexpr std::size_t kFewInstances = 4;
     }
@@ -232,6 +236,7 @@ namespace CNA::Gameplay
             std::size_t source = 0;  ///< Of the model's parts.
             std::optional<std::vector<SkinnedPiece>> pieces;  ///< Made when it is first animated.
             std::unique_ptr<Shapeable> shapeable;             ///< Of a part without a skin.
+            bool lies = false;  ///< Whether nearly all of it looks up, as a street does: rain stays on it.
         };
         struct Model
         {
@@ -248,9 +253,25 @@ namespace CNA::Gameplay
         eng::ForwardRenderer forward;
         MeshView meshView = MeshView::Picture;
         float glow = 1.0f;  ///< Of the scene.
+        float wetness = 0.0f;  ///< Of the scene.
         std::shared_ptr<SceneBinder> binder;
         std::unique_ptr<eng::ShadowMap> shadowMap;
         bool shadowsUnavailable = false;
+
+        /** @brief What wet ground mirrors: the scene as seen from as far under the ground as the eye is above it. */
+        struct Mirror
+        {
+            std::unique_ptr<gfx::RenderTarget2D> sharp;  ///< Turned about, left for right: so it is seen by a camera like any other.
+            std::unique_ptr<gfx::RenderTarget2D> soft;   ///< As it is laid over the picture: drawn out up and down, and strongest where water stands.
+            std::unique_ptr<gfx::Texture2D> puddles;     ///< Where water stands, over and over: white, and grey where there is less.
+            std::vector<gfx::VertexPositionColorTexture> sheet;
+            float height = 0.0f;
+            bool ready = false;  ///< For the picture that is drawn next.
+            bool refused = false;
+        };
+        Mirror mirror;
+        bool reflections = true;
+        std::vector<std::size_t> ground;  ///< Which of the items are wet ground, level and flat.
 
         std::unordered_map<Uuid, std::unique_ptr<gfx::Texture2D>> textures;  ///< Null: tried and failed.
         std::map<std::pair<gfx::TextureAddressMode, gfx::TextureFilter>, gfx::SamplerState> samplers;
@@ -318,18 +339,19 @@ namespace CNA::Gameplay
             frame. They are as good as what they were made of, so they go whenever anything is read anew. */
         struct SurfaceKey
         {
-            const void* source; int part; bool mirrored;
+            const void* source; int part; bool mirrored, wet;
             bool operator==(const SurfaceKey&) const = default;
         };
         struct SurfaceKeyHash
         {
-            std::size_t operator()(const SurfaceKey& key) const { return std::hash<const void*>{}(key.source) * 31u + static_cast<std::size_t>(key.part + 2) * 2u + (key.mirrored ? 1u : 0u); }
+            std::size_t operator()(const SurfaceKey& key) const { return std::hash<const void*>{}(key.source) * 31u + static_cast<std::size_t>(key.part + 2) * 4u + (key.mirrored ? 1u : 0u) + (key.wet ? 2u : 0u); }
         };
         Uuid skyAverageOf;                 ///< The sky's picture whose middling colour is known.
         xna::Vector3 skyAverage{};         ///< And that colour, linear.
         std::vector<float> nearEye;  ///< For each lamp of this frame, how much it counts for being near the eye: see `see`.
         std::unordered_map<SurfaceKey, std::unique_ptr<eng::Material>, SurfaceKeyHash> kept;
         float keptGlow = -1.0f;                    ///< The scene's glow the kept ones were made with.
+        float keptWetness = 0.0f;                  ///< And its wetness.
         MeshView keptView = MeshView::Picture;     ///< And the view.
         std::vector<std::unique_ptr<eng::Material>> frameMaterials;
         std::size_t usedMaterials = 0;
@@ -656,7 +678,8 @@ namespace CNA::Gameplay
                 try
                 {
                     eng::MeshData data = prepare(part, true);
-                    made->parts.push_back({eng::GpuMesh::Upload(device, data, layoutOf(data)), part.name, part.materialIndex, static_cast<std::size_t>(&part - imported.mesh.parts.data()), {}, {}});
+                    const bool lies = looksUp(data);
+                    made->parts.push_back({eng::GpuMesh::Upload(device, data, layoutOf(data)), part.name, part.materialIndex, static_cast<std::size_t>(&part - imported.mesh.parts.data()), {}, {}, lies});
                     Box box{part.vertices.front().position, part.vertices.front().position};
                     for (const Studio::MeshVertex& vertex : part.vertices)
                     {
@@ -857,18 +880,45 @@ namespace CNA::Gameplay
             boxes.push_back(box);
         }
 
+        /** @brief Whether nearly all of @p mesh looks up, by its area. */
+        [[nodiscard]] static bool looksUp(const eng::MeshData& mesh)
+        {
+            if (mesh.normals.size() != mesh.positions.size()) { return false; }
+            float up = 0.0f, all = 0.0f;
+            for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3)
+            {
+                const std::size_t a = mesh.indices[i], b = mesh.indices[i + 1], c = mesh.indices[i + 2];
+                const xna::Vector3 one = mesh.positions[b] - mesh.positions[a], other = mesh.positions[c] - mesh.positions[a];
+                const float area = xna::Vector3::Cross(one, other).Length();
+                all += area;
+                if (mesh.normals[a].Y + mesh.normals[b].Y + mesh.normals[c].Y > 2.1f) { up += area; }
+            }
+            return all > 0.0f && up > 0.7f * all;
+        }
+
+        /** @brief What water does to a surface: it fills what is rough about it and lets less light out again. */
+        void moisten(eng::Material& surface) const
+        {
+            surface.diffuseColor = surface.diffuseColor * (1.0f - 0.38f * wetness);
+            // What reflects nothing dry, as leaves and earth in a painted picture, is only darker.
+            if (surface.specularFactor <= 0.0f || surface.roughness >= kNoReflection) { return; }
+            surface.roughness = std::max(surface.roughness * (1.0f - 0.7f * wetness), kSmoothestReflection);
+            surface.normalScale *= 1.0f - 0.55f * wetness;
+        }
+
         /** @brief A material as @p fill makes it, or the one that was made of the same @p source for an item before. */
         template <typename Fill>
-        eng::Material& surfaceOf(const void* source, int part, const Matrix& matrix, Fill&& fill)
+        eng::Material& surfaceOf(const void* source, int part, const Matrix& matrix, bool wet, Fill&& fill)
         {
             const bool mirrored = determinant3(matrix) < 0.0f;
-            std::unique_ptr<eng::Material>* known = source != nullptr ? &kept[{source, part, mirrored}] : nullptr;
+            std::unique_ptr<eng::Material>* known = source != nullptr ? &kept[{source, part, mirrored, wet}] : nullptr;
             if (known != nullptr && *known != nullptr) { return **known; }
             // One of a source is kept for the frames to come; one of no source is this item's alone and this frame's.
             if (known != nullptr) { *known = std::make_unique<eng::Material>(); blank(**known); }
             eng::Material& surface = known != nullptr ? **known : newMaterial();
             fill(surface);
             surface.emissiveColor = surface.emissiveColor * glow;
+            if (wet) { moisten(surface); }
             showInstead(surface);
             if (mirrored) { surface.frontFace = eng::FrontFace::Clockwise; }
             return surface;
@@ -935,20 +985,22 @@ namespace CNA::Gameplay
         void collect(const World& world, const ViewCamera& camera)
         {
             glow = std::max(world.environment().glow, 0.0f);
+            wetness = std::clamp(world.environment().wetness, 0.0f, 1.0f);
             items.clear();
             casts.clear();
             boxes.clear();
             options.clear();
             usedLampMaterials = 0;
             lampMaterialOf.clear();
-            if (glow != keptGlow || meshView != keptView) { kept.clear(); keptGlow = glow; keptView = meshView; }
+            ground.clear();
+            if (glow != keptGlow || wetness != keptWetness || meshView != keptView) { kept.clear(); keptGlow = glow; keptWetness = wetness; keptView = meshView; }
             usedMaterials = 0;
             usedPalettes = 0;
             usedPlaces = 0;
             world.each<MeshRenderer>([&](MeshRenderer& renderer) {
                 const Matrix matrix = renderMatrix(renderer.entity());
                 const Studio::MaterialDocument* chosen = material(renderer.material.id);
-                eng::Material& surface = surfaceOf(renderer.color == Color{} ? chosen : nullptr, 0, matrix, [&](eng::Material& made) {
+                eng::Material& surface = surfaceOf(renderer.color == Color{} ? chosen : nullptr, 0, matrix, false, [&](eng::Material& made) {
                     if (chosen != nullptr) { apply(made, *chosen); }
                     const xna::Vector3 tint = toLinear(renderer.color);
                     made.diffuseColor = {made.diffuseColor.X * tint.X, made.diffuseColor.Y * tint.Y, made.diffuseColor.Z * tint.Z};
@@ -1005,7 +1057,7 @@ namespace CNA::Gameplay
                     }
                     const Studio::MaterialDocument* chosen = material(wanted);
                     const bool own = chosen == nullptr && part.material >= 0 && static_cast<std::size_t>(part.material) < shown->source.materials.size();
-                    eng::Material& surface = surfaceOf(chosen != nullptr ? static_cast<const void*>(chosen) : shown, own ? part.material : -1, matrix, [&](eng::Material& made) {
+                    eng::Material& surface = surfaceOf(chosen != nullptr ? static_cast<const void*>(chosen) : shown, own ? part.material : -1, matrix, part.lies && wetness > 0.0f && renderer.getsWet, [&](eng::Material& made) {
                         if (chosen != nullptr) { apply(made, *chosen); }
                         else if (own) { apply(made, *shown, shown->source.materials[static_cast<std::size_t>(part.material)]); }
                     });
@@ -1013,6 +1065,7 @@ namespace CNA::Gameplay
                     const std::vector<float>* weights = moves && !other && source.node >= 0 && !source.shapes.empty() ? &animation->weights()[static_cast<std::size_t>(source.node)] : nullptr;
                     if (moves && addSkinned(*shown, part, surface, matrix, *places, weights, renderer)) { continue; }
                     add(inShape(renderer.entity().id(), part.mesh, part.shapeable.get(), source, weights), surface, moves ? carried(*shown, part, matrix, *places) : matrix, renderer.castShadows, renderer.receiveShadows);
+                    if (part.lies && wetness > 0.0f && renderer.getsWet && !boxes.empty() && boxes.back().high.y - boxes.back().low.y < 0.3f && surface.specularFactor > 0.0f && surface.roughness < kRoughestReflection) { ground.push_back(items.size() - 1); }
                 }
             });
             std::erase_if(shaped, [](const auto& one) { return !one.second.used; });
@@ -1022,8 +1075,10 @@ namespace CNA::Gameplay
          * @brief Finds what of the items is in the picture, and puts those that are the same thing in many places together.
          *
          * An item is the same as another when its mesh, material, shadow and lamp are: the lamp is one for each draw.
+         *
+         * @param above For the picture in wet ground: only what rises over this height, is not far, and is not tiny there.
          */
-        void see(const eng::Camera& view, std::size_t lamps)
+        void see(const eng::Camera& view, std::size_t lamps, const float* above = nullptr)
         {
             seen.clear();
             std::vector<std::pair<float, int>> reaching;
@@ -1045,6 +1100,12 @@ namespace CNA::Gameplay
             for (std::size_t i = 0; i < items.size(); ++i)
             {
                 const eng::RenderItem& item = items[i];
+                if (above != nullptr)
+                {
+                    if (boxes[i].high.y < *above + 0.1f) { continue; }
+                    const float away = length(Vector3{item.bounds.Center.X - eye.X, item.bounds.Center.Y - eye.Y, item.bounds.Center.Z - eye.Z}), size = item.bounds.Radius;
+                    if (away - size > kMirrored || size < away * 0.006f) { continue; }
+                }
                 if (eng::Classify(item, view, everywhere) != eng::Visibility::Visible) { continue; }
                 SceneBinder::ItemOptions& how = options[i];
                 how.light = -1;
@@ -1091,6 +1152,252 @@ namespace CNA::Gameplay
                 all.instances = &set;
                 seen.push_back(all);
             }
+        }
+
+        /** @brief The water that stands on a street after an hour of rain, seventeen metres of it, which go on for ever. */
+        std::unique_ptr<gfx::Texture2D> makePuddles()
+        {
+            constexpr int kSide = 256;
+            // Hills and hollows of three sizes, each repeating with the picture.
+            const auto hollow = [](float x, float y, int cells, std::uint32_t seed) {
+                const auto at = [&](int i, int j) {
+                    std::uint32_t h = static_cast<std::uint32_t>((i % cells + cells) % cells) * 374761393u + static_cast<std::uint32_t>((j % cells + cells) % cells) * 668265263u + seed * 2246822519u;
+                    h = (h ^ (h >> 13)) * 1274126177u;
+                    return static_cast<float>((h ^ (h >> 16)) & 0xffffu) / 65535.0f;
+                };
+                x *= static_cast<float>(cells);
+                y *= static_cast<float>(cells);
+                const int i = static_cast<int>(x), j = static_cast<int>(y);
+                float a = x - static_cast<float>(i), b = y - static_cast<float>(j);
+                a = a * a * (3.0f - 2.0f * a);
+                b = b * b * (3.0f - 2.0f * b);
+                return (at(i, j) * (1.0f - a) + at(i + 1, j) * a) * (1.0f - b) + (at(i, j + 1) * (1.0f - a) + at(i + 1, j + 1) * a) * b;
+            };
+            Studio::StudioDecodedImage image;
+            image.width = image.height = kSide;
+            image.pixels.resize(static_cast<std::size_t>(kSide) * kSide * 4);
+            for (int k = 0; k < kSide * kSide; ++k)
+            {
+                const float x = (static_cast<float>(k % kSide) + 0.5f) / kSide, y = (static_cast<float>(k / kSide) + 0.5f) / kSide;
+                const float deep = 0.6f * hollow(x, y, 5, 1) + 0.28f * hollow(x, y, 13, 2) + 0.12f * hollow(x, y, 41, 3);
+                float water = std::clamp((deep - 0.52f) / 0.1f, 0.0f, 1.0f);
+                water = water * water * (3.0f - 2.0f * water);
+                const auto grey = static_cast<std::uint8_t>(std::lround(255.0f * (0.36f + 0.64f * water)));
+                for (int c = 0; c < 4; ++c) { image.pixels[static_cast<std::size_t>(k) * 4 + static_cast<std::size_t>(c)] = c < 3 ? grey : 255; }
+            }
+            return uploadPicture(std::move(image), true, "puddles");
+        }
+
+        /** @brief Draws @p vertices, in the device's own corners from -1 to 1 unless a camera is given. */
+        void drawPlain(gfx::Texture2D& picture, const std::vector<gfx::VertexPositionColorTexture>& vertices, const ViewCamera* camera = nullptr)
+        {
+            const xna::Matrix still = xna::Matrix::getIdentityProperty();
+            spriteEffect->setWorldProperty(still);
+            spriteEffect->setViewProperty(camera != nullptr ? toXna(camera->view) : still);
+            spriteEffect->setProjectionProperty(camera != nullptr ? toXna(camera->projection) : still);
+            spriteEffect->setLightingEnabledProperty(false);
+            spriteEffect->setVertexColorEnabledProperty(true);
+            spriteEffect->setTextureEnabledProperty(true);
+            spriteEffect->setTextureProperty(&picture);
+            spriteEffect->getCurrentTechniqueProperty()->getPassesProperty()[0]->Apply();
+            device.DrawUserPrimitives(gfx::PrimitiveType::TriangleList, vertices, 0, static_cast<int>(vertices.size() / 3));
+        }
+
+        /** @brief What the wet ground round the camera mirrors, into a picture half as wide and high as the one it is for. */
+        void drawMirror(const ViewCamera& camera)
+        {
+            mirror.ready = false;
+            if (!reflections || ground.empty() || mirror.refused || camera.orthographic || meshView != MeshView::Picture) { return; }
+            // The ground one stands on, or that below; and with it all that is as good as level with it, a street and its pavements.
+            const Vector3 eye = camera.position;
+            constexpr float kNone = -1.0e9f;
+            float under = kNone, near = kNone;
+            for (const std::size_t i : ground)
+            {
+                const Box& box = boxes[i];
+                if (box.high.y > eye.y - 0.15f) { continue; }
+                const float aside = std::max({box.low.x - eye.x, eye.x - box.high.x, box.low.z - eye.z, eye.z - box.high.z});
+                if (aside < 1.0f) { under = std::max(under, box.high.y); }
+                if (aside < 80.0f) { near = std::max(near, box.high.y); }
+            }
+            if (under == kNone) { under = near; }
+            if (under == kNone || eye.y - under > 40.0f) { return; }
+            std::erase_if(ground, [&](std::size_t i) { return std::fabs(boxes[i].high.y - under) > 0.4f; });
+            float low = under, high = under;
+            for (const std::size_t i : ground) { low = std::min(low, boxes[i].high.y); high = std::max(high, boxes[i].high.y); }
+            mirror.height = (low + high) * 0.5f;
+            try
+            {
+                const gfx::Viewport whole = device.getViewportProperty();
+                const int wide = std::clamp(whole.getWidthProperty() / 2, 64, 960), tall = std::clamp(whole.getHeightProperty() / 2, 64, 600);
+                if (!mirror.sharp || mirror.sharp->getWidthProperty() != wide || mirror.sharp->getHeightProperty() != tall)
+                {
+                    mirror.sharp = std::make_unique<gfx::RenderTarget2D>(device, wide, tall, false, gfx::SurfaceFormat::Color, gfx::DepthFormat::Depth24);
+                    mirror.soft = std::make_unique<gfx::RenderTarget2D>(device, wide, tall, false, gfx::SurfaceFormat::Color, gfx::DepthFormat::None);
+                }
+                if (!mirror.puddles) { mirror.puddles = makePuddles(); }
+                if (!mirror.puddles) { mirror.refused = true; return; }
+
+                // The eye under the ground, and left for right: turned over twice, what is drawn has its front in front.
+                xna::Matrix over = xna::Matrix::getIdentityProperty();
+                over.M22 = -1.0f;
+                over.M42 = 2.0f * mirror.height;
+                xna::Matrix projection = toXna(camera.projection);
+                projection.M31 = -projection.M31;
+                eng::Camera view;
+                view.SetPosition({eye.x, 2.0f * mirror.height - eye.y, eye.z});
+                view.SetMatrices(over * toXna(camera.view) * xna::Matrix::CreateScale(-1.0f, 1.0f, 1.0f), projection);
+                device.SetRenderTarget(mirror.sharp.get());
+                device.Clear(xna::Color(0, 0, 0, 255));  // The sky is in the ground already, by its light.
+                queue.Clear();
+                see(view, 1, &mirror.height);
+                for (const eng::RenderItem& item : seen) { queue.Submit(item); }
+                queue.Sort(view.Position());
+                eng::RenderStatistics counted;
+                forward.Render(queue, view, &counted);
+
+                const gfx::BlendState blend = device.getBlendStateProperty();
+                const gfx::DepthStencilState depth = device.getDepthStencilStateProperty();
+                const gfx::RasterizerState rasterizer = device.getRasterizerStateProperty();
+                const gfx::SamplerState sampled = device.getSamplerStatesProperty()[0];
+                device.SetRenderTarget(mirror.soft.get());
+                device.setDepthStencilStateProperty(gfx::DepthStencilState::None);
+                device.setRasterizerStateProperty(gfx::RasterizerState::CullNone);
+                device.getSamplerStatesProperty()[0] = gfx::SamplerState::LinearClamp;
+                // On a street that is not a pane of glass a lamp is a streak: drawn out towards whoever looks.
+                bool first = true;
+                for (const auto& [far, share] : {std::pair{0.0f, 0.2f}, {0.008f, 0.15f}, {-0.008f, 0.15f}, {0.02f, 0.12f}, {-0.02f, 0.12f}, {0.042f, 0.08f}, {-0.042f, 0.08f}, {0.075f, 0.05f}, {-0.075f, 0.05f}})
+                {
+                    device.setBlendStateProperty(first ? gfx::BlendState::Opaque : gfx::BlendState::Additive);
+                    first = false;
+                    const int grey = static_cast<int>(std::lround(share * 255.0f));
+                    mirror.sheet.clear();
+                    for (const auto& [x, y] : {std::pair{-1.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, -1.0f}, {-1.0f, 1.0f}, {1.0f, -1.0f}, {-1.0f, -1.0f}})
+                    {
+                        mirror.sheet.emplace_back(xna::Vector3{x, y, 0.0f}, xna::Color(grey, grey, grey, 255), xna::Vector2{0.5f - x * 0.5f, 0.5f - y * 0.5f + far});
+                    }
+                    drawPlain(*mirror.sharp, mirror.sheet);
+                }
+                // Less of it where no water stands. What was drawn is multiplied by the picture of the puddles, as it lies on the ground.
+                static const gfx::BlendState multiply = [] {
+                    gfx::BlendState made;
+                    made.setColorSourceBlendProperty(gfx::Blend::Zero);
+                    made.setAlphaSourceBlendProperty(gfx::Blend::Zero);
+                    made.setColorDestinationBlendProperty(gfx::Blend::SourceColor);
+                    made.setAlphaDestinationBlendProperty(gfx::Blend::One);
+                    return made;
+                }();
+                device.setBlendStateProperty(multiply);
+                device.getSamplerStatesProperty()[0] = gfx::SamplerState::AnisotropicWrap;
+                mirror.sheet.clear();
+                constexpr float kPuddles = 17.0f;
+                for (const auto& [x, z] : {std::pair{-1.0f, -1.0f}, {1.0f, -1.0f}, {1.0f, 1.0f}, {-1.0f, -1.0f}, {1.0f, 1.0f}, {-1.0f, 1.0f}})
+                {
+                    const float atX = eye.x + x * kMirrored * 1.5f, atZ = eye.z + z * kMirrored * 1.5f;
+                    mirror.sheet.emplace_back(xna::Vector3{atX, mirror.height, atZ}, xna::Color(255, 255, 255, 255), xna::Vector2{atX / kPuddles, atZ / kPuddles});
+                }
+                drawPlain(*mirror.puddles, mirror.sheet, &camera);
+                device.SetRenderTarget(static_cast<gfx::RenderTarget2D*>(nullptr));
+                device.setBlendStateProperty(blend);
+                device.setDepthStencilStateProperty(depth);
+                device.setRasterizerStateProperty(rasterizer);
+                device.getSamplerStatesProperty()[0] = sampled;
+                mirror.ready = true;
+            }
+            catch (const std::exception& error)
+            {
+                mirror.refused = true;
+                device.SetRenderTarget(static_cast<gfx::RenderTarget2D*>(nullptr));
+                problem(std::string{"wet ground mirrors nothing: "} + error.what());
+            }
+        }
+
+        /** @brief Lays what the ground mirrors over the ground, and over nothing else. @return Draw calls. */
+        int layMirror(const eng::Camera& view, const ViewCamera& camera, const Studio::SceneEnvironment& environment)
+        {
+            static const gfx::DepthStencilState mark = [] {
+                gfx::DepthStencilState made;
+                made.setDepthBufferWriteEnableProperty(false);
+                made.setStencilEnableProperty(true);
+                made.setReferenceStencilProperty(1);
+                made.setStencilPassProperty(gfx::StencilOperation::Replace);
+                return made;
+            }();
+            static const gfx::DepthStencilState marked = [] {
+                gfx::DepthStencilState made;
+                made.setDepthBufferEnableProperty(false);
+                made.setDepthBufferWriteEnableProperty(false);
+                made.setStencilEnableProperty(true);
+                made.setReferenceStencilProperty(1);
+                made.setStencilFunctionProperty(gfx::CompareFunction::Equal);
+                return made;
+            }();
+            static const gfx::BlendState unseen = [] {
+                gfx::BlendState made;
+                made.setColorWriteChannelsProperty(gfx::ColorWriteChannels::None);
+                return made;
+            }();
+            // Drawn by another effect, the same surface has another last digit of the depth.
+            static const gfx::RasterizerState nearer = [] {
+                gfx::RasterizerState made;
+                made.setCullModeProperty(gfx::CullMode::None);
+                made.setDepthBiasProperty(-4.0e-6f);
+                made.setSlopeScaleDepthBiasProperty(-0.5f);
+                return made;
+            }();
+            int calls = 0;
+            device.setBlendStateProperty(unseen);
+            device.setDepthStencilStateProperty(mark);
+            device.setRasterizerStateProperty(nearer);
+            spriteEffect->setViewProperty(view.View());
+            spriteEffect->setProjectionProperty(view.Projection());
+            spriteEffect->setLightingEnabledProperty(false);
+            spriteEffect->setVertexColorEnabledProperty(false);
+            spriteEffect->setTextureEnabledProperty(false);
+            const eng::VisibilitySettings everywhere;
+            for (const std::size_t i : ground)
+            {
+                if (i >= items.size() || eng::Classify(items[i], view, everywhere) != eng::Visibility::Visible) { continue; }
+                spriteEffect->setWorldProperty(items[i].world);
+                spriteEffect->getCurrentTechniqueProperty()->getPassesProperty()[0]->Apply();
+                items[i].mesh->Draw(device);
+                ++calls;
+            }
+            if (calls == 0) { return 0; }
+
+            // Water mirrors little of what is seen in it from above, and nearly all of what is seen in it from the side.
+            constexpr int kAcross = 16, kDown = 48;
+            const Matrix& to = camera.view;
+            const float up = std::max(camera.position.y - mirror.height, 0.01f);
+            const auto corner = [&](int column, int row) {
+                const float x = static_cast<float>(column) / kAcross * 2.0f - 1.0f, y = 1.0f - static_cast<float>(row) / kDown * 2.0f;
+                const Vector3 out{(x + camera.projection.m31) / camera.projection.m11, (y + camera.projection.m32) / camera.projection.m22, -1.0f};
+                const float down = -(out.x * to.m21 + out.y * to.m22 + out.z * to.m23) / length(out);
+                float share = 0.0f;
+                if (down > 0.001f)
+                {
+                    const float away = up / down;
+                    share = 0.16f + 0.74f * std::pow(1.0f - down, 3.0f);
+                    share *= std::clamp((kMirrored - away) / (kMirrored * 0.5f), 0.0f, 1.0f);
+                    if (environment.fogEnabled && environment.fogEnd > environment.fogStart) { share *= std::clamp((environment.fogEnd - away) / (environment.fogEnd - environment.fogStart), 0.0f, 1.0f); }
+                }
+                const int grey = static_cast<int>(std::lround(share * wetness * 255.0f));
+                return gfx::VertexPositionColorTexture{xna::Vector3{x, y, 0.0f}, xna::Color(grey, grey, grey, 255), xna::Vector2{x * 0.5f + 0.5f, 0.5f - y * 0.5f}};
+            };
+            mirror.sheet.clear();
+            for (int row = 0; row < kDown; ++row)
+            {
+                for (int column = 0; column < kAcross; ++column)
+                {
+                    for (const auto& [right, below] : {std::pair{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}}) { mirror.sheet.push_back(corner(column + right, row + below)); }
+                }
+            }
+            device.setBlendStateProperty(gfx::BlendState::Additive);
+            device.setDepthStencilStateProperty(marked);
+            device.setRasterizerStateProperty(gfx::RasterizerState::CullNone);
+            device.getSamplerStatesProperty()[0] = gfx::SamplerState::LinearClamp;
+            drawPlain(*mirror.soft, mirror.sheet);
+            return calls + 1;
         }
 
         /** @brief How much of a lamp reaches a box, at best: as it falls off, and nothing beyond its range or outside of its cone. */
@@ -1632,6 +1939,7 @@ namespace CNA::Gameplay
         }
         const auto lit = std::chrono::steady_clock::now();
         impl_->drawShadows(world, sun, camera);
+        impl_->drawMirror(camera);
         const auto ms = [](auto span) { return std::chrono::duration<double, std::milli>(span).count(); };
         impl_->spent = {ms(collected - began), ms(lit - collected), ms(std::chrono::steady_clock::now() - lit)};
     }
@@ -1740,9 +2048,15 @@ namespace CNA::Gameplay
         self.forward.AddPass(eng::PassPoint::AfterTransparent, "sprites", [&](gfx::GraphicsDevice&, const eng::Camera&, eng::RenderStatistics&) {
             spriteCalls = self.drawSprites(quads, camera) + self.drawSprites(over, screenCamera(aspect));
         });
+        int mirrorCalls = 0;
+        if (self.mirror.ready)
+        {
+            self.forward.AddPass(eng::PassPoint::AfterOpaque, "mirror", [&](gfx::GraphicsDevice&, const eng::Camera&, eng::RenderStatistics&) { mirrorCalls = self.layMirror(view, camera, world.environment()); });
+        }
         eng::RenderStatistics counted;
         self.forward.Render(self.queue, view, &counted);
         self.forward.RemovePass("sprites");
+        self.forward.RemovePass("mirror");
         lighting.fogStart -= back;
         lighting.fogEnd -= back;
         for (const std::string& fallback : self.forward.LastFallbacks()) { self.problem(fallback); }
@@ -1754,7 +2068,7 @@ namespace CNA::Gameplay
             stats.triangles += item.mesh->PrimitiveCount() * count;
         }
         stats.sprites = static_cast<int>(quads.size() + over.size());
-        stats.drawCalls = static_cast<int>(self.seen.size()) + spriteCalls + skyCalls;
+        stats.drawCalls = static_cast<int>(self.seen.size()) + spriteCalls + skyCalls + mirrorCalls;
         stats.lights = static_cast<int>(collectLights(world).size());
         stats.shadowCasters = self.binder->shadows != nullptr ? self.shadowMap->CastersDrawn() : 0;
         stats.collecting = self.spent[0];
@@ -1764,6 +2078,7 @@ namespace CNA::Gameplay
     }
 
     void SceneRenderer::setMeshView(MeshView view) { impl_->meshView = view; }
+    void SceneRenderer::setReflections(bool on) { impl_->reflections = on; }
 
     void SceneRenderer::invalidate(const Uuid& asset)
     {

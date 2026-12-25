@@ -321,6 +321,7 @@ namespace CNA::Studio
                 std::move(materials),
                 makeProperty("castShadows", "Cast Shadows", PropertyType::Boolean, PropertyValue{true}),
                 makeProperty("receiveShadows", "Receive Shadows", PropertyType::Boolean, PropertyValue{true}),
+                makeProperty("getsWet", "Gets Wet", PropertyType::Boolean, PropertyValue{true}, "Off for what has a roof over it: the wetness of the scene then leaves it dry."),
                 makeProperty("drawDistance", "Draw Distance", PropertyType::Float, PropertyValue{0.0},
                              "Farther from the camera than this it is not drawn. 0 draws it always."),
                 std::move(farModel),

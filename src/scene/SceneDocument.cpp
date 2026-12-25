@@ -293,6 +293,7 @@ namespace CNA::Studio
             if (environment_.shadowDistance != 0.0f) { environmentJson.set("shadowDistance", JsonValue{static_cast<double>(environment_.shadowDistance)}); }
             if (environment_.lightsPerSurface != 1) { environmentJson.set("lightsPerSurface", JsonValue{environment_.lightsPerSurface}); }
             if (environment_.glow != 1.0f) { environmentJson.set("glow", JsonValue{static_cast<double>(environment_.glow)}); }
+            if (environment_.wetness != 0.0f) { environmentJson.set("wetness", JsonValue{static_cast<double>(environment_.wetness)}); }
 
             if (environment_.gravityScale != 1.0f)
             {
@@ -410,6 +411,7 @@ namespace CNA::Studio
             environment_.shadowDistance = static_cast<float>(environmentJson["shadowDistance"].asNumber(0.0));
             environment_.lightsPerSurface = static_cast<std::int64_t>(environmentJson["lightsPerSurface"].asNumber(1.0));
             environment_.glow = static_cast<float>(environmentJson["glow"].asNumber(1.0));
+            environment_.wetness = static_cast<float>(environmentJson["wetness"].asNumber(0.0));
 
             environment_.environmentMap = Uuid::parse(environmentJson["environmentMap"].asString(""));
             environment_.environmentIntensity = static_cast<float>(

@@ -88,6 +88,7 @@ namespace CNA::Gameplay
         type.field("materials", &ModelRenderer::partMaterials);
         type.field("castShadows", &ModelRenderer::castShadows);
         type.field("receiveShadows", &ModelRenderer::receiveShadows);
+        type.field("getsWet", &ModelRenderer::getsWet);
         type.field("drawDistance", &ModelRenderer::drawDistance);
         type.field("farModel", &ModelRenderer::farModel).asset("Model");
         type.field("farDistance", &ModelRenderer::farDistance);

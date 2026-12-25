@@ -76,6 +76,14 @@ namespace CNA::Studio
         float glow = 1.0f;
 
         /**
+         * @brief How wet the ground is: 0 is dry, 1 is after an hour of rain.
+         *
+         * What lies flat under the sky gets darker and smoother with it, so that lamps and the sky are
+         * reflected in it. Walls stay as they are, and so does a model whose `getsWet` is off.
+         */
+        float wetness = 0.0f;
+
+        /**
          * @brief The `.cnaenv` this scene's sky comes from, or nil for no sky (STUDIO-20005).
          *
          * A reference by id rather than a panorama by path, for the reason every other asset
@@ -126,7 +134,7 @@ namespace CNA::Studio
             const SceneEnvironment fresh;
             return ambientColor == fresh.ambientColor && fogEnabled == fresh.fogEnabled
                    && fogColor == fresh.fogColor && fogStart == fresh.fogStart
-                   && fogEnd == fresh.fogEnd && shadowDistance == fresh.shadowDistance && lightsPerSurface == fresh.lightsPerSurface && glow == fresh.glow && environmentMap == fresh.environmentMap
+                   && fogEnd == fresh.fogEnd && shadowDistance == fresh.shadowDistance && lightsPerSurface == fresh.lightsPerSurface && glow == fresh.glow && wetness == fresh.wetness && environmentMap == fresh.environmentMap
                    && environmentIntensity == fresh.environmentIntensity
                    && environmentYaw == fresh.environmentYaw && showSky == fresh.showSky
                    && lightFromEnvironment == fresh.lightFromEnvironment && gravityScale == fresh.gravityScale;

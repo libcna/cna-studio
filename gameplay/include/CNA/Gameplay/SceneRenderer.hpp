@@ -50,6 +50,13 @@ namespace CNA::Gameplay
         SceneRenderer& operator=(const SceneRenderer&) = delete;
 
         void setMeshView(MeshView view);
+        /**
+         * @brief Whether wet ground mirrors what stands on it. On by default.
+         *
+         * It costs a second drawing of what is near, half as wide and high, and only in a scene whose
+         * `wetness` is not zero. Needs a target with a stencil; without one nothing is mirrored.
+         */
+        void setReflections(bool on);
 
         /** @brief Shadow maps need render targets, so they are drawn before the target is set and cleared. */
         void prepare(const World& world, const ViewCamera& camera);

@@ -301,6 +301,7 @@ namespace CNA::Studio::Editor
         add(describe("shadowDistance", "Shadow Distance", PropertyType::Float, {}, "How far round the camera there are shadows, in a scene too large for one shadow map. 0 for all of it.", 0.0, 1000.0), &SceneEnvironment::shadowDistance);
         add(describe("lightsPerSurface", "Lamps per Surface", PropertyType::Integer, {}, "How many point and spot lights reach one part of a model. Each beyond the first draws it once more.", 1.0, 16.0), &SceneEnvironment::lightsPerSurface);
         add(describe("glow", "Glow", PropertyType::Float, {}, "Multiplies the light that materials give off: 0 for the windows of a city by day.", 0.0, 16.0), &SceneEnvironment::glow);
+        add(describe("wetness", "Wetness", PropertyType::Float, {}, "How wet the ground is: what lies flat gets darker and reflects lamps and sky. 0 is dry.", 0.0, 1.0), &SceneEnvironment::wetness);
         add(describe("gravityScale", "Gravity", PropertyType::Float, {}, "Of what a scene has by itself. 0 is space, 0.17 the Moon."), &SceneEnvironment::gravityScale);
     }
 

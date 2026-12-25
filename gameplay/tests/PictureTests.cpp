@@ -263,6 +263,42 @@ int main(int argc, char** argv)
         expect(lies < falls - 8, "a thing lies on a model that is drawn: its top is at " + std::to_string(lies) + ", and at " + std::to_string(falls) + " with nothing to lie on");
     }
 
+    // Wet ground. A lit box hangs over a dark floor: when the floor is wet, the box is seen in it as far below as it hangs above.
+    {
+        const std::string floor = newId();
+        fs::create_directories(work / "Assets/Models");
+        // Sixty units square, and it looks up: four points with their normals and places on a picture, and two triangles.
+        std::ofstream{work / "Assets/Models/floor.gltf"}
+            << R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3}]}],)"
+            << R"("accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-30,0,-30],"max":[30,0,30]},{"bufferView":1,"componentType":5126,"count":4,"type":"VEC3"},)"
+            << R"({"bufferView":2,"componentType":5126,"count":4,"type":"VEC2"},{"bufferView":3,"componentType":5123,"count":6,"type":"SCALAR"}],)"
+            << R"("bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48},{"buffer":0,"byteOffset":48,"byteLength":48},{"buffer":0,"byteOffset":96,"byteLength":32},{"buffer":0,"byteOffset":128,"byteLength":12}],)"
+            << R"("buffers":[{"byteLength":140,"uri":"data:application/octet-stream;base64,)"
+            << "AADwwQAAAAAAAPDBAADwQQAAAAAAAPDBAADwQQAAAAAAAPBBAADwwQAAAAAAAPBBAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAA"
+            << "gD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAMAAgAAAAIAAQA="
+            << "\"}]}";
+        asset("Models/floor.gltf", floor, "Model", "CNA.ModelImporter");
+        const std::string stone = material("\"diffuseColor\":[0.05,0.05,0.05],\"roughness\":0.8"), lit = material("\"diffuseColor\":[0,0,0],\"roughness\":1,\"emissiveColor\":[1,1,1]");
+        const auto over = [&](const std::string& name, const std::string& wetness, const std::string& more = {}) {
+            return draw(name, true, entity(triple(0, 2, 6), kUpright, "[1,1,1]", "\"CNA.Camera\":{\"projection\":\"Perspective\",\"isPrimary\":true,\"clearColor\":[0,0,255,255],\"fieldOfView\":60,\"nearPlane\":0.1,\"farPlane\":100}")
+                                        + entity(triple(0, 0, 0), kUpright, "[1,1,1]", "\"CNA.ModelRenderer\":{\"model\":\"" + floor + "\",\"material\":\"" + stone + "\"" + more + "}")
+                                        + entity(triple(0, 1.5, -4), kUpright, "[1.5,1.5,1.5]", "\"CNA.MeshRenderer\":{\"shape\":\"Box\",\"color\":[255,255,255,255],\"material\":\"" + lit + "\"}")
+                                        + light("Directional", triple(0, 9, 0), "[-0.7071068,0,0,0.7071068]", 1.0, 1),
+                        2, "\"ambientColor\":[0,0,0,255],\"wetness\":" + wetness);
+        };
+        const StudioDecodedImage dry = over("wet-0", "0"), wet = over("wet-1", "1"), kept = over("wet-roof", "1", ",\"getsWet\":false");
+        settings = "\"reflections\":0";
+        const StudioDecodedImage plain = over("wet-plain", "1");
+        settings.clear();
+        const std::string seen = std::to_string(at(dry, 80, 96)) + " dry, " + std::to_string(at(wet, 80, 96)) + " wet, " + std::to_string(at(kept, 80, 96)) + " under a roof, " + std::to_string(at(plain, 80, 96)) + " without reflections";
+        expect(at(wet, 80, 65) > 200 && at(dry, 80, 65) > 200, "the box is in the picture");
+        expect(at(plain, 20, 96) < at(dry, 20, 96) - 8, "wet ground is darker");
+        expect(at(wet, 80, 96) > at(plain, 80, 96) + 25, "and mirrors what is over it: " + seen);
+        expect(at(wet, 80, 96) > at(wet, 20, 96) + 25, "there, and not beside it");
+        expect(std::abs(at(kept, 80, 96) - at(dry, 80, 96)) <= 2, "and what does not get wet stays as it was: " + seen);
+        expect(std::abs(at(plain, 80, 96) - at(plain, 20, 96)) <= 3, "nothing is mirrored when the player wants none: " + seen);
+    }
+
     // The maps of a material. Each is compared with the same map the other way round, or with none.
     for (const bool yUp : {true, false})
     {

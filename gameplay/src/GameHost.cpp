@@ -432,6 +432,7 @@ namespace CNA::Gameplay
                 getGraphicsDeviceProperty().SetContextRecoveryEnabled(false);
 #endif
                 graphics_.setGraphicsProfileProperty(gfx::GraphicsProfile::HiDef);
+                graphics_.setPreferredDepthStencilFormatProperty(gfx::DepthFormat::Depth24Stencil8);  // For what wet ground mirrors.
                 graphics_.setPreferredBackBufferWidthProperty(run.options.width);
                 graphics_.setPreferredBackBufferHeightProperty(run.options.height);
                 graphics_.setSynchronizeWithVerticalRetraceProperty(!run.options.lockstep);
@@ -611,6 +612,8 @@ namespace CNA::Gameplay
                 const World& world = *run_.session.world();
                 gfx::GraphicsDevice& device = getGraphicsDeviceProperty();
                 const ViewCamera camera = gameView(world, aspectOf(device.getViewportProperty()));
+                // The player's setting "reflections": 0 spares the second drawing that wet streets ask for.
+                renderer_->setReflections(run_.session.world()->settings().integer("reflections", 1) != 0);
                 renderer_->prepare(world, camera);
                 const auto prepared = std::chrono::steady_clock::now();
                 // The player's setting "renderScale": below one the scene is drawn that much smaller and stretched over
@@ -623,7 +626,7 @@ namespace CNA::Gameplay
                     const int wide = std::max(static_cast<int>(static_cast<float>(whole.getWidthProperty()) * scale), 64), high = std::max(static_cast<int>(static_cast<float>(whole.getHeightProperty()) * scale), 36);
                     if (!small_ || small_->getWidthProperty() != wide || small_->getHeightProperty() != high)
                     {
-                        small_ = std::make_unique<gfx::RenderTarget2D>(device, wide, high, false, gfx::SurfaceFormat::Color, gfx::DepthFormat::Depth24);
+                        small_ = std::make_unique<gfx::RenderTarget2D>(device, wide, high, false, gfx::SurfaceFormat::Color, gfx::DepthFormat::Depth24Stencil8);
                     }
                     device.SetRenderTarget(small_.get());
                     device.Clear(toXna(camera.clearColor));
