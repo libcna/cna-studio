@@ -100,6 +100,8 @@ CNA Studio 2 is an environment for making whole games, with an editor of its own
 
 ### Fixed
 
+- **Glass showed a white disc where one stands right before it.** The table of what a surface reflects is read with
+  wrapping, so what is seen squarely took half of what is seen edge on.
 - **A project that was copied or moved is built where it is now.** It brought its build directory along, CMake refused
   the cache in it, and Studio said the build had failed with no errors.
 - **A vehicle far from the origin braked by itself.** Where a collider on an entity below a body is in that body was

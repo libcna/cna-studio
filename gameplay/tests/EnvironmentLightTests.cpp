@@ -66,6 +66,8 @@ CNA_STUDIO_TEST(AWhiteSkyLightsEverythingWhite)
     // Seen from the front, what is smooth gives back all of it; what is rough never more than there is.
     const auto table = [&](int column, int row, int channel) { return static_cast<float>(light.table[static_cast<std::size_t>((row * light.tableSide + column) * 4 + channel)]) / 255.0f; };
     CNA_STUDIO_EXPECT(table(127, 1, 0) > 0.97f && table(127, 1, 1) < 0.02f && table(3, 1, 1) > 0.5f);
+    // The table is read with wrapping: looked at squarely, a pane lies between the last column and the first.
+    for (int row = 0; row < light.tableSide; row += 9) { for (int channel = 0; channel < 2; ++channel) { CNA_STUDIO_EXPECT_EQ(table(0, row, channel), table(127, row, channel)); } }
     for (int row = 0; row < light.tableSide; row += 9) { for (int column = 0; column < light.tableSide; column += 9) { CNA_STUDIO_EXPECT(table(column, row, 0) + table(column, row, 1) <= 1.01f); } }
     // The last row is for what reflects nothing, and is not reached by the roughest of the others: the filter takes the two rows round this place.
     for (int column = 0; column < light.tableSide; column += 9) { CNA_STUDIO_EXPECT(table(column, 127, 0) + table(column, 127, 1) == 0.0f && table(column, 126, 0) + table(column, 126, 1) > 0.0f); }

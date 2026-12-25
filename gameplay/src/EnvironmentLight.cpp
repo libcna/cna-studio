@@ -216,6 +216,11 @@ namespace CNA::Gameplay
                     if (row + 1 == side) { scale = bias = 0.0f; }      // See kNoReflection.
                     for (const std::uint8_t value : {byte(scale / kSamples), byte(bias / kSamples), std::uint8_t{0}, std::uint8_t{255}}) { made.push_back(value); }
                 }
+                // The shader reads the table with wrapping: what is looked at squarely lies half between the last column
+                // and the first. So the first is what the last is, or a pane would show a white disc where one stands
+                // before it. What that takes away is half a degree at the very edge of things.
+                const std::size_t first = static_cast<std::size_t>(row) * static_cast<std::size_t>(side) * 4;
+                for (std::size_t i = 0; i < 4; ++i) { made[first + i] = made[made.size() - 4 + i]; }
             }
             return made;
         }
