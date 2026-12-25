@@ -114,6 +114,10 @@ CNA Studio 2 is an environment for making whole games, with an editor of its own
 
 ### Fixed
 
+- **A game for Windows was darker in the shade than the same game on Linux.** Direct3D 9 has no light from the sky in CNA,
+  and what stood in for it was one colour from everywhere: nothing mirrored the sky, which is half of the light of asphalt
+  in the shade. It is about as bright as it should be now. `CNA_GAME_SKY_LIGHT=plain` in the environment shows on any
+  machine what such a renderer makes of a scene.
 - **A game crashed after its SDK was made again.** The headers of an SDK keep the dates of their sources, which may be
   older than the game's last build: then nothing was compiled, and old code ran with new libraries. The SDK now says which
   headers it has, and with others a game is compiled again whatever their dates.

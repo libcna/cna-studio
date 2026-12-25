@@ -35,6 +35,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <string_view>
 #include <deque>
 #include <exception>
 #include <filesystem>
@@ -101,6 +102,8 @@ namespace CNA::Gameplay
 
             std::vector<eng::LocalLight> lights;
             Haze haze;
+            /** @brief The sky as every surface mirrors a little of it, on a renderer that has no light from the sky: black where it has. */
+            xna::Vector3 sheen{0.0f, 0.0f, 0.0f};
             eng::ShadowMap* shadows = nullptr;
             void setEnvironment(const gfx::ImageBasedLightEXT& environment) { inner_.Settings().environment = environment; }
 
@@ -214,6 +217,18 @@ namespace CNA::Gameplay
                     effect.setLightViewProjectionEXT(xna::Matrix::CreateScale(1.0f / scale) * shadows->LightViewProjection());
                     effect.setShadowsEnabledEXT(!lampOnly && (options == nullptr || options->receiveShadows));
                 }
+                // Added to what a surface gives off: the only place in the effect for light that its own colour does not
+                // dim. Asphalt in the shade has half of its light from there. What shines with a picture of its own is
+                // left alone, as that picture would dim it; but not what has one and is out, as windows are by day.
+                eng::Material mirrors;
+                const auto glows = [](const eng::Material& material) { return material.emissiveTexture != nullptr && material.emissiveColor.X + material.emissiveColor.Y + material.emissiveColor.Z > 0.001f; };
+                if (!lampOnly && sheen.X + sheen.Y + sheen.Z > 0.0f && item.material != nullptr && item.material->shading == eng::ShadingModel::PhysicallyBased && !glows(*item.material))
+                {
+                    mirrors = *item.material;
+                    mirrors.emissiveTexture = nullptr;
+                    mirrors.emissiveColor = mirrors.emissiveColor + sheen * mirrors.specularFactor;
+                    drawn.material = &mirrors;
+                }
                 return inner_.Apply(device, drawn, bucket, *seenFrom, fallback);
             }
 
@@ -230,6 +245,8 @@ namespace CNA::Gameplay
             CnaEngine::Enhanced::PbrMaterialBinder inner_;
         };
 
+        /** @brief Of the sky, what a rough surface that is no metal mirrors, seen from anywhere. */
+        constexpr float kMirroredByAll = 0.04f;
         /** @brief How far from the eye a thing is still mirrored in wet ground. */
         constexpr float kMirrored = 150.0f;
         /** @brief And in water, which lies open, with the far bank beyond it. */
@@ -414,7 +431,7 @@ namespace CNA::Gameplay
             std::size_t operator()(const SurfaceKey& key) const { return std::hash<const void*>{}(key.source) * 31u + static_cast<std::size_t>(key.part + 2) * 4u + (key.mirrored ? 1u : 0u) + (key.wet ? 2u : 0u) + (key.waves > 0.0f ? 4001u : 0u); }
         };
         Uuid skyAverageOf;                 ///< The sky's picture whose colours are known.
-        xna::Vector3 skyAverage{};         ///< Its middling colour, linear.
+        xna::Vector3 skyAverage{};         ///< What of it falls on ground and on walls, linear.
         std::array<xna::Vector3, SceneBinder::Haze::kRound> skyRound{};  ///< And its colour over the horizon as it is seen, all the way round.
         std::vector<float> nearEye;  ///< For each lamp of this frame, how much it counts for being near the eye: see `see`.
         std::unordered_map<SurfaceKey, std::unique_ptr<eng::Material>, SurfaceKeyHash> kept;
@@ -1745,7 +1762,7 @@ namespace CNA::Gameplay
             measureSky(panorama != nullptr && decoded.succeeded() ? decoded.image : Studio::StudioDecodedImage{});
         }
 
-        /** @brief The same of a picture that has been read: its middling colour, every part of it weighed by how much of the sphere it is, and the haze over its horizon. */
+        /** @brief The same of a picture that has been read: what of it falls on ground and on walls, on these twice as much as they are more to be seen, and the haze over its horizon. */
         void measureSky(const Studio::StudioDecodedImage& image)
         {
             skyAverageOf = sky.panorama;
@@ -1778,34 +1795,48 @@ namespace CNA::Gameplay
                 }
                 if (mean[3] > 0.0) { skyRound[static_cast<std::size_t>(i)] = {static_cast<float>(mean[0] / mean[3]), static_cast<float>(mean[1] / mean[3]), static_cast<float>(mean[2] / mean[3])}; }
             }
-            double sum[3] = {0.0, 0.0, 0.0}, weights = 0.0;
+            double above[3] = {0.0, 0.0, 0.0}, round[3] = {0.0, 0.0, 0.0}, ofAbove = 0.0, ofRound = 0.0;
             const std::uint32_t step = std::max<std::uint32_t>(image.width / 256, 1);
             for (std::uint32_t y = 0; y < image.height; y += step)
             {
                 // A row near a pole of the picture is a small ring of the sky.
-                const double weight = std::sin((static_cast<double>(y) + 0.5) / static_cast<double>(image.height) * 3.14159265358979);
+                const double down = (static_cast<double>(y) + 0.5) / static_cast<double>(image.height) * 3.14159265358979, ring = std::sin(down);
+                const double ground = ring * std::max(std::cos(down), 0.0), wall = ring * ring;
                 for (std::uint32_t x = 0; x < image.width; x += step)
                 {
                     const unsigned char* texel = &image.pixels[(static_cast<std::size_t>(y) * image.width + x) * Studio::StudioDecodedImage::kChannels];
-                    for (int c = 0; c < 3; ++c) { sum[c] += std::pow(static_cast<double>(texel[c]) / 255.0, 2.2) * weight; }
-                    weights += weight;
+                    for (int c = 0; c < 3; ++c)
+                    {
+                        const double light = std::pow(static_cast<double>(texel[c]) / 255.0, 2.2);
+                        above[c] += light * ground;
+                        round[c] += light * wall;
+                    }
+                    ofAbove += ground;
+                    ofRound += wall;
                 }
             }
-            if (weights > 0.0) { skyAverage = {static_cast<float>(sum[0] / weights), static_cast<float>(sum[1] / weights), static_cast<float>(sum[2] / weights)}; }
+            if (ofAbove <= 0.0 || ofRound <= 0.0) { return; }
+            const auto share = [&](int c) { return static_cast<float>((above[c] / ofAbove + 2.0 * round[c] / ofRound) / 3.0); };
+            skyAverage = {share(0), share(1), share(2)};
         }
 
         void setSurroundings(const World& world)
         {
             planSky(world.environment());
             gfx::ImageBasedLightEXT light;
-            if (sky.isUsable() && sky.lights && !device.SupportsImageBasedLightingEXT())
+            binder->sheen = {0.0f, 0.0f, 0.0f};
+            // To see here what a renderer without it makes of a scene, as Direct3D 9 is.
+            const char* asked = std::getenv("CNA_GAME_SKY_LIGHT");
+            const bool plain = asked != nullptr && std::string_view{asked} == "plain";
+            if (sky.isUsable() && sky.lights && (plain || !device.SupportsImageBasedLightingEXT()))
             {
-                // A renderer that cannot light a scene from its sky gets the sky's middling colour as light from
-                // everywhere: no reflections and no difference between up and down, but what the sun does not reach is
-                // not black, which is what a scene made for the sky's light would be.
+                // A renderer that cannot light a scene from its sky gets one colour of it as light from everywhere, and as
+                // much of that again as a rough surface mirrors: no difference between up and down, but what the sun does
+                // not reach is about as bright as the sky would make it.
                 eng::ForwardLighting& lighting = forward.Lighting();
                 measureSky();
                 lighting.ambientColor = lighting.ambientColor + skyAverage * sky.intensity;
+                binder->sheen = skyAverage * (sky.intensity * kMirroredByAll);
             }
             else if (sky.isUsable() && sky.lights)
             {

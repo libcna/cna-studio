@@ -494,6 +494,24 @@ int main(int argc, char** argv)
     expect(dimmed > 100 && dimmed < upward - 60, "and a quarter of the light is darker: " + std::to_string(dimmed));
     const Rgb mirror = pixel(draw("sky-mirror", true, perspective() + block(back, metal), 2, under(dayMap)), 80, 60), below = pixel(draw("sky-mirror-down", true, perspective() + block(forth, metal), 2, under(dayMap)), 80, 60);
     expect(mirror.r > 230 && below.r < 25, "metal reflects what is there: " + tell(mirror) + " above, " + tell(below) + " below");
+    // A renderer that has no light from the sky, as Direct3D 9, makes do with one colour of it from everywhere, and with a
+    // little that everything mirrors: what is black has that alone.
+    {
+        const auto tellTheGame = [](const char* how) {
+#ifdef _WIN32
+            _putenv_s("CNA_GAME_SKY_LIGHT", how);
+#else
+            ::setenv("CNA_GAME_SKY_LIGHT", how, 1);
+#endif
+        };
+        const auto wall = [&](const std::string& shade) { return entity(triple(0, 0, 0), back, triple(6, 6, 0.1), "\"CNA.MeshRenderer\":{\"shape\":\"Box\",\"color\":[" + shade + "," + shade + "," + shade + ",255],\"material\":\"" + material(matt) + "\"}"); };
+        const int mirrored = at(draw("sky-light-black", true, perspective() + wall("0"), 2, under(dayMap)), 80, 60), grey = at(draw("sky-light-grey", true, perspective() + wall("120"), 2, under(dayMap)), 80, 60);
+        tellTheGame("plain");
+        const int bright = at(draw("sky-plain-grey", true, perspective() + wall("120"), 2, under(dayMap)), 80, 60), dark = at(draw("sky-plain-black", true, perspective() + wall("0"), 2, under(dayMap)), 80, 60);
+        tellTheGame("");
+        expect(grey < 200 && std::abs(bright - grey) < 30, "without light from the sky a wall is about as bright: " + std::to_string(bright) + " for " + std::to_string(grey));
+        expect(dark > 20 && std::abs(dark - mirrored) < 20, "and what is black mirrors about as much: " + std::to_string(dark) + " for " + std::to_string(mirrored));
+    }
 
     // A model's own pictures: beside it, named from where it lies, and inside its file. The plane shows them side by side.
     {

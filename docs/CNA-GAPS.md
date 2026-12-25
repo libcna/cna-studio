@@ -359,6 +359,21 @@ says which one it cannot give and why, and the sixth has a real if lesser answer
 
 ---
 
+## 🟠 G-16 — DIRECTX9 has the light of an environment in its shader source and is compiled without it
+
+**New, 2026-12-25, found by playing `last-tram` for Windows beside the same game on Linux.**
+
+| Field | Value |
+|-------|-------|
+| Affected API | `PbrEffect` and `SkinnedPbrEffect` with an `ImageBasedLightEXT` on the renderer DIRECTX9 |
+| Current behaviour | `SupportsImageBasedLightingEXT()` is false. The HLSL has the light under `CNA_D3D9_IBL`, which the compiled shaders in the repository were made without |
+| Expected behaviour | Shader model 3 has room for it: shaders compiled with it, for devices that have the samplers |
+| Studio impact | A scene lit by its sky was far darker in the shade on Windows than on Linux |
+| Workaround | `SceneRenderer` lights such a scene with one colour of the sky from everywhere, and adds to what every surface gives off what a rough one mirrors. About as bright, but metal mirrors nothing and up is as bright as down. `CNA_GAME_SKY_LIGHT=plain` shows it on any renderer |
+| Test needed in CNA | The picture of a grey ball under a sky that is white above and black below |
+
+---
+
 ## ⊘ G-13 — WITHDRAWN: filed in error. CNA has point and spot lights, with cones and shadows
 
 **This entry was wrong and is kept rather than deleted, because a register that quietly loses its
