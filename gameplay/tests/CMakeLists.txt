@@ -15,6 +15,7 @@ add_executable(cna-gameplay-tests
     UiTests.cpp
     ProgressTests.cpp
     EnvironmentLightTests.cpp
+    WavesTests.cpp
     SceneCoordinatesTests.cpp
     SequenceTests.cpp)
 target_include_directories(cna-gameplay-tests PRIVATE ../../tests)

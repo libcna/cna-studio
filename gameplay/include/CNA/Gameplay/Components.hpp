@@ -86,6 +86,8 @@ namespace CNA::Gameplay
         bool receiveShadows = true;
         /** @brief Whether the scene's wetness reaches it: off for the floor of a room and for whatever has a roof of its own. */
         bool getsWet = true;
+        /** @brief Above nought the model is water, and this is how high its waves are: 1 for a river on a fair day. They move, and what stands round is mirrored in it. */
+        float waves = 0.0f;
         float drawDistance = 0.0f;  ///< Farther from the camera than this it is not drawn. 0: always.
         AssetRef farModel;          ///< A simpler model that is drawn in its place beyond `farDistance`.
         float farDistance = 60.0f;

@@ -17,6 +17,7 @@ namespace CNA::Gameplay
         int sprites = 0;
         int triangles = 0;
         int drawCalls = 0;
+        int mirrorDraws = 0;  ///< Those of the draw calls that were for what wet ground or water mirrors.
         int lights = 0;
         int shadowCasters = 0;
         /** @brief Milliseconds the last `prepare` took to find what is seen, to choose its lights, and to draw the shadow map. */
@@ -51,10 +52,10 @@ namespace CNA::Gameplay
 
         void setMeshView(MeshView view);
         /**
-         * @brief Whether wet ground mirrors what stands on it. On by default.
+         * @brief Whether wet ground mirrors what stands on it, and water what stands round it. On by default.
          *
          * It costs a second drawing of what is near, half as wide and high, and only in a scene whose
-         * `wetness` is not zero. Needs a target with a stencil; without one nothing is mirrored.
+         * `wetness` is not zero, or where water is in the picture and near. Needs a target with a stencil; without one nothing is mirrored.
          */
         void setReflections(bool on);
 

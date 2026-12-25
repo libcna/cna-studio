@@ -322,6 +322,7 @@ namespace CNA::Studio
                 makeProperty("castShadows", "Cast Shadows", PropertyType::Boolean, PropertyValue{true}),
                 makeProperty("receiveShadows", "Receive Shadows", PropertyType::Boolean, PropertyValue{true}),
                 makeProperty("getsWet", "Gets Wet", PropertyType::Boolean, PropertyValue{true}, "Off for what has a roof over it: the wetness of the scene then leaves it dry."),
+                makeProperty("waves", "Waves", PropertyType::Float, PropertyValue{0.0}, "Above 0 the model is water, and mirrors what stands round it. 1: the waves of a river on a fair day."),
                 makeProperty("drawDistance", "Draw Distance", PropertyType::Float, PropertyValue{0.0},
                              "Farther from the camera than this it is not drawn. 0 draws it always."),
                 std::move(farModel),

@@ -77,7 +77,8 @@ add_library(cna-gameplay-core STATIC
     src/Ui.cpp
     src/UiPicture.cpp
     src/Progress.cpp
-    src/EnvironmentLight.cpp)
+    src/EnvironmentLight.cpp
+    src/Waves.cpp)
 target_include_directories(cna-gameplay-core PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>)

@@ -5,6 +5,7 @@
 #include "CNA/Gameplay/PrimitiveMesh.hpp"
 #include "CNA/Studio/Assets/AssetDatabase.hpp"
 #include "CNA/Gameplay/EnvironmentLight.hpp"
+#include "CNA/Gameplay/Waves.hpp"
 #include "CNA/Studio/Assets/EnvironmentMapDocument.hpp"
 #include "CNA/Studio/Assets/ImageDecode.hpp"
 #include "CNA/Studio/Assets/MaterialDocument.hpp"
@@ -196,6 +197,8 @@ namespace CNA::Gameplay
 
         /** @brief How far from the eye a thing is still mirrored in wet ground. */
         constexpr float kMirrored = 150.0f;
+        /** @brief And in water, which lies open, with the far bank beyond it. */
+        constexpr float kMirroredInWater = 300.0f;
 
         /** @brief Fewer of one kind than this are drawn one by one: a stream of places costs as much as a few draws. */
         constexpr std::size_t kFewInstances = 4;
@@ -266,12 +269,25 @@ namespace CNA::Gameplay
             std::unique_ptr<gfx::Texture2D> puddles;     ///< Where water stands, over and over: white, and grey where there is less.
             std::vector<gfx::VertexPositionColorTexture> sheet;
             float height = 0.0f;
+            bool water = false;  ///< Whether what mirrors is water: in it a house hides the sky that would be there without it.
+            int draws = 0, triangles = 0;  ///< What it took to draw.
             bool ready = false;  ///< For the picture that is drawn next.
             bool refused = false;
         };
         Mirror mirror;
         bool reflections = true;
-        std::vector<std::size_t> ground;  ///< Which of the items are wet ground, level and flat.
+        std::vector<std::size_t> ground;  ///< Which of the items are wet ground, level and flat; and once it is chosen, what mirrors.
+
+        /** @brief What moves all the water there is. */
+        struct Water
+        {
+            Waves waves;
+            std::unique_ptr<gfx::Texture2D> picture;
+            double moved = -1.0;  ///< When the picture was made, by the scene's clock.
+            bool refused = false;
+        };
+        Water water;
+        std::vector<std::pair<std::size_t, float>> waters;  ///< Which of the items are water, and how high its waves are.
 
         std::unordered_map<Uuid, std::unique_ptr<gfx::Texture2D>> textures;  ///< Null: tried and failed.
         std::map<std::pair<gfx::TextureAddressMode, gfx::TextureFilter>, gfx::SamplerState> samplers;
@@ -339,12 +355,12 @@ namespace CNA::Gameplay
             frame. They are as good as what they were made of, so they go whenever anything is read anew. */
         struct SurfaceKey
         {
-            const void* source; int part; bool mirrored, wet;
+            const void* source; int part; bool mirrored, wet; float waves;
             bool operator==(const SurfaceKey&) const = default;
         };
         struct SurfaceKeyHash
         {
-            std::size_t operator()(const SurfaceKey& key) const { return std::hash<const void*>{}(key.source) * 31u + static_cast<std::size_t>(key.part + 2) * 4u + (key.mirrored ? 1u : 0u) + (key.wet ? 2u : 0u); }
+            std::size_t operator()(const SurfaceKey& key) const { return std::hash<const void*>{}(key.source) * 31u + static_cast<std::size_t>(key.part + 2) * 4u + (key.mirrored ? 1u : 0u) + (key.wet ? 2u : 0u) + (key.waves > 0.0f ? 4001u : 0u); }
         };
         Uuid skyAverageOf;                 ///< The sky's picture whose middling colour is known.
         xna::Vector3 skyAverage{};         ///< And that colour, linear.
@@ -906,12 +922,54 @@ namespace CNA::Gameplay
             surface.normalScale *= 1.0f - 0.55f * wetness;
         }
 
+        /** @brief Makes a surface water: the moving picture of the waves is its relief, as wide on it as they are. */
+        void wave(eng::Material& surface, const Studio::MeshPart& part, float waves)
+        {
+            if (!water.picture && !water.refused)
+            {
+                try { water.picture = std::make_unique<gfx::Texture2D>(device, Waves::kSide, Waves::kSide, true, gfx::SurfaceFormat::Color); }
+                catch (const std::exception& error) { water.refused = true; problem(std::string{"water has no waves: "} + error.what()); }
+                water.moved = -1.0;
+            }
+            if (!water.picture) { return; }
+            surface.normalTexture = water.picture.get();
+            surface.normalScale = waves;
+            surface.sampler = &gfx::SamplerState::AnisotropicWrap;
+            // How much of a picture lies on a metre of the model is known from its first triangle.
+            for (std::size_t i = 0; i + 2 < part.indices.size(); i += 3)
+            {
+                const Studio::MeshVertex &a = part.vertices[part.indices[i]], &b = part.vertices[part.indices[i + 1]], &c = part.vertices[part.indices[i + 2]];
+                const float wide = length(cross(b.position - a.position, c.position - a.position));
+                const float seen = std::fabs((b.texCoord.x - a.texCoord.x) * (c.texCoord.y - a.texCoord.y) - (b.texCoord.y - a.texCoord.y) * (c.texCoord.x - a.texCoord.x));
+                if (wide < 1.0e-6f || seen < 1.0e-9f) { continue; }
+                const float scale = 1.0f / (Waves::kMetres * std::sqrt(seen / wide));
+                surface.uvScale = {scale, scale};
+                break;
+            }
+        }
+
+        /** @brief Lets the waves be where they are by now, when any water is in the picture. Thirty times a second is enough. */
+        void moveWater(double now)
+        {
+            if (waters.empty() || !water.picture || (water.moved >= 0.0 && now >= water.moved && now - water.moved < 0.03)) { return; }
+            water.moved = now;
+            water.waves.moveTo(now);
+            for (int level = 0; level < water.picture->getLevelCountProperty(); ++level)
+            {
+                const std::vector<std::uint8_t> bytes = water.waves.picture(level);
+                std::vector<xna::Color> pixels;
+                pixels.reserve(bytes.size() / 4);
+                for (std::size_t i = 0; i < bytes.size(); i += 4) { pixels.emplace_back(static_cast<int>(bytes[i]), static_cast<int>(bytes[i + 1]), static_cast<int>(bytes[i + 2]), 255); }
+                water.picture->SetData(level, nullptr, pixels.data(), 0, static_cast<int>(pixels.size()));
+            }
+        }
+
         /** @brief A material as @p fill makes it, or the one that was made of the same @p source for an item before. */
         template <typename Fill>
-        eng::Material& surfaceOf(const void* source, int part, const Matrix& matrix, bool wet, Fill&& fill)
+        eng::Material& surfaceOf(const void* source, int part, const Matrix& matrix, bool wet, Fill&& fill, float waves = 0.0f)
         {
             const bool mirrored = determinant3(matrix) < 0.0f;
-            std::unique_ptr<eng::Material>* known = source != nullptr ? &kept[{source, part, mirrored, wet}] : nullptr;
+            std::unique_ptr<eng::Material>* known = source != nullptr ? &kept[{source, part, mirrored, wet, waves}] : nullptr;
             if (known != nullptr && *known != nullptr) { return **known; }
             // One of a source is kept for the frames to come; one of no source is this item's alone and this frame's.
             if (known != nullptr) { *known = std::make_unique<eng::Material>(); blank(**known); }
@@ -993,6 +1051,7 @@ namespace CNA::Gameplay
             usedLampMaterials = 0;
             lampMaterialOf.clear();
             ground.clear();
+            waters.clear();
             if (glow != keptGlow || wetness != keptWetness || meshView != keptView) { kept.clear(); keptGlow = glow; keptWetness = wetness; keptView = meshView; }
             usedMaterials = 0;
             usedPalettes = 0;
@@ -1057,15 +1116,19 @@ namespace CNA::Gameplay
                     }
                     const Studio::MaterialDocument* chosen = material(wanted);
                     const bool own = chosen == nullptr && part.material >= 0 && static_cast<std::size_t>(part.material) < shown->source.materials.size();
-                    eng::Material& surface = surfaceOf(chosen != nullptr ? static_cast<const void*>(chosen) : shown, own ? part.material : -1, matrix, part.lies && wetness > 0.0f && renderer.getsWet, [&](eng::Material& made) {
+                    const Studio::MeshPart& source = shown->source.parts[part.source];
+                    const float waves = part.lies ? std::max(renderer.waves, 0.0f) : 0.0f;
+                    const bool wets = part.lies && wetness > 0.0f && renderer.getsWet && waves == 0.0f;
+                    eng::Material& surface = surfaceOf(chosen != nullptr ? static_cast<const void*>(chosen) : shown, own ? part.material : -1, matrix, wets, [&](eng::Material& made) {
                         if (chosen != nullptr) { apply(made, *chosen); }
                         else if (own) { apply(made, *shown, shown->source.materials[static_cast<std::size_t>(part.material)]); }
-                    });
-                    const Studio::MeshPart& source = shown->source.parts[part.source];
+                        if (waves > 0.0f) { wave(made, source, waves); }
+                    }, waves);
                     const std::vector<float>* weights = moves && !other && source.node >= 0 && !source.shapes.empty() ? &animation->weights()[static_cast<std::size_t>(source.node)] : nullptr;
                     if (moves && addSkinned(*shown, part, surface, matrix, *places, weights, renderer)) { continue; }
                     add(inShape(renderer.entity().id(), part.mesh, part.shapeable.get(), source, weights), surface, moves ? carried(*shown, part, matrix, *places) : matrix, renderer.castShadows, renderer.receiveShadows);
-                    if (part.lies && wetness > 0.0f && renderer.getsWet && !boxes.empty() && boxes.back().high.y - boxes.back().low.y < 0.3f && surface.specularFactor > 0.0f && surface.roughness < kRoughestReflection) { ground.push_back(items.size() - 1); }
+                    if (waves > 0.0f && !boxes.empty()) { waters.emplace_back(items.size() - 1, waves); }
+                    if (wets && !boxes.empty() && boxes.back().high.y - boxes.back().low.y < 0.3f && surface.specularFactor > 0.0f && surface.roughness < kRoughestReflection) { ground.push_back(items.size() - 1); }
                 }
             });
             std::erase_if(shaped, [](const auto& one) { return !one.second.used; });
@@ -1076,7 +1139,7 @@ namespace CNA::Gameplay
          *
          * An item is the same as another when its mesh, material, shadow and lamp are: the lamp is one for each draw.
          *
-         * @param above For the picture in wet ground: only what rises over this height, is not far, and is not tiny there.
+         * @param above For the picture in wet ground or in water: only what rises over this height, is not far, and is not tiny there.
          */
         void see(const eng::Camera& view, std::size_t lamps, const float* above = nullptr)
         {
@@ -1104,7 +1167,7 @@ namespace CNA::Gameplay
                 {
                     if (boxes[i].high.y < *above + 0.1f) { continue; }
                     const float away = length(Vector3{item.bounds.Center.X - eye.X, item.bounds.Center.Y - eye.Y, item.bounds.Center.Z - eye.Z}), size = item.bounds.Radius;
-                    if (away - size > kMirrored || size < away * 0.006f) { continue; }
+                    if (away - size > (mirror.water ? kMirroredInWater : kMirrored) || size < away * (mirror.water ? 0.01f : 0.006f)) { continue; }
                 }
                 if (eng::Classify(item, view, everywhere) != eng::Visibility::Visible) { continue; }
                 SceneBinder::ItemOptions& how = options[i];
@@ -1203,13 +1266,9 @@ namespace CNA::Gameplay
             device.DrawUserPrimitives(gfx::PrimitiveType::TriangleList, vertices, 0, static_cast<int>(vertices.size() / 3));
         }
 
-        /** @brief What the wet ground round the camera mirrors, into a picture half as wide and high as the one it is for. */
-        void drawMirror(const ViewCamera& camera)
+        /** @brief Leaves in `ground` the wet ground one stands on, or that below; and with it all that is as good as level with it, a street and its pavements. */
+        bool chooseGround(const Vector3& eye)
         {
-            mirror.ready = false;
-            if (!reflections || ground.empty() || mirror.refused || camera.orthographic || meshView != MeshView::Picture) { return; }
-            // The ground one stands on, or that below; and with it all that is as good as level with it, a street and its pavements.
-            const Vector3 eye = camera.position;
             constexpr float kNone = -1.0e9f;
             float under = kNone, near = kNone;
             for (const std::size_t i : ground)
@@ -1221,11 +1280,49 @@ namespace CNA::Gameplay
                 if (aside < 80.0f) { near = std::max(near, box.high.y); }
             }
             if (under == kNone) { under = near; }
-            if (under == kNone || eye.y - under > 40.0f) { return; }
+            if (under == kNone || eye.y - under > 40.0f) { return false; }
             std::erase_if(ground, [&](std::size_t i) { return std::fabs(boxes[i].high.y - under) > 0.4f; });
             float low = under, high = under;
             for (const std::size_t i : ground) { low = std::min(low, boxes[i].high.y); high = std::max(high, boxes[i].high.y); }
             mirror.height = (low + high) * 0.5f;
+            return true;
+        }
+
+        /** @brief Puts into `ground` the nearest water that is in the picture, and what is level with it. */
+        bool chooseWater(const eng::Camera& view, const Vector3& eye)
+        {
+            const eng::VisibilitySettings everywhere;
+            float nearest = 140.0f;
+            const std::pair<std::size_t, float>* chosen = nullptr;
+            for (const auto& one : waters)
+            {
+                const Box& box = boxes[one.first];
+                if (box.high.y > eye.y - 0.15f || eye.y - box.high.y > 60.0f || eng::Classify(items[one.first], view, everywhere) != eng::Visibility::Visible) { continue; }
+                const float aside = std::max({box.low.x - eye.x, eye.x - box.high.x, box.low.z - eye.z, eye.z - box.high.z, 0.0f});
+                if (aside < nearest) { nearest = aside; chosen = &one; }
+            }
+            ground.clear();
+            if (chosen == nullptr) { return false; }
+            mirror.height = boxes[chosen->first].high.y;
+            for (const auto& [i, waves] : waters) { if (std::fabs(boxes[i].high.y - mirror.height) < 0.05f) { ground.push_back(i); } }
+            return true;
+        }
+
+        /** @brief What the wet ground round the camera mirrors, or the water before it, into a picture half as wide and high as the one it is for. */
+        void drawMirror(const ViewCamera& camera)
+        {
+            mirror.ready = mirror.water = false;
+            mirror.draws = mirror.triangles = 0;
+            if (!reflections || (ground.empty() && waters.empty()) || mirror.refused || camera.orthographic || meshView != MeshView::Picture) { return; }
+            const Vector3 eye = camera.position;
+            if (ground.empty() || !chooseGround(eye))
+            {
+                eng::Camera view;
+                view.SetPosition({eye.x, eye.y, eye.z});
+                view.SetMatrices(toXna(camera.view), toXna(camera.projection));
+                mirror.water = chooseWater(view, eye);
+                if (!mirror.water) { return; }
+            }
             try
             {
                 const gfx::Viewport whole = device.getViewportProperty();
@@ -1248,13 +1345,15 @@ namespace CNA::Gameplay
                 view.SetPosition({eye.x, 2.0f * mirror.height - eye.y, eye.z});
                 view.SetMatrices(over * toXna(camera.view) * xna::Matrix::CreateScale(-1.0f, 1.0f, 1.0f), projection);
                 device.SetRenderTarget(mirror.sharp.get());
-                device.Clear(xna::Color(0, 0, 0, 255));  // The sky is in the ground already, by its light.
+                device.Clear(xna::Color(0, 0, 0, mirror.water ? 0 : 255));  // The sky is in the ground already, by its light.
                 queue.Clear();
                 see(view, 1, &mirror.height);
                 for (const eng::RenderItem& item : seen) { queue.Submit(item); }
                 queue.Sort(view.Position());
                 eng::RenderStatistics counted;
                 forward.Render(queue, view, &counted);
+                mirror.draws = static_cast<int>(counted.drawCalls);
+                mirror.triangles = static_cast<int>(counted.primitives);
 
                 const gfx::BlendState blend = device.getBlendStateProperty();
                 const gfx::DepthStencilState depth = device.getDepthStencilStateProperty();
@@ -1264,39 +1363,53 @@ namespace CNA::Gameplay
                 device.setDepthStencilStateProperty(gfx::DepthStencilState::None);
                 device.setRasterizerStateProperty(gfx::RasterizerState::CullNone);
                 device.getSamplerStatesProperty()[0] = gfx::SamplerState::LinearClamp;
-                // On a street that is not a pane of glass a lamp is a streak: drawn out towards whoever looks.
+                static const gfx::BlendState sum = [] {
+                    gfx::BlendState made;
+                    made.setColorSourceBlendProperty(gfx::Blend::One);
+                    made.setAlphaSourceBlendProperty(gfx::Blend::One);
+                    made.setColorDestinationBlendProperty(gfx::Blend::One);
+                    made.setAlphaDestinationBlendProperty(gfx::Blend::One);
+                    return made;
+                }();
+                // On a street that is not a pane of glass a lamp is a streak: drawn out towards whoever looks. On water less so, for its waves are seen.
+                using Streak = std::vector<std::pair<float, float>>;
+                static const Streak street{{0.0f, 0.2f}, {0.008f, 0.15f}, {-0.008f, 0.15f}, {0.02f, 0.12f}, {-0.02f, 0.12f}, {0.042f, 0.08f}, {-0.042f, 0.08f}, {0.075f, 0.05f}, {-0.075f, 0.05f}};
+                static const Streak river{{0.0f, 0.26f}, {0.006f, 0.2f}, {-0.006f, 0.2f}, {0.015f, 0.11f}, {-0.015f, 0.11f}, {0.03f, 0.06f}, {-0.03f, 0.06f}};
                 bool first = true;
-                for (const auto& [far, share] : {std::pair{0.0f, 0.2f}, {0.008f, 0.15f}, {-0.008f, 0.15f}, {0.02f, 0.12f}, {-0.02f, 0.12f}, {0.042f, 0.08f}, {-0.042f, 0.08f}, {0.075f, 0.05f}, {-0.075f, 0.05f}})
+                for (const auto& [far, share] : mirror.water ? river : street)
                 {
-                    device.setBlendStateProperty(first ? gfx::BlendState::Opaque : gfx::BlendState::Additive);
+                    device.setBlendStateProperty(first ? gfx::BlendState::Opaque : mirror.water ? sum : gfx::BlendState::Additive);
                     first = false;
                     const int grey = static_cast<int>(std::lround(share * 255.0f));
                     mirror.sheet.clear();
                     for (const auto& [x, y] : {std::pair{-1.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, -1.0f}, {-1.0f, 1.0f}, {1.0f, -1.0f}, {-1.0f, -1.0f}})
                     {
-                        mirror.sheet.emplace_back(xna::Vector3{x, y, 0.0f}, xna::Color(grey, grey, grey, 255), xna::Vector2{0.5f - x * 0.5f, 0.5f - y * 0.5f + far});
+                        mirror.sheet.emplace_back(xna::Vector3{x, y, 0.0f}, xna::Color(grey, grey, grey, mirror.water ? grey : 255), xna::Vector2{0.5f - x * 0.5f, 0.5f - y * 0.5f + far});
                     }
                     drawPlain(*mirror.sharp, mirror.sheet);
                 }
-                // Less of it where no water stands. What was drawn is multiplied by the picture of the puddles, as it lies on the ground.
-                static const gfx::BlendState multiply = [] {
-                    gfx::BlendState made;
-                    made.setColorSourceBlendProperty(gfx::Blend::Zero);
-                    made.setAlphaSourceBlendProperty(gfx::Blend::Zero);
-                    made.setColorDestinationBlendProperty(gfx::Blend::SourceColor);
-                    made.setAlphaDestinationBlendProperty(gfx::Blend::One);
-                    return made;
-                }();
-                device.setBlendStateProperty(multiply);
-                device.getSamplerStatesProperty()[0] = gfx::SamplerState::AnisotropicWrap;
-                mirror.sheet.clear();
-                constexpr float kPuddles = 17.0f;
-                for (const auto& [x, z] : {std::pair{-1.0f, -1.0f}, {1.0f, -1.0f}, {1.0f, 1.0f}, {-1.0f, -1.0f}, {1.0f, 1.0f}, {-1.0f, 1.0f}})
+                if (!mirror.water)
                 {
-                    const float atX = eye.x + x * kMirrored * 1.5f, atZ = eye.z + z * kMirrored * 1.5f;
-                    mirror.sheet.emplace_back(xna::Vector3{atX, mirror.height, atZ}, xna::Color(255, 255, 255, 255), xna::Vector2{atX / kPuddles, atZ / kPuddles});
+                    // Less of it where no water stands. What was drawn is multiplied by the picture of the puddles, as it lies on the ground.
+                    static const gfx::BlendState multiply = [] {
+                        gfx::BlendState made;
+                        made.setColorSourceBlendProperty(gfx::Blend::Zero);
+                        made.setAlphaSourceBlendProperty(gfx::Blend::Zero);
+                        made.setColorDestinationBlendProperty(gfx::Blend::SourceColor);
+                        made.setAlphaDestinationBlendProperty(gfx::Blend::One);
+                        return made;
+                    }();
+                    device.setBlendStateProperty(multiply);
+                    device.getSamplerStatesProperty()[0] = gfx::SamplerState::AnisotropicWrap;
+                    mirror.sheet.clear();
+                    constexpr float kPuddles = 17.0f;
+                    for (const auto& [x, z] : {std::pair{-1.0f, -1.0f}, {1.0f, -1.0f}, {1.0f, 1.0f}, {-1.0f, -1.0f}, {1.0f, 1.0f}, {-1.0f, 1.0f}})
+                    {
+                        const float atX = eye.x + x * kMirrored * 1.5f, atZ = eye.z + z * kMirrored * 1.5f;
+                        mirror.sheet.emplace_back(xna::Vector3{atX, mirror.height, atZ}, xna::Color(255, 255, 255, 255), xna::Vector2{atX / kPuddles, atZ / kPuddles});
+                    }
+                    drawPlain(*mirror.puddles, mirror.sheet, &camera);
                 }
-                drawPlain(*mirror.puddles, mirror.sheet, &camera);
                 device.SetRenderTarget(static_cast<gfx::RenderTarget2D*>(nullptr));
                 device.setBlendStateProperty(blend);
                 device.setDepthStencilStateProperty(depth);
@@ -1308,7 +1421,7 @@ namespace CNA::Gameplay
             {
                 mirror.refused = true;
                 device.SetRenderTarget(static_cast<gfx::RenderTarget2D*>(nullptr));
-                problem(std::string{"wet ground mirrors nothing: "} + error.what());
+                problem(std::string{"nothing is mirrored in wet ground or in water: "} + error.what());
             }
         }
 
@@ -1366,33 +1479,60 @@ namespace CNA::Gameplay
             if (calls == 0) { return 0; }
 
             // Water mirrors little of what is seen in it from above, and nearly all of what is seen in it from the side.
-            constexpr int kAcross = 16, kDown = 48;
+            // The sheet it is laid with has more rows where waves are to pull it about.
+            const int across = mirror.water ? 28 : 16, down = mirror.water ? 108 : 48;
+            const float reach = mirror.water ? kMirroredInWater : kMirrored;
+            float high = 0.0f;
+            if (mirror.water) { for (const auto& [i, waves] : waters) { high = std::max(high, waves); } }
             const Matrix& to = camera.view;
             const float up = std::max(camera.position.y - mirror.height, 0.01f);
             const auto corner = [&](int column, int row) {
-                const float x = static_cast<float>(column) / kAcross * 2.0f - 1.0f, y = 1.0f - static_cast<float>(row) / kDown * 2.0f;
+                const float x = static_cast<float>(column) / static_cast<float>(across) * 2.0f - 1.0f, y = 1.0f - static_cast<float>(row) / static_cast<float>(down) * 2.0f;
                 const Vector3 out{(x + camera.projection.m31) / camera.projection.m11, (y + camera.projection.m32) / camera.projection.m22, -1.0f};
-                const float down = -(out.x * to.m21 + out.y * to.m22 + out.z * to.m23) / length(out);
-                float share = 0.0f;
-                if (down > 0.001f)
+                const float size = 1.0f / length(out), sinks = -(out.x * to.m21 + out.y * to.m22 + out.z * to.m23) * size;
+                float share = 0.0f, aside = 0.0f, along = 0.0f;
+                if (sinks > 0.001f)
                 {
-                    const float away = up / down;
-                    share = 0.16f + 0.74f * std::pow(1.0f - down, 3.0f);
-                    share *= std::clamp((kMirrored - away) / (kMirrored * 0.5f), 0.0f, 1.0f);
+                    const float away = up / sinks;
+                    share = mirror.water ? 0.05f + 0.9f * std::pow(1.0f - sinks, 4.0f) : (0.16f + 0.74f * std::pow(1.0f - sinks, 3.0f)) * wetness;
+                    share *= std::clamp((reach - away) / (reach * 0.5f), 0.0f, 1.0f);
                     if (environment.fogEnabled && environment.fogEnd > environment.fogStart) { share *= std::clamp((environment.fogEnd - away) / (environment.fogEnd - environment.fogStart), 0.0f, 1.0f); }
+                    if (high > 0.0f)
+                    {
+                        // Where the water leans, another part of the bank is seen in it: from far off many waves are one place of the sheet, and no longer pull it.
+                        const float wayX = (out.x * to.m11 + out.y * to.m12 + out.z * to.m13) * size, wayZ = (out.x * to.m31 + out.y * to.m32 + out.z * to.m33) * size;
+                        const auto [leanX, leanZ] = water.waves.leaning(camera.position.x + wayX * away, camera.position.z + wayZ * away);
+                        const float level = std::max(std::hypot(wayX, wayZ), 0.01f), pull = high * std::clamp(14.0f / away, 0.12f, 1.0f);
+                        aside = (leanX * -wayZ + leanZ * wayX) / level * pull * 0.12f;
+                        along = (leanX * wayX + leanZ * wayZ) / level * pull * 0.45f;
+                    }
                 }
-                const int grey = static_cast<int>(std::lround(share * wetness * 255.0f));
-                return gfx::VertexPositionColorTexture{xna::Vector3{x, y, 0.0f}, xna::Color(grey, grey, grey, 255), xna::Vector2{x * 0.5f + 0.5f, 0.5f - y * 0.5f}};
+                const int grey = static_cast<int>(std::lround(share * 255.0f)), hides = mirror.water ? static_cast<int>(std::lround((1.0f - std::pow(1.0f - share, 1.6f)) * 255.0f)) : 255;
+                return gfx::VertexPositionColorTexture{xna::Vector3{x, y, 0.0f}, xna::Color(grey, grey, grey, hides), xna::Vector2{x * 0.5f + 0.5f + aside, 0.5f - y * 0.5f + along}};
             };
+            std::vector<gfx::VertexPositionColorTexture> corners;
+            corners.reserve(static_cast<std::size_t>((across + 1) * (down + 1)));
+            for (int row = 0; row <= down; ++row) { for (int column = 0; column <= across; ++column) { corners.push_back(corner(column, row)); } }
             mirror.sheet.clear();
-            for (int row = 0; row < kDown; ++row)
+            for (int row = 0; row < down; ++row)
             {
-                for (int column = 0; column < kAcross; ++column)
+                for (int column = 0; column < across; ++column)
                 {
-                    for (const auto& [right, below] : {std::pair{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}}) { mirror.sheet.push_back(corner(column + right, row + below)); }
+                    const auto at = [&](int right, int below) { return corners[static_cast<std::size_t>((row + below) * (across + 1) + column + right)]; };
+                    if (at(0, 1).Color.getRProperty() == 0 && at(1, 1).Color.getRProperty() == 0) { continue; }      // Over the horizon.
+                    for (const auto& [right, below] : {std::pair{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}}) { mirror.sheet.push_back(at(right, below)); }
                 }
             }
-            device.setBlendStateProperty(gfx::BlendState::Additive);
+            if (mirror.sheet.empty()) { return calls; }
+            static const gfx::BlendState instead = [] {
+                gfx::BlendState made;
+                made.setColorSourceBlendProperty(gfx::Blend::One);
+                made.setAlphaSourceBlendProperty(gfx::Blend::Zero);
+                made.setColorDestinationBlendProperty(gfx::Blend::InverseSourceAlpha);
+                made.setAlphaDestinationBlendProperty(gfx::Blend::One);
+                return made;
+            }();
+            device.setBlendStateProperty(mirror.water ? instead : gfx::BlendState::Additive);
             device.setDepthStencilStateProperty(marked);
             device.setRasterizerStateProperty(gfx::RasterizerState::CullNone);
             device.getSamplerStatesProperty()[0] = gfx::SamplerState::LinearClamp;
@@ -1939,6 +2079,7 @@ namespace CNA::Gameplay
         }
         const auto lit = std::chrono::steady_clock::now();
         impl_->drawShadows(world, sun, camera);
+        impl_->moveWater(world.time());
         impl_->drawMirror(camera);
         const auto ms = [](auto span) { return std::chrono::duration<double, std::milli>(span).count(); };
         impl_->spent = {ms(collected - began), ms(lit - collected), ms(std::chrono::steady_clock::now() - lit)};
@@ -2068,7 +2209,9 @@ namespace CNA::Gameplay
             stats.triangles += item.mesh->PrimitiveCount() * count;
         }
         stats.sprites = static_cast<int>(quads.size() + over.size());
-        stats.drawCalls = static_cast<int>(self.seen.size()) + spriteCalls + skyCalls + mirrorCalls;
+        stats.mirrorDraws = self.mirror.draws + mirrorCalls;
+        stats.triangles += self.mirror.triangles;
+        stats.drawCalls = static_cast<int>(self.seen.size()) + spriteCalls + skyCalls + stats.mirrorDraws;
         stats.lights = static_cast<int>(collectLights(world).size());
         stats.shadowCasters = self.binder->shadows != nullptr ? self.shadowMap->CastersDrawn() : 0;
         stats.collecting = self.spent[0];

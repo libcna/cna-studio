@@ -297,6 +297,15 @@ int main(int argc, char** argv)
         expect(at(wet, 80, 96) > at(wet, 20, 96) + 25, "there, and not beside it");
         expect(std::abs(at(kept, 80, 96) - at(dry, 80, 96)) <= 2, "and what does not get wet stays as it was: " + seen);
         expect(std::abs(at(plain, 80, 96) - at(plain, 20, 96)) <= 3, "nothing is mirrored when the player wants none: " + seen);
+        // Water: the same floor with waves on it, and no rain. What is under the box is where its image is pulled about; so it is looked for in a few places.
+        const StudioDecodedImage river = over("water", "0", ",\"waves\":1");
+        settings = "\"reflections\":0";
+        const StudioDecodedImage dull = over("water-plain", "0", ",\"waves\":1");
+        settings.clear();
+        const auto about = [&](const StudioDecodedImage& image, int x) { int sum = 0; for (int y = 88; y < 104; y += 2) { for (int i = -4; i <= 4; i += 2) { sum += at(image, x + i, y); } } return sum / 40; };
+        const std::string wet2 = std::to_string(about(river, 80)) + " under the box, " + std::to_string(about(river, 20)) + " beside it, " + std::to_string(about(dull, 80)) + " without reflections";
+        expect(about(river, 80) > about(river, 20) + 25, "water mirrors what is over it without any rain: " + wet2);
+        expect(std::abs(about(dull, 80) - about(dull, 20)) <= 4, "and does not when the player wants none: " + wet2);
     }
 
     // The maps of a material. Each is compared with the same map the other way round, or with none.
