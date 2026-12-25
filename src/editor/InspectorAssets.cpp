@@ -298,6 +298,7 @@ namespace CNA::Studio::Editor
         add(describe("fogColor", "Fog Colour", PropertyType::Color, {}, "What they fade into."), &SceneEnvironment::fogColor);
         add(describe("fogStart", "Fog Start", PropertyType::Float, {}, "How far from the camera the fog begins."), &SceneEnvironment::fogStart);
         add(describe("fogEnd", "Fog End", PropertyType::Float, {}, "Where nothing else is seen any more."), &SceneEnvironment::fogEnd);
+        add(describe("fogFromSky", "Fog from the Sky", PropertyType::Float, {}, "How much of its colour is that of the sky behind what fades: 1 for hills that fade into a sunset.", 0.0, 1.0), &SceneEnvironment::fogFromSky);
         add(describe("shadowDistance", "Shadow Distance", PropertyType::Float, {}, "How far round the camera there are shadows, in a scene too large for one shadow map. 0 for all of it.", 0.0, 1000.0), &SceneEnvironment::shadowDistance);
         add(describe("lightsPerSurface", "Lamps per Surface", PropertyType::Integer, {}, "How many point and spot lights reach one part of a model. Each beyond the first draws it once more.", 1.0, 16.0), &SceneEnvironment::lightsPerSurface);
         add(describe("glow", "Glow", PropertyType::Float, {}, "Multiplies the light that materials give off: 0 for the windows of a city by day.", 0.0, 16.0), &SceneEnvironment::glow);

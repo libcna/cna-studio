@@ -290,6 +290,7 @@ namespace CNA::Studio
             environmentJson.set("fogColor", colorToJson(environment_.fogColor));
             environmentJson.set("fogStart", JsonValue{static_cast<double>(environment_.fogStart)});
             environmentJson.set("fogEnd", JsonValue{static_cast<double>(environment_.fogEnd)});
+            if (environment_.fogFromSky != 0.0f) { environmentJson.set("fogFromSky", JsonValue{static_cast<double>(environment_.fogFromSky)}); }
             if (environment_.shadowDistance != 0.0f) { environmentJson.set("shadowDistance", JsonValue{static_cast<double>(environment_.shadowDistance)}); }
             if (environment_.lightsPerSurface != 1) { environmentJson.set("lightsPerSurface", JsonValue{environment_.lightsPerSurface}); }
             if (environment_.glow != 1.0f) { environmentJson.set("glow", JsonValue{static_cast<double>(environment_.glow)}); }
@@ -408,6 +409,7 @@ namespace CNA::Studio
                 environmentJson["fogStart"].asNumber(static_cast<double>(defaults.fogStart)));
             environment_.fogEnd = static_cast<float>(
                 environmentJson["fogEnd"].asNumber(static_cast<double>(defaults.fogEnd)));
+            environment_.fogFromSky = static_cast<float>(environmentJson["fogFromSky"].asNumber(0.0));
             environment_.shadowDistance = static_cast<float>(environmentJson["shadowDistance"].asNumber(0.0));
             environment_.lightsPerSurface = static_cast<std::int64_t>(environmentJson["lightsPerSurface"].asNumber(1.0));
             environment_.glow = static_cast<float>(environmentJson["glow"].asNumber(1.0));

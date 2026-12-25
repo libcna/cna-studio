@@ -314,6 +314,10 @@ cmake --build build
 cmake --install build --prefix dist --strip
 ```
 
+In the `CMakeLists.txt` of the game, `cna_gameplay_add_game(MyGame TITLE "My Game" EXCLUDE Scenes/Dev)` says what its
+window is called and which directories stay at home. A picture `Icon.png` beside the project file, 256 by 256 pixels, is
+the icon of the window, of the program for Windows and of the page for the browser.
+
 `dist` runs on its own. `./MyGame --help` lists the options for automated tests: `--headless`,
 `--lockstep`, `--frames`, `--input-script`, `--dump-world`, `--screenshot`, `--save-directory`.
 

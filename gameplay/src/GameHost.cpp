@@ -7,6 +7,7 @@
 #include "CNA/Gameplay/SceneRenderer.hpp"
 #include "CNA/Gameplay/Ui.hpp"
 #include "CNA/Studio/Core/Json.hpp"
+#include "CNA/Studio/Assets/ImageDecode.hpp"
 #include "CNA/Studio/Core/StudioFileWrite.hpp"
 #include "CNA/Studio/RuntimeBridge/MessageChannel.hpp"
 
@@ -92,6 +93,7 @@ namespace CNA::Gameplay
         struct Options
         {
             std::string project, scene, graphics, screenshot, inputScript, dumpWorld, describe, saves;
+            std::string title;  ///< Of the window. Said by the game itself, not on the command line.
             int width = 1280, height = 720;
             int port = 0;
             int frames = 0;
@@ -439,7 +441,7 @@ namespace CNA::Gameplay
                 // The world has a fixed step of its own; the loop hands it the time that passed.
                 setIsFixedTimeStepProperty(false);
                 setIsMouseVisibleProperty(true);
-                getWindowProperty().setTitleProperty(run.session.projectName());
+                getWindowProperty().setTitleProperty(run.options.title.empty() ? run.session.projectName() : run.options.title);
                 getWindowProperty().setAllowUserResizingProperty(true);
                 run.session.setHost(static_cast<GameHost*>(this));
             }
@@ -492,6 +494,7 @@ namespace CNA::Gameplay
                     drawn_by_ = active + ", on the processor";
                     run_.log(LogLevel::Info, "drawn by " + drawn_by_);
                 }
+                showIcon();
                 renderer_ = std::make_unique<SceneRenderer>(getGraphicsDeviceProperty(), run_.session.assets());
                 run_.session.setModelProvider(renderer_->meshes());
                 audio_ = std::make_unique<AudioPlayer>(run_.session.assets());
@@ -689,6 +692,27 @@ namespace CNA::Gameplay
 
             void fail(int code) { exitCode = code; Exit(); }
 
+            /** @brief Gives the window the picture that lies beside the project, if there is one. A game for Windows has it in its program. */
+            void showIcon()
+            {
+#if defined(CNA_HOST_ASKS_OPENGL) && !defined(__EMSCRIPTEN__)
+                std::filesystem::path beside{run_.options.project};
+                if (!std::filesystem::is_directory(beside)) { beside = beside.parent_path(); }
+                const std::filesystem::path file = beside / "Icon.png";
+                if (std::error_code none; !std::filesystem::is_regular_file(file, none)) { return; }
+                Studio::StudioImageDecodeResult read = Studio::studioDecodeImageFile(file.string());
+                int count = 0;
+                SDL_Window** windows = SDL_GetWindows(&count);
+                SDL_Surface* picture = read.error.empty()
+                    ? SDL_CreateSurfaceFrom(static_cast<int>(read.image.width), static_cast<int>(read.image.height), SDL_PIXELFORMAT_RGBA32, read.image.pixels.data(), static_cast<int>(read.image.width * Studio::StudioDecodedImage::kChannels))
+                    : nullptr;
+                if (picture == nullptr) { run_.log(LogLevel::Warning, "the window has no icon: " + (read.error.empty() ? std::string{SDL_GetError()} : read.error)); }
+                for (int i = 0; picture != nullptr && windows != nullptr && i < count; ++i) { (void)SDL_SetWindowIcon(windows[i], picture); }
+                SDL_DestroySurface(picture);
+                SDL_free(windows);
+#endif
+            }
+
             /** @brief Adds a unit of UTF-16 to what was typed, in UTF-8. */
             void write(char16_t unit)
             {
@@ -836,9 +860,10 @@ namespace CNA::Gameplay
         }
     }
 
-    int runGame(std::shared_ptr<const ComponentTypes> types, int argc, char** argv)
+    int runGame(std::shared_ptr<const ComponentTypes> types, int argc, char** argv, const GameInfo& info)
     {
         Options options = parse(argc, argv);
+        options.title = info.title;
         if (options.help) { std::cout << kUsage; return 0; }
         if (!options.error.empty()) { std::cerr << options.error << "\n" << kUsage; return kExitUsage; }
 

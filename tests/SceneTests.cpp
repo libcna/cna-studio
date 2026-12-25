@@ -4300,6 +4300,7 @@ CNA_STUDIO_TEST(ASceneWithoutAnEnvironmentDoesNotGrowOneByBeingOpened)
     foggy.fogStart = 250.0f;
     foggy.fogEnd = 900.0f;
     foggy.wetness = 0.75f;
+    foggy.fogFromSky = 0.5f;
     fresh.setEnvironment(foggy);
 
     SceneDocument roundTripped;
@@ -4313,6 +4314,7 @@ CNA_STUDIO_TEST(ASceneWithoutAnEnvironmentDoesNotGrowOneByBeingOpened)
     CNA_STUDIO_EXPECT(cameraNearlyEqual(back.fogStart, 250.0f, 0.001f));
     CNA_STUDIO_EXPECT(cameraNearlyEqual(back.fogEnd, 900.0f, 0.001f));
     CNA_STUDIO_EXPECT(cameraNearlyEqual(back.wetness, 0.75f, 0.001f));
+    CNA_STUDIO_EXPECT(cameraNearlyEqual(back.fogFromSky, 0.5f, 0.001f));
 
     // The formatVersion is untouched: this is an additive field, not a new version of the format.
     CNA_STUDIO_EXPECT_EQ(fresh.toJson()["formatVersion"].asNumber(0.0),

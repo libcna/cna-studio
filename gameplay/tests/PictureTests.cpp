@@ -429,6 +429,21 @@ int main(int argc, char** argv)
     expect(pixel(turnedSky, 80, 60).g > 230 && pixel(turnedSky, 80, 60).r < 5, "and turned by 90 degrees its right is: " + tell(pixel(turnedSky, 80, 60)));
     expect(pixel(hidden, 80, 60).b > 250 && pixel(hidden, 80, 60).r < 5, "a sky that is not shown leaves the camera's colour");
 
+    // Far black boxes, in fog alone: blue as the scene has it, or as the sky is behind each of them.
+    if (renderer != "SOFTWARE")  // Which draws no fog.
+    {
+        const auto faded = [&](const std::string& name, const std::string& more) {
+            const auto gone = [](double x, double z) { return entity(triple(x, 0, z), kUpright, triple(16, 40, 16), "\"CNA.MeshRenderer\":{\"shape\":\"Box\",\"color\":[0,0,0,255]}"); };
+            return draw(name, true, perspective() + gone(0, -95) + gone(95, 5), 2, under(corners, ",\"showSky\":false,\"fogEnabled\":true,\"fogColor\":[0,0,240,255],\"fogStart\":10,\"fogEnd\":50" + more));
+        };
+        const Rgb plain = pixel(faded("fog-plain", ""), 80, 60), reddened = pixel(faded("fog-sky", ",\"fogFromSky\":1"), 80, 60), half1 = pixel(faded("fog-sky-half", ",\"fogFromSky\":0.5"), 80, 60),
+                  greened = pixel(faded("fog-sky-turned", ",\"fogFromSky\":1,\"environmentYaw\":90"), 80, 60);
+        expect(plain.b > 230 && plain.r < 5, "fog has the colour the scene gives it: " + tell(plain));
+        expect(reddened.r > 200 && reddened.b < 5, "or that of the sky behind what fades: " + tell(reddened));
+        expect(half1.r > 100 && half1.r < reddened.r - 20 && half1.b > 100 && half1.b < plain.b - 20, "or something of both: " + tell(half1));
+        expect(greened.g > 200 && greened.r < 60, "and it turns with the sky: " + tell(greened));
+    }
+
     // In a scene of Studio 1.0 what is up in the panorama is up in the picture as well.
     const std::string flag = environmentMap(columns([](int) { return Rgb{240, 0, 0}; }));
     expect(pixel(draw("sky-ydown", false, perspective(), 2, under(flag)), 80, 60).r > 230, "a +Y down scene has its sky too");

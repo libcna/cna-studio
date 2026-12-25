@@ -99,6 +99,13 @@ CNA_GAMEPLAY_COMPONENT(Probe, "Test.Probe")
 namespace
 {
     constexpr int kRate = 44100;
+    constexpr const char* kTitle = "A Test of Devices";
+    /** @brief A PNG of two by two pixels: red and green, blue and white. */
+    constexpr unsigned char kIcon[] = {
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x02,
+        0x08, 0x06, 0x00, 0x00, 0x00, 0x72, 0xB6, 0x0D, 0x24, 0x00, 0x00, 0x00, 0x12, 0x49, 0x44, 0x41, 0x54, 0x78, 0xDA, 0x63, 0xF8, 0xCF, 0xC0, 0xF0,
+        0x1F, 0x0C, 0x81, 0x34, 0x18, 0x00, 0x00, 0x49, 0xC8, 0x09, 0xF7, 0x03, 0xD9, 0x64, 0xF1, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
+        0x42, 0x60, 0x82};
     int failures = 0;
 
     void expect(bool held, const std::string& what)
@@ -163,11 +170,25 @@ namespace
     }
 }
 
+/** @brief A property of a window: its bytes, or its numbers of 32 bits, which Xlib gives as longs. */
+template <typename T> std::vector<T> propertyOf(Display* display, ::Window window, const char* name)
+{
+    ::Atom type = 0;
+    int bits = 0;
+    unsigned long count = 0, left = 0;
+    unsigned char* data = nullptr;
+    XGetWindowProperty(display, window, XInternAtom(display, name, False), 0, 1 << 16, False, AnyPropertyType, &type, &bits, &count, &left, &data);
+    std::vector<T> values;
+    if (data != nullptr && bits == (sizeof(T) == 1 ? 8 : 32)) { values.assign(reinterpret_cast<const T*>(data), reinterpret_cast<const T*>(data) + count); }
+    if (data != nullptr) { XFree(data); }
+    return values;
+}
+
 int main(int argc, char** argv)
 {
     if (argc > 1 && std::string_view{argv[1]}.starts_with("--"))
     {
-        return runGame(std::make_shared<ComponentTypes>(ComponentTypes::withRegistered()), argc, argv);
+        return runGame(std::make_shared<ComponentTypes>(ComponentTypes::withRegistered()), argc, argv, {.title = kTitle});
     }
     if (argc != 2) { std::cerr << "usage: cna-gameplay-device-tests <work directory>\n"; return 2; }
     const fs::path work = fs::absolute(argv[1]);
@@ -192,6 +213,9 @@ int main(int argc, char** argv)
         << entity(2, "Moving", "[-5,0,0]", source(kMoving, ",\"playOnAwake\":true,\"loop\":true,\"is3D\":true")) << ','
         << entity(3, "Loud", "[0,0,0]", source(kLoud, "")) << ',' << entity(4, "Quiet", "[0,0,0]", source(kQuiet, "")) << "]}";
 
+    std::ofstream{work / "Icon.png", std::ios::binary}.write(reinterpret_cast<const char*>(kIcon), sizeof kIcon);
+    std::string title;
+    std::vector<unsigned long> icon;
     const fs::path record = work / "input.txt", audio = work / "sound.raw", log = work / "game.log";
     int code = -1;
     std::thread game{[&] {
@@ -217,6 +241,9 @@ int main(int argc, char** argv)
             x = nowX;
             y = nowY;
         }
+        const std::vector<char> name = propertyOf<char>(display, window, "_NET_WM_NAME");
+        title.assign(name.begin(), name.end());
+        icon = propertyOf<unsigned long>(display, window, "_NET_WM_ICON");
         XSetInputFocus(display, window, RevertToParent, CurrentTime);
         XTestFakeMotionEvent(display, -1, x + 200, y + 150, CurrentTime);
         XSync(display, False);
@@ -233,6 +260,10 @@ int main(int argc, char** argv)
     if (display != nullptr) { XCloseDisplay(display); }
     expect(code == 0 && window != 0, "the game runs in a window");
     if (code != 0) { std::cout << std::ifstream{log}.rdbuf(); }
+
+    expect(title == kTitle, "its window is called what the game says: '" + title + "'");
+    for (unsigned long& number : icon) { number &= 0xFFFFFFFFul; }
+    expect(icon == std::vector<unsigned long>{2, 2, 0xFFFF0000ul, 0xFF00FF00ul, 0xFF0000FFul, 0xFFFFFFFFul}, "and has the icon that lies beside the project: " + std::to_string(icon.size()) + " numbers");
 
     // --- what the behaviour was told ---
     std::vector<Seen> seen;

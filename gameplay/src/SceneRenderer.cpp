@@ -90,7 +90,17 @@ namespace CNA::Gameplay
                 });
             }
 
+            /** @brief What the sky looks like just over the horizon, all the way round. */
+            struct Haze
+            {
+                static constexpr int kRound = 72;
+                std::array<xna::Vector3, kRound> round{};  ///< As it is seen, from the left edge of the sky's picture to its right one.
+                float turned = 0.0f;                       ///< The longitude at which the middle of that picture stands.
+                float share = 0.0f;                        ///< Of the fog's colour, how much is the sky's: 0 for a scene with one colour.
+            };
+
             std::vector<eng::LocalLight> lights;
+            Haze haze;
             eng::ShadowMap* shadows = nullptr;
             void setEnvironment(const gfx::ImageBasedLightEXT& environment) { inner_.Settings().environment = environment; }
 
@@ -144,6 +154,24 @@ namespace CNA::Gameplay
                 set(inner_.SkinnedEffect());
             }
 
+            /**
+             * @brief The colour a thing fades into: that of the sky behind it.
+             *
+             * One for the whole thing, so what is seen on more than one side at once wants to be in pieces. What reaches
+             * round whoever looks, as the sea does, takes the colour of the side that is looked at.
+             */
+            [[nodiscard]] xna::Vector3 hazeBehind(const eng::RenderItem& item, const eng::Camera& camera) const
+            {
+                const xna::Vector3 eye = camera.Position();
+                const xna::Matrix& view = camera.View();
+                const float around = item.bounds.Radius;
+                const float x = item.bounds.Center.X - eye.X - view.M13 * around, z = item.bounds.Center.Z - eye.Z - view.M33 * around;
+                const float along = ((std::atan2(x, -z) - haze.turned) / (2.0f * kPi) + 0.5f) * Haze::kRound - 0.5f, whole = std::floor(along), part = along - whole;
+                const auto at = [&](int step) { return haze.round[static_cast<std::size_t>(((step % Haze::kRound) + Haze::kRound) % Haze::kRound)]; };
+                const xna::Vector3 sky = at(static_cast<int>(whole)) * (1.0f - part) + at(static_cast<int>(whole) + 1) * part;
+                return lighting_.fogColor * (1.0f - haze.share) + sky * haze.share;
+            }
+
             bool Apply(gfx::GraphicsDevice& device, const eng::RenderItem& item, eng::RenderBucket bucket,
                        const eng::Camera& camera, const eng::FallbackSink& fallback) override
             {
@@ -173,6 +201,12 @@ namespace CNA::Gameplay
                 }
                 const bool lampOnly = options != nullptr && options->lampOnly;
                 leaveLampsOnly(lampOnly);
+                if (!lampOnly && haze.share > 0.0f && lighting_.fogEnabled)
+                {
+                    const xna::Vector3 behind = hazeBehind(item, camera);
+                    inner_.Effect().setFogColorProperty(behind);
+                    inner_.SkinnedEffect().setFogColorProperty(behind);
+                }
                 gfx::IShadowReceiverEXT& effect = item.bones != nullptr ? static_cast<gfx::IShadowReceiverEXT&>(inner_.SkinnedEffect()) : inner_.Effect();
                 effect.setPunctualLightEXT(punctual);
                 if (shadows != nullptr)
@@ -377,8 +411,9 @@ namespace CNA::Gameplay
         {
             std::size_t operator()(const SurfaceKey& key) const { return std::hash<const void*>{}(key.source) * 31u + static_cast<std::size_t>(key.part + 2) * 4u + (key.mirrored ? 1u : 0u) + (key.wet ? 2u : 0u) + (key.waves > 0.0f ? 4001u : 0u); }
         };
-        Uuid skyAverageOf;                 ///< The sky's picture whose middling colour is known.
-        xna::Vector3 skyAverage{};         ///< And that colour, linear.
+        Uuid skyAverageOf;                 ///< The sky's picture whose colours are known.
+        xna::Vector3 skyAverage{};         ///< Its middling colour, linear.
+        std::array<xna::Vector3, SceneBinder::Haze::kRound> skyRound{};  ///< And its colour over the horizon as it is seen, all the way round.
         std::vector<float> nearEye;  ///< For each lamp of this frame, how much it counts for being near the eye: see `see`.
         std::unordered_map<SurfaceKey, std::unique_ptr<eng::Material>, SurfaceKeyHash> kept;
         float keptGlow = -1.0f;                    ///< The scene's glow the kept ones were made with.
@@ -1684,17 +1719,48 @@ namespace CNA::Gameplay
             return made;
         }
 
-        /** @brief The middling colour of the sky's picture, as light: every part of it weighed by how much of the sphere it is. */
-        xna::Vector3 skyAmbient()
+        /** @brief Learns the colours of the sky's picture, unless they are known already. */
+        void measureSky()
         {
-            if (skyAverageOf == sky.panorama) { return skyAverage; }
+            if (skyAverageOf == sky.panorama) { return; }
+            const Studio::AssetRecord* panorama = assets.find(sky.panorama);
+            const Studio::StudioImageDecodeResult decoded = panorama != nullptr ? Studio::studioDecodeImageFile(assets.resolvePath(panorama->sourcePath)) : Studio::StudioImageDecodeResult{};
+            measureSky(panorama != nullptr && decoded.succeeded() ? decoded.image : Studio::StudioDecodedImage{});
+        }
+
+        /** @brief The same of a picture that has been read: its middling colour, every part of it weighed by how much of the sphere it is, and the haze over its horizon. */
+        void measureSky(const Studio::StudioDecodedImage& image)
+        {
             skyAverageOf = sky.panorama;
             skyAverage = {0.0f, 0.0f, 0.0f};
-            const Studio::AssetRecord* panorama = assets.find(sky.panorama);
-            if (panorama == nullptr) { return skyAverage; }
-            const Studio::StudioImageDecodeResult decoded = Studio::studioDecodeImageFile(assets.resolvePath(panorama->sourcePath));
-            if (!decoded.succeeded() || decoded.image.isEmpty()) { return skyAverage; }
-            const Studio::StudioDecodedImage& image = decoded.image;
+            skyRound.fill(skyAverage);
+            if (image.isEmpty()) { return; }
+            // From the horizon to four degrees over it. What is wanted is the colour one sees there, so it is the mean of
+            // what is seen and not of the light: of light, a small bright cloud has more than all of the blue round it.
+            constexpr int kRound = SceneBinder::Haze::kRound;
+            std::array<std::array<double, 4>, kRound> strips{};
+            const std::uint32_t horizon = image.height / 2, low = horizon - std::min(std::max(image.height / 45, 1u), horizon);
+            for (std::uint32_t y = low; y < std::max(horizon, low + 1); ++y)
+            {
+                for (std::uint32_t x = 0; x < image.width; ++x)
+                {
+                    const unsigned char* texel = &image.pixels[(static_cast<std::size_t>(y) * image.width + x) * Studio::StudioDecodedImage::kChannels];
+                    std::array<double, 4>& strip = strips[static_cast<std::size_t>(x) * kRound / image.width];
+                    for (std::size_t c = 0; c < 3; ++c) { strip[c] += static_cast<double>(texel[c]) / 255.0; }
+                    strip[3] += 1.0;
+                }
+            }
+            // A cloud's edge is no edge of the haze: each strip takes in the fifteen degrees to both sides of it.
+            for (int i = 0; i < kRound; ++i)
+            {
+                std::array<double, 4> mean{};
+                for (int away = -3; away <= 3; ++away)
+                {
+                    const std::array<double, 4>& strip = strips[static_cast<std::size_t>((i + away + kRound) % kRound)];
+                    for (std::size_t c = 0; c < 4; ++c) { mean[c] += strip[c] * (4 - std::abs(away)); }
+                }
+                if (mean[3] > 0.0) { skyRound[static_cast<std::size_t>(i)] = {static_cast<float>(mean[0] / mean[3]), static_cast<float>(mean[1] / mean[3]), static_cast<float>(mean[2] / mean[3])}; }
+            }
             double sum[3] = {0.0, 0.0, 0.0}, weights = 0.0;
             const std::uint32_t step = std::max<std::uint32_t>(image.width / 256, 1);
             for (std::uint32_t y = 0; y < image.height; y += step)
@@ -1709,7 +1775,6 @@ namespace CNA::Gameplay
                 }
             }
             if (weights > 0.0) { skyAverage = {static_cast<float>(sum[0] / weights), static_cast<float>(sum[1] / weights), static_cast<float>(sum[2] / weights)}; }
-            return skyAverage;
         }
 
         void setSurroundings(const World& world)
@@ -1722,7 +1787,8 @@ namespace CNA::Gameplay
                 // everywhere: no reflections and no difference between up and down, but what the sun does not reach is
                 // not black, which is what a scene made for the sky's light would be.
                 eng::ForwardLighting& lighting = forward.Lighting();
-                lighting.ambientColor = lighting.ambientColor + skyAmbient() * sky.intensity;
+                measureSky();
+                lighting.ambientColor = lighting.ambientColor + skyAverage * sky.intensity;
             }
             else if (sky.isUsable() && sky.lights)
             {
@@ -1739,6 +1805,15 @@ namespace CNA::Gameplay
                 }
             }
             binder->setEnvironment(light);
+            binder->haze.share = sky.isUsable() && world.environment().fogEnabled ? std::clamp(world.environment().fogFromSky, 0.0f, 1.0f) : 0.0f;
+            if (binder->haze.share > 0.0f)
+            {
+                measureSky();
+                const float brightness = std::pow(sky.intensity, 1.0f / 2.2f);  // As drawSky() has it.
+                for (std::size_t i = 0; i < skyRound.size(); ++i) { binder->haze.round[i] = {std::min(skyRound[i].X * brightness, 1.0f), std::min(skyRound[i].Y * brightness, 1.0f), std::min(skyRound[i].Z * brightness, 1.0f)}; }
+                const Vector3 middle = rotate(toRender(world, axisAngle({0.0f, 1.0f, 0.0f}, sky.yaw)), {0.0f, 0.0f, -1.0f});
+                binder->haze.turned = std::atan2(middle.x, -middle.z);
+            }
         }
 
         Surroundings makeSurroundings()
@@ -1751,6 +1826,7 @@ namespace CNA::Gameplay
             const Studio::AssetRecord* panorama = assets.find(sky.panorama);
             const Studio::StudioImageDecodeResult decoded = Studio::studioDecodeImageFile(assets.resolvePath(panorama->sourcePath));
             if (!decoded.succeeded()) { problem("'" + panorama->sourcePath + "': " + decoded.error); return made; }
+            if (skyAverageOf != sky.panorama) { measureSky(decoded.image); }
             const Studio::StudioEnvironmentMapPlan plan = studioPlanEnvironmentMapImport(document.settings, {static_cast<int>(decoded.image.width), static_cast<int>(decoded.image.height)});
             EnvironmentLightOptions options;
             options.irradianceSide = plan.irradianceSize;
@@ -1857,7 +1933,8 @@ namespace CNA::Gameplay
             const Studio::SceneEnvironment& environment = world.environment();
             lighting.ambientColor = toLinear(environment.ambientColor);
             lighting.fogEnabled = environment.fogEnabled;
-            lighting.fogColor = toLinear(environment.fogColor);
+            // As it is seen: the effects make light of it themselves. Made linear here as well, every fog was far too dark.
+            lighting.fogColor = {static_cast<float>(environment.fogColor.r) / 255.0f, static_cast<float>(environment.fogColor.g) / 255.0f, static_cast<float>(environment.fogColor.b) / 255.0f};
             lighting.fogStart = environment.fogStart;
             lighting.fogEnd = environment.fogEnd;
             if (environment.fogEnabled && CNA::GraphicsRendererSelection::GetActive() == CNA::GraphicsRendererType::Software) { problem("the software renderer draws no fog"); }

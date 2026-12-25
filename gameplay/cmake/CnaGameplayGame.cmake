@@ -3,7 +3,12 @@
 # cna_gameplay_add_game(<target>
 #     [PROJECT <file>]        the .cnaproject; by default the only one beside the CMakeLists.txt
 #     [SOURCE_DIR <dir>]      its .cpp files are the game's code, at any depth (default: Source)
+#     [TITLE <text>]          what its window, or its page, is called (default: the name in the project file)
+#     [EXCLUDE <dir>...]      directories of the project that are not shipped, such as Scenes/Dev
 #     [LIBRARIES <target>...] further libraries to link)
+#
+# A picture `Icon.png` beside the project file, 256 by 256 pixels, is the icon of the window, of the program for
+# Windows and of the page.
 #
 # Makes an executable that runs the project: from the build tree it reads the project where it is,
 # installed it finds it beside itself. Everything generated goes to the build tree:
@@ -35,16 +40,24 @@ function(_cna_gameplay_directory out project key default)
     set(${out} "${_directory}" PARENT_SCOPE)
 endfunction()
 
-function(_cna_gameplay_web target project root)
+function(_cna_gameplay_web target project root title exclude)
     file(READ "${project}" _json)
     string(JSON CNA_ENGINE_GAME_TITLE ERROR_VARIABLE _none GET "${_json}" name)
-    if(_none)
+    if(title)
+        set(CNA_ENGINE_GAME_TITLE "${title}")
+    elseif(_none)
         set(CNA_ENGINE_GAME_TITLE "${target}")
     endif()
     set(CNA_ENGINE_GAME_HINT "")
     get_property(_engine GLOBAL PROPERTY CNA_ENGINE_GAME_CMAKE_DIR)
     set(_shell "${CMAKE_CURRENT_BINARY_DIR}/cna-generated/${target}/shell.html")
     configure_file("${_engine}/web/shell.html" "${_shell}" @ONLY)
+    if(EXISTS "${root}/Icon.png")
+        file(READ "${_shell}" _page)
+        string(REPLACE "</title>" "</title>\n<link rel=\"icon\" href=\"Icon.png\">" _page "${_page}")
+        file(WRITE "${_shell}" "${_page}")
+        install(FILES "${root}/Icon.png" DESTINATION .)
+    endif()
 
     # In the browser the program is at the root of a file system of its own, and so is the project.
     get_filename_component(_name "${project}" NAME)
@@ -66,6 +79,9 @@ function(_cna_gameplay_web target project root)
     foreach(_one IN LISTS _carried)
         target_link_options(${target} PRIVATE "SHELL:--preload-file \"${_one}\"")
     endforeach()
+    foreach(_one IN LISTS exclude)
+        target_link_options(${target} PRIVATE "SHELL:--exclude-file \"*/${_one}/*\"")
+    endforeach()
 
     target_link_libraries(${target} PRIVATE CNA::EmscriptenExceptionAbi CNA::EmscriptenAsyncify)
     target_link_options(${target} PRIVATE
@@ -83,7 +99,7 @@ function(_cna_gameplay_web target project root)
 endfunction()
 
 function(cna_gameplay_add_game target)
-    cmake_parse_arguments(PARSE_ARGV 1 GAME "" "PROJECT;SOURCE_DIR" "LIBRARIES")
+    cmake_parse_arguments(PARSE_ARGV 1 GAME "" "PROJECT;SOURCE_DIR;TITLE" "LIBRARIES;EXCLUDE")
     if(GAME_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "cna_gameplay_add_game(${target}): unknown arguments '${GAME_UNPARSED_ARGUMENTS}'")
     endif()
@@ -114,7 +130,8 @@ function(cna_gameplay_add_game target)
 
 int main(int argc, char** argv)
 {
-    return CNA::Gameplay::runGame(std::make_shared<CNA::Gameplay::ComponentTypes>(CNA::Gameplay::ComponentTypes::withRegistered()), argc, argv);
+    const CNA::Gameplay::GameInfo info{.title = R"cna(@GAME_TITLE@)cna"};
+    return CNA::Gameplay::runGame(std::make_shared<CNA::Gameplay::ComponentTypes>(CNA::Gameplay::ComponentTypes::withRegistered()), argc, argv, info);
 }
 ]=])
 
@@ -136,7 +153,7 @@ int main(int argc, char** argv)
     endif()
 
     if(EMSCRIPTEN)
-        _cna_gameplay_web(${target} "${_project}" "${_root}")
+        _cna_gameplay_web(${target} "${_project}" "${_root}" "${GAME_TITLE}" "${GAME_EXCLUDE}")
         return()
     endif()
 
@@ -159,7 +176,19 @@ int main(int argc, char** argv)
   </application>
 </assembly>
 ]=])
-        file(CONFIGURE OUTPUT "${_generated}/game.rc" CONTENT "1 24 \"${_generated}/game.manifest\"\n")
+        set(_resources "1 24 \"${_generated}/game.manifest\"\n")
+        if(EXISTS "${_root}/Icon.png")
+            # An icon file is a directory of pictures. The two are resources of their own in a program, of the types 3 and
+            # 14, and the picture may be a PNG when it is 256 pixels wide and high: a size that is written as nought.
+            file(READ "${_root}/Icon.png" _wide_high OFFSET 16 LIMIT 8 HEX)
+            if(NOT _wide_high STREQUAL "0000010000000100")
+                message(FATAL_ERROR "cna_gameplay_add_game(${target}): ${_root}/Icon.png has to be a PNG of 256 by 256 pixels")
+            endif()
+            file(SIZE "${_root}/Icon.png" _bytes)
+            string(APPEND _resources "1 3 \"${_root}/Icon.png\"\n1 14 { 0, 1, 1, 0, 0, 1, 32, ${_bytes}L, 1 }\n")
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_root}/Icon.png")
+        endif()
+        file(CONFIGURE OUTPUT "${_generated}/game.rc" CONTENT "${_resources}")
         target_sources(${target} PRIVATE "${_generated}/game.rc")
     else()
         # Written to a second name first: a program that fails must not leave half a file for Studio.
@@ -176,11 +205,19 @@ int main(int argc, char** argv)
     # --- What is shipped --------------------------------------------------------------------------
     install(TARGETS ${target} RUNTIME DESTINATION .)
     install(FILES "${_project}" DESTINATION .)
+    if(EXISTS "${_root}/Icon.png" AND NOT CMAKE_CROSSCOMPILING)
+        install(FILES "${_root}/Icon.png" DESTINATION .)
+    endif()
+    set(_kept_back)
+    foreach(_one IN LISTS GAME_EXCLUDE)
+        string(REGEX REPLACE "([][+.*()^$?|\\])" "\\\\\\1" _one "${_one}")
+        list(APPEND _kept_back REGEX "/${_one}$" EXCLUDE)
+    endforeach()
     _cna_gameplay_directory(_scenes "${_project}" sceneDirectory "Scenes")
     _cna_gameplay_directory(_assets "${_project}" assetDirectory "Assets")
     foreach(_directory IN ITEMS "${_scenes}" "${_assets}")
         if(IS_DIRECTORY "${_root}/${_directory}")
-            install(DIRECTORY "${_root}/${_directory}/" DESTINATION "${_directory}")
+            install(DIRECTORY "${_root}/${_directory}/" DESTINATION "${_directory}" ${_kept_back})
         endif()
     endforeach()
     if(EXISTS "${_root}/Settings/Input.json")

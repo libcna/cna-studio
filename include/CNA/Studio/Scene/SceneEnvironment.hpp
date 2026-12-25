@@ -58,6 +58,14 @@ namespace CNA::Studio
         float fogEnd = 1600.0f;
 
         /**
+         * @brief How much of the fog's colour is the sky's, from 0 to 1.
+         *
+         * A sky is not of one colour all round: at dusk it is red on one side and blue on the other, and far
+         * hills of one colour stand out against it. With 1, whatever fades fades into the sky behind it.
+         */
+        float fogFromSky = 0.0f;
+
+        /**
          * @brief How far round the camera shadows are drawn, for a scene too large for one shadow map.
          *
          * 0 puts all of the scene on the map, up to 200 units from its middle.
@@ -134,7 +142,7 @@ namespace CNA::Studio
             const SceneEnvironment fresh;
             return ambientColor == fresh.ambientColor && fogEnabled == fresh.fogEnabled
                    && fogColor == fresh.fogColor && fogStart == fresh.fogStart
-                   && fogEnd == fresh.fogEnd && shadowDistance == fresh.shadowDistance && lightsPerSurface == fresh.lightsPerSurface && glow == fresh.glow && wetness == fresh.wetness && environmentMap == fresh.environmentMap
+                   && fogEnd == fresh.fogEnd && fogFromSky == fresh.fogFromSky && shadowDistance == fresh.shadowDistance && lightsPerSurface == fresh.lightsPerSurface && glow == fresh.glow && wetness == fresh.wetness && environmentMap == fresh.environmentMap
                    && environmentIntensity == fresh.environmentIntensity
                    && environmentYaw == fresh.environmentYaw && showSky == fresh.showSky
                    && lightFromEnvironment == fresh.lightFromEnvironment && gravityScale == fresh.gravityScale;

@@ -37,6 +37,10 @@ CNA Studio 2 is an environment for making whole games, with an editor of its own
 
 ### Added
 
+- **A game has a title and an icon**: `Icon.png` beside the project is the icon of its window, of its program for Windows
+  and of its page in the browser; the title, and what is not shipped with it, are said in its `CMakeLists.txt`.
+- **Fog takes the colour of the sky behind it**: *Fog from the Sky* in the scene's environment says how much, from 0 to 1.
+  At dusk, when the sky is red in the west and blue in the east, what is far off no longer stands out against it.
 - **What is hidden is not drawn**: an Occluder is a shape of few triangles that lies within the walls of a house, or within a
   hill, and is never seen. Whatever is wholly behind it is left out of the picture, and of what wet ground and water mirror.
   In a town that is most of what lies before the camera.
