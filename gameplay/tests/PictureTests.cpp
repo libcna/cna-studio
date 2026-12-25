@@ -606,6 +606,21 @@ int main(int argc, char** argv)
         const Seen corner = seen(draw("text-screen-" + suffix, yUp, camera(triple(5000, 0, yUp ? 100 : -100), 7) + words(triple(-60, yUp ? 300 : -300, 0), "l", 240, ",\"CNA.OnScreen\":{\"anchor\":\"BottomRight\"}")));
         expect(corner.count > 30 && corner.left >= 148 && corner.top > 68 && corner.bottom < 119, "or on the window, wherever the camera is" + in + ": " + say(corner));
     }
+    {
+        // A shadow is seen round the letters and never over them.
+        const auto green = [&](const std::string& name, const std::string& shade) {
+            std::string one = words(triple(-20, 50, 0), "l", 100);
+            one.insert(one.find("\"size\""), "\"shadow\":[0,255,0," + shade + "],");
+            const StudioDecodedImage image = draw(name, true, camera(triple(0, 0, 100), 120) + one);
+            std::pair<int, int> counted;
+            for (int y = 0; y < image.height; ++y) { for (int x = 0; x < image.width; ++x) { const Rgb at = pixel(image, x, y); counted.first += at.g > 60 && at.r < 60 ? 1 : 0; counted.second += at.r > 240 && at.g < 20 ? 1 : 0; } }
+            return counted;
+        };
+        const auto [none, plain] = green("text-shadow-none", "0");
+        const auto [edge, letter] = green("text-shadow", "220");
+        expect(none == 0 && edge > 60, "a text has a soft edge when it is asked for: " + std::to_string(none) + " and " + std::to_string(edge) + " pixels");
+        expect(plain > 50 && std::abs(plain - letter) <= plain / 20, "and its letters are what they were: " + std::to_string(plain) + " and " + std::to_string(letter) + " pixels");
+    }
     const StudioDecodedImage lines = draw("text-lines", true, camera(triple(0, 0, 100), 120) + words(triple(-70, 50, 0), "Score\\n\u017elu\u0165", 40));
     const Seen all = seen(lines);
     int upper = 0, lower = 0;

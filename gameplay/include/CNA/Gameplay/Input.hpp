@@ -8,7 +8,8 @@
  * Behaviours ask for "Jump" or "MoveX"; which keys those are is data, stored in the project's
  * `Settings/Input.json`. Keys use the names of `Microsoft::Xna::Framework::Input::Keys` ("W",
  * "Left", "Space"). Mouse buttons are "MouseLeft", "MouseRight", "MouseMiddle"; gamepad buttons are
- * "PadA", "PadStart", ... and gamepad axes "PadLeftX", "PadLeftY", "PadRightX", "PadRightY".
+ * "PadA", "PadStart", ... and gamepad axes "PadLeftX", "PadLeftY", "PadRightX", "PadRightY", "PadLeftTrigger",
+ * "PadRightTrigger". A trigger is a button of the same name as well, down when it is pulled a third of its way.
  */
 
 #include "CNA/Gameplay/Math.hpp"
@@ -48,7 +49,7 @@ namespace CNA::Gameplay
         std::string name;
         std::vector<std::string> negative;
         std::vector<std::string> positive;
-        std::vector<std::string> axes;  ///< Gamepad axes added on top.
+        std::vector<std::string> axes;  ///< Gamepad axes added on top; "-PadLeftTrigger" is taken away.
     };
 
     class InputMap
@@ -105,6 +106,8 @@ namespace CNA::Gameplay
          * For a menu that asks for a key: ask from the frame after the click on, or the key that clicked is the answer. */
         [[nodiscard]] std::string pressedKey() const;
         [[nodiscard]] float wheel() const { return current_.wheel; }
+        /** @brief Whether the gamepad was used last, and not the keyboard or the mouse: for what the game says about its keys. */
+        [[nodiscard]] bool byGamepad() const { return byGamepad_; }
 
         struct Rumble { float heavy = 0.0f, light = 0.0f, seconds = 0.0f; };
         /** @brief What `rumble` asked for since this was last asked. */
@@ -133,6 +136,7 @@ namespace CNA::Gameplay
         InputSnapshot rawBefore_;
         std::set<std::string, std::less<>> swallowed_;
         std::optional<Rumble> rumble_;
+        bool byGamepad_ = false;
         bool hold_ = false;
     };
 }

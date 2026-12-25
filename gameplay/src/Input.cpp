@@ -2,6 +2,7 @@
 #include "CNA/Gameplay/Input.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace CNA::Gameplay
 {
@@ -98,7 +99,8 @@ namespace CNA::Gameplay
         float value = (anyDown(current_, axis->positive) ? 1.0f : 0.0f) - (anyDown(current_, axis->negative) ? 1.0f : 0.0f);
         for (const std::string& source : axis->axes)
         {
-            if (const auto found = current_.axes.find(source); found != current_.axes.end()) { value += found->second; }
+            const bool less = source.starts_with('-');
+            if (const auto found = current_.axes.find(std::string_view{source}.substr(less ? 1 : 0)); found != current_.axes.end()) { value += less ? -found->second : found->second; }
         }
         return std::clamp(value, -1.0f, 1.0f);
     }
@@ -148,11 +150,28 @@ namespace CNA::Gameplay
         return fresh != raw_.down.end() ? *fresh : std::string{};
     }
 
+    namespace
+    {
+        constexpr float kPulled = 0.33f;  ///< From here on a trigger is down.
+        constexpr float kPushed = 0.3f;   ///< And a stick is used.
+        constexpr float kNudged = 3.0f;   ///< In pixels: more than this in one frame, and the mouse is.
+    }
+
     void Input::update(InputSnapshot snapshot)
     {
         previous_ = std::move(current_);
         rawBefore_ = std::move(raw_);
         raw_ = std::move(snapshot);
+        for (const char* trigger : {"PadLeftTrigger", "PadRightTrigger"})
+        {
+            if (const auto found = raw_.axes.find(trigger); found != raw_.axes.end() && found->second > kPulled) { raw_.down.emplace(trigger); }
+        }
+        // What was used last. A stick that rests is never quite still, and a hand on the table moves the mouse a little.
+        const auto ofPad = [](const std::string& name) { return name.starts_with("Pad"); };
+        const bool pad = std::ranges::any_of(raw_.down, ofPad) || std::ranges::any_of(raw_.axes, [](const auto& axis) { return std::fabs(axis.second) > kPushed; });
+        const Vector2 went = hold_ ? raw_.moved : raw_.pointer - rawBefore_.pointer;
+        if (pad) { byGamepad_ = true; }
+        else if (!raw_.down.empty() || raw_.wheel != 0.0f || std::fabs(went.x) + std::fabs(went.y) > kNudged) { byGamepad_ = false; }
         current_ = raw_;
         std::erase_if(swallowed_, [&](const std::string& name) { return !raw_.down.contains(name); });
         for (const std::string& name : swallowed_) { current_.down.erase(name); }

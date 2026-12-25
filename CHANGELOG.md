@@ -39,6 +39,10 @@ CNA Studio 2 is an environment for making whole games, with an editor of its own
 
 - **A game has a title and an icon**: `Icon.png` beside the project is the icon of its window, of its program for Windows
   and of its page in the browser; the title, and what is not shipped with it, are said in its `CMakeLists.txt`.
+- **A shadow for texts**: *Shadow* of a Text is a soft edge round its letters, so that they can be read before a bright sky.
+- **More of a gamepad**: its triggers are buttons as well as axes, an axis can be taken away from another
+  (`"-PadLeftTrigger"`), and `input().byGamepad()` says whether the gamepad was used last, for a game that names its keys.
+  An input script moves sticks and triggers with `FRAME %AXIS,VALUE`.
 - **Fog takes the colour of the sky behind it**: *Fog from the Sky* in the scene's environment says how much, from 0 to 1.
   At dusk, when the sky is red in the west and blue in the east, what is far off no longer stands out against it.
   What has faded wholly is as bright as the sky that is drawn, and an **Environment Intensity** above one lights the scene

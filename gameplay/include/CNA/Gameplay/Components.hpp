@@ -257,6 +257,7 @@ namespace CNA::Gameplay
         TextOrigin origin = TextOrigin::Top;            ///< and the same from top to bottom.
         float layerDepth = 0.0f;                        ///< Among the sprites; 0 is in front.
         float width = 0.0f;  ///< Longer lines go on in the next one. 0: only "\n" ends a line. In a `UiElement` its box does.
+        Color shadow{0, 0, 0, 0};  ///< Round the letters and a little below them, so that they are read before anything. None without alpha.
     };
 
     /** @brief A place at the edge or in the middle of the window. */

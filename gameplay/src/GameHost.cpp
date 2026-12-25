@@ -42,6 +42,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <sstream>
 #include <thread>
 
@@ -84,7 +85,8 @@ namespace CNA::Gameplay
             "  --headless                  simulate without a window; needs --frames or --studio-port\n"
             "  --screenshot=FILE           write the last frame as PNG; needs --frames\n"
             "  --input-script=FILE         lines of 'FRAME +KEY', 'FRAME -KEY', 'FRAME @X,Y' for the pointer, 'FRAME ~X,Y'\n"
-            "                              for the movement of a mouse the game holds, and 'FRAME =TEXT'\n"
+            "                              for the movement of a mouse the game holds, 'FRAME =TEXT', and 'FRAME %AXIS,VALUE'\n"
+            "                              for a stick or a trigger of a gamepad\n"
             "  --save-directory=DIR        where the game keeps its settings and saved progress\n"
             "  --dump-world=FILE           write the world's state at the end as JSON\n"
             "  --describe-components=FILE  write the game's component types as JSON and exit\n"
@@ -196,9 +198,9 @@ namespace CNA::Gameplay
                 std::istringstream words{line};
                 std::uint64_t frame = 0;
                 std::string key;
-                if (!(words >> frame >> std::ws) || !std::getline(words, key) || key.size() < 2 || !std::string_view{"+-@~="}.contains(key[0]) || ((key[0] == '@' || key[0] == '~') && !key.contains(',')))
+                if (!(words >> frame >> std::ws) || !std::getline(words, key) || key.size() < 2 || !std::string_view{"+-@~=%"}.contains(key[0]) || ((key[0] == '@' || key[0] == '~' || key[0] == '%') && !key.contains(',')))
                 {
-                    return path + ":" + std::to_string(row) + ": expected 'FRAME +KEY', 'FRAME -KEY', 'FRAME @X,Y', 'FRAME ~X,Y' or 'FRAME =TEXT'";
+                    return path + ":" + std::to_string(row) + ": expected 'FRAME +KEY', 'FRAME -KEY', 'FRAME @X,Y', 'FRAME ~X,Y', 'FRAME %AXIS,VALUE' or 'FRAME =TEXT'";
                 }
                 if (key[0] != '=') { while (!key.empty() && (key.back() == ' ' || key.back() == '\r')) { key.pop_back(); } }
                 out.push_back({frame, key[0], key.substr(1)});
@@ -375,6 +377,7 @@ namespace CNA::Gameplay
                     if (key.what == '+') { held_.insert(key.key); }
                     else if (key.what == '-') { held_.erase(key.key); }
                     else if (key.what == '=') { snapshot.typed += key.key; }
+                    else if (key.what == '%') { axes_[key.key.substr(0, key.key.find(','))] = std::strtof(key.key.c_str() + key.key.find(',') + 1, nullptr); }
                     else
                     {
                         const Vector2 place{std::strtof(key.key.c_str(), nullptr), std::strtof(key.key.c_str() + key.key.find(',') + 1, nullptr)};
@@ -382,6 +385,7 @@ namespace CNA::Gameplay
                     }
                 }
                 snapshot.down.insert(held_.begin(), held_.end());
+                for (const auto& [axis, value] : axes_) { snapshot.axes[axis] = value; }
                 if (pointer_) { snapshot.pointer = *pointer_; }
             }
 
@@ -418,6 +422,7 @@ namespace CNA::Gameplay
             std::vector<StudioMessage> early_;  ///< Said before Studio was listening.
             bool announced_ = false;
             std::vector<ScriptedKey> script_;
+            std::map<std::string, float> axes_;  ///< Where a script has left the sticks and the triggers.
             std::set<std::string, std::less<>> held_;
             std::optional<Vector2> pointer_;
         };

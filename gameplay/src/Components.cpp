@@ -124,6 +124,7 @@ namespace CNA::Gameplay
         type.enumField("origin", &Text::origin, {{"Top", TextOrigin::Top}, {"Middle", TextOrigin::Middle}, {"Bottom", TextOrigin::Bottom}});
         type.field("layerDepth", &Text::layerDepth).range(0, 1);
         type.field("width", &Text::width);
+        type.field("shadow", &Text::shadow).tooltip("A soft edge round the letters, so that they can be read before anything. Alpha is how strong it is.");
     }
 
     void OnScreen::describe(ComponentType<OnScreen>& type)

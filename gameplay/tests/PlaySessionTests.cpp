@@ -109,6 +109,48 @@ CNA_STUDIO_TEST(TheMouseThatIsHeldTellsHowFarItWent)
     CNA_STUDIO_EXPECT(!session.world()->input().takeRumble());
 }
 
+CNA_STUDIO_TEST(ATriggerIsAButtonAndAnAxisAndTheGamepadIsKnownByItsUse)
+{
+    Input input;
+    InputMap map;
+    map.actions = {{"Fire", {"MouseLeft", "PadRightTrigger"}}};
+    map.axes = {{"Pedals", {}, {}, {"PadRightTrigger", "-PadLeftTrigger"}}};
+    input.setMap(map);
+    InputSnapshot rest;
+    rest.axes = {{"PadLeftX", 0.1f}, {"PadLeftTrigger", 0.0f}, {"PadRightTrigger", 0.0f}};
+    input.update(rest);
+    CNA_STUDIO_EXPECT(!input.byGamepad() && !input.isDown("Fire"));
+
+    InputSnapshot pulled = rest;
+    pulled.axes["PadRightTrigger"] = 0.75f;
+    input.update(pulled);
+    CNA_STUDIO_EXPECT(input.byGamepad() && input.wasPressed("Fire"));
+    CNA_STUDIO_EXPECT_EQ(input.axis("Pedals"), 0.75f);
+    CNA_STUDIO_EXPECT_EQ(input.pressedKey(), std::string{"PadRightTrigger"});
+    pulled.axes["PadLeftTrigger"] = 1.0f;
+    input.update(pulled);
+    CNA_STUDIO_EXPECT_EQ(input.axis("Pedals"), -0.25f);
+
+    input.update(rest);
+    CNA_STUDIO_EXPECT(input.byGamepad() && input.wasReleased("Fire"));
+    // A table that is knocked against is not a hand on the mouse.
+    InputSnapshot mouse = rest;
+    mouse.pointer = {1.0f, 0.0f};
+    input.update(mouse);
+    CNA_STUDIO_EXPECT(input.byGamepad());
+    mouse.pointer = {40.0f, 0.0f};
+    input.update(mouse);
+    CNA_STUDIO_EXPECT(!input.byGamepad());
+    InputSnapshot stick = mouse;
+    stick.axes["PadLeftX"] = -0.9f;
+    input.update(stick);
+    CNA_STUDIO_EXPECT(input.byGamepad());
+    InputSnapshot key = mouse;
+    key.down.insert("W");
+    input.update(key);
+    CNA_STUDIO_EXPECT(!input.byGamepad());
+}
+
 CNA_STUDIO_TEST(ThePlayerChoosesTheKeysAndTheyStayChosen)
 {
     const ProjectOnDisk project;

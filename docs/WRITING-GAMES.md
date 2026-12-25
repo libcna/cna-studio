@@ -84,6 +84,10 @@ input().rumble(0.8f, 0.3f, 0.2f);  // The heavy and the light motor of the gamep
 is the key that went down in this frame, for a menu that asks for one, and `input().keysOf("Jump")` what to write there.
 `Hud.cpp` of `examples/Beacon` does all of this.
 
+`input().byGamepad()` says whether the gamepad was used last, so that a game can name the button there and the key
+otherwise. The triggers of a gamepad are axes and buttons at once; an axis of `Settings/Input.json` whose `axes` are
+`["PadRightTrigger", "-PadLeftTrigger"]` is the gas and the brake.
+
 ## Bodies
 
 A `RigidBody` is moved by the physics after each `onFixedUpdate`, and its transform is written then. A behaviour steers

@@ -2133,31 +2133,42 @@ namespace CNA::Gameplay
             const float unit = quad.text->size / static_cast<float>(pixels), texel = 1.0f / static_cast<float>(page.side);
             const Vector3 right = (quad.corners[1] - quad.corners[0]) * (1.0f / std::max(quad.layout.size.x, 1e-6f));
             const Vector3 down = (quad.corners[3] - quad.corners[0]) * (1.0f / quad.layout.size.y);
-            for (const TextLayout::Glyph& glyph : quad.layout.glyphs)
+            const auto lay = [&](Vector2 by, const xna::Color& colour) {
+                for (const TextLayout::Glyph& glyph : quad.layout.glyphs)
+                {
+                    const auto found = page.places.find(glyph.character);
+                    if (found == page.places.end()) { continue; }
+                    const GlyphPage::Place& at = found->second;
+                    // The letter's box in the text, and the part of it that is not cut away.
+                    float x0 = glyph.x + by.x + static_cast<float>(at.left) * unit, y0 = glyph.y + by.y + static_cast<float>(at.top) * unit;
+                    float x1 = x0 + static_cast<float>(at.width) * unit, y1 = y0 + static_cast<float>(at.height) * unit;
+                    const float left = x0, top = y0;
+                    if (quad.cut)
+                    {
+                        const auto& [low, high] = *quad.cut;
+                        x0 = std::max(x0, low.x - quad.corners[0].x);
+                        x1 = std::min(x1, high.x - quad.corners[0].x);
+                        y0 = std::max(y0, quad.corners[0].y - low.y);
+                        y1 = std::min(y1, quad.corners[0].y - high.y);
+                        if (x0 >= x1 || y0 >= y1) { continue; }
+                    }
+                    for (const auto& [u, v] : {std::pair{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}})
+                    {
+                        const float x = u == 0 ? x0 : x1, y = v == 0 ? y0 : y1;
+                        spriteVertices.emplace_back(toXna(quad.corners[0] + right * x + down * y), colour,
+                                                    xna::Vector2{(static_cast<float>(at.x) + (x - left) / unit) * texel, (static_cast<float>(at.y) + (y - top) / unit) * texel});
+                    }
+                }
+            };
+            // The shadow is the same letters six times, faint, round where they stand and a little below: together a soft
+            // edge. All of it before the first letter, or it would lie on the one beside.
+            if (const Color shade = quad.text->shadow; shade.a > 0)
             {
-                const auto found = page.places.find(glyph.character);
-                if (found == page.places.end()) { continue; }
-                const GlyphPage::Place& at = found->second;
-                // The letter's box in the text, and the part of it that is not cut away.
-                float x0 = glyph.x + static_cast<float>(at.left) * unit, y0 = glyph.y + static_cast<float>(at.top) * unit;
-                float x1 = x0 + static_cast<float>(at.width) * unit, y1 = y0 + static_cast<float>(at.height) * unit;
-                const float left = x0, top = y0;
-                if (quad.cut)
-                {
-                    const auto& [low, high] = *quad.cut;
-                    x0 = std::max(x0, low.x - quad.corners[0].x);
-                    x1 = std::min(x1, high.x - quad.corners[0].x);
-                    y0 = std::max(y0, quad.corners[0].y - low.y);
-                    y1 = std::min(y1, quad.corners[0].y - high.y);
-                    if (x0 >= x1 || y0 >= y1) { continue; }
-                }
-                for (const auto& [u, v] : {std::pair{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}})
-                {
-                    const float x = u == 0 ? x0 : x1, y = v == 0 ? y0 : y1;
-                    spriteVertices.emplace_back(toXna(quad.corners[0] + right * x + down * y), tint,
-                                                xna::Vector2{(static_cast<float>(at.x) + (x - left) / unit) * texel, (static_cast<float>(at.y) + (y - top) / unit) * texel});
-                }
+                const xna::Color faint = toXna(Color{shade.r, shade.g, shade.b, static_cast<std::uint8_t>(shade.a * quad.tint.a / 255 / 2)});
+                const float away = std::max(quad.text->size * 0.045f, unit);
+                for (const auto& [x, y] : {std::pair{-1.0f, -0.6f}, {1.0f, -0.6f}, {-1.0f, 1.0f}, {1.0f, 1.0f}, {0.0f, 1.6f}, {0.0f, 0.6f}}) { lay({x * away, y * away}, faint); }
             }
+            lay({}, tint);
             return page.texture.get();
         }
 

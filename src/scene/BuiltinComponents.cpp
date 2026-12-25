@@ -107,7 +107,9 @@ namespace CNA::Studio
             descriptor.properties = {std::move(text), std::move(font), std::move(size), makeProperty("color", "Color", PropertyType::Color, PropertyValue{StudioColor{}}),
                                      std::move(alignment), std::move(origin), std::move(layerDepth),
                                      makeProperty("width", "Width", PropertyType::Float, PropertyValue{0.0f},
-                                                  "Longer lines go on in the next one. 0 ends a line only where you do. In an interface element its box is the width.")};
+                                                  "Longer lines go on in the next one. 0 ends a line only where you do. In an interface element its box is the width."),
+                                     makeProperty("shadow", "Shadow", PropertyType::Color, PropertyValue{StudioColor{0, 0, 0, 0}},
+                                                  "A soft edge round the letters, so that they can be read before anything. Alpha is how strong it is.")};
             return descriptor;
         }
 
