@@ -759,7 +759,8 @@ namespace CNA::Gameplay
             target.diffuseColor = toXna(source.diffuseColor);
             target.emissiveColor = toXna(source.emissiveColor);
             target.metallic = source.metallic;
-            target.roughness = source.roughness;
+            target.roughness = std::clamp(source.roughness, kSmoothestReflection, kRoughestReflection);
+            target.specularFactor = 1.0f;
             setAlpha(target, source.alphaMode, source.alpha, source.alphaCutoff);
             target.doubleSided = source.doubleSided;
             target.baseTexture = texture(source.diffuseTexture);
@@ -797,7 +798,8 @@ namespace CNA::Gameplay
             target.diffuseColor = toXna(source.diffuseColor);
             target.emissiveColor = toXna(source.emissiveColor);
             target.metallic = source.metallic;
-            target.roughness = source.roughness;
+            target.roughness = source.specularFactor > 0.0f ? std::clamp(source.roughness, kSmoothestReflection, kRoughestReflection) : kNoReflection;
+            target.specularFactor = source.specularFactor;
             setAlpha(target, source.alphaMode, source.alpha, source.alphaCutoff);
             target.doubleSided = source.doubleSided;
             target.baseTexture = byPath(source.diffuseTexturePath);
@@ -827,7 +829,7 @@ namespace CNA::Gameplay
             surface.emissiveTexture = nullptr;
             surface.emissiveColor = {0.0f, 0.0f, 0.0f};
             surface.metallic = 0.0f;
-            if (isFlat()) { surface.roughness = 1.0f; }
+            if (isFlat()) { surface.roughness = kNoReflection; }
         }
 
         void add(const eng::GpuMesh& mesh, eng::Material& surface, const Matrix& matrix, bool castsShadow, bool receivesShadow)

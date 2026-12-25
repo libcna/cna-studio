@@ -67,6 +67,10 @@ CNA_STUDIO_TEST(AWhiteSkyLightsEverythingWhite)
     const auto table = [&](int column, int row, int channel) { return static_cast<float>(light.table[static_cast<std::size_t>((row * light.tableSide + column) * 4 + channel)]) / 255.0f; };
     CNA_STUDIO_EXPECT(table(127, 1, 0) > 0.97f && table(127, 1, 1) < 0.02f && table(3, 1, 1) > 0.5f);
     for (int row = 0; row < light.tableSide; row += 9) { for (int column = 0; column < light.tableSide; column += 9) { CNA_STUDIO_EXPECT(table(column, row, 0) + table(column, row, 1) <= 1.01f); } }
+    // The last row is for what reflects nothing, and is not reached by the roughest of the others: the filter takes the two rows round this place.
+    for (int column = 0; column < light.tableSide; column += 9) { CNA_STUDIO_EXPECT(table(column, 127, 0) + table(column, 127, 1) == 0.0f && table(column, 126, 0) + table(column, 126, 1) > 0.0f); }
+    const auto rowOf = [&](float roughness) { return roughness * static_cast<float>(light.tableSide) - 0.5f; };
+    CNA_STUDIO_EXPECT(rowOf(kSmoothestReflection) == 0.0f && rowOf(kRoughestReflection) <= static_cast<float>(light.tableSide - 2) && rowOf(kNoReflection) == static_cast<float>(light.tableSide - 1));
 }
 
 CNA_STUDIO_TEST(LightComesFromWhereTheSkyIsBright)

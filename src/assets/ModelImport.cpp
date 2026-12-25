@@ -335,6 +335,8 @@ namespace CNA::Studio
                 material.metallicRoughnessTexturePath = textureUri(pbr.metallic_roughness_texture);
             }
 
+            if (source.has_specular != 0) { material.specularFactor = std::clamp(source.specular.specular_factor, 0.0f, 1.0f); }
+
             // How the file says its alpha is meant to be read (`plan.md` STUDIO-19004). Dropped
             // until now, which made every imported glass, leaf and decal draw solid -- and the
             // base-colour *factor* was carried, so the material said 0.4 alpha and looked 1.0,

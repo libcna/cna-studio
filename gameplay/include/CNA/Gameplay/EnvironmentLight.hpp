@@ -30,7 +30,7 @@ namespace CNA::Gameplay
         CubePicture irradiance;             ///< What a matt surface receives, by its normal.
         std::vector<CubePicture> specular;  ///< What a surface reflects, from a mirror to chalk; each half as large as the one before.
         int tableSide = 0;
-        std::vector<std::uint8_t> table;    ///< How much of it: by the angle of view across, by roughness down.
+        std::vector<std::uint8_t> table;    ///< How much of it: by the angle of view across, by roughness down. The last row is nothing at all.
     };
 
     struct EnvironmentLightOptions
@@ -41,6 +41,24 @@ namespace CNA::Gameplay
         int specularSamples = 64;
         int tableSide = 128;
     };
+
+    /**
+     * @brief The roughest a surface may be that still reflects, and the smoothest.
+     *
+     * The table goes round at its edges when it is read: chalk, at the very end of it, was half a
+     * mirror, and lay under a film as grey as the sky. So no surface comes nearer to an edge than the
+     * middle of the rows that are its own.
+     */
+    inline constexpr float kRoughestReflection = 0.985f, kSmoothestReflection = 0.5f / 128.0f;
+
+    /**
+     * @brief The roughness of what reflects nothing: the middle of the last row, which is empty.
+     *
+     * The effect takes a second share of the reflection from the table without asking the material
+     * how much it reflects, so that leaves on a card, which say they reflect nothing, would still shine
+     * where they are seen nearly edge on.
+     */
+    inline constexpr float kNoReflection = 127.5f / 128.0f;
 
     /** @brief From the middle of a cube to a point of a face; @p u and @p v are 0 to 1, @p v downwards. */
     [[nodiscard]] Vector3 cubeDirection(int face, float u, float v);

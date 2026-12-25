@@ -246,6 +246,14 @@ namespace CNA::Studio
         float roughness = 1.0f;
 
         /**
+         * @brief How much of a dielectric's reflection there is: `KHR_materials_specular`, 0 to 1.
+         *
+         * Even chalk reflects at a grazing angle, and that is wrong for leaves on a card: seen
+         * nearly edge on, a tree of cards turns grey as the sky. A model says 0 and it does not.
+         */
+        float specularFactor = 1.0f;
+
+        /**
          * @brief The tangent-space normal map's URI, relative to the model file, or empty.
          *
          * A path and not a `Uuid`, for the reason `diffuseTexturePath` gives: the importer has no

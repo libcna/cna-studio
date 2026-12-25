@@ -213,6 +213,7 @@ namespace CNA::Gameplay
                         scale += (1.0f - grazing) * part;
                         bias += grazing * part;
                     }
+                    if (row + 1 == side) { scale = bias = 0.0f; }      // See kNoReflection.
                     for (const std::uint8_t value : {byte(scale / kSamples), byte(bias / kSamples), std::uint8_t{0}, std::uint8_t{255}}) { made.push_back(value); }
                 }
             }

@@ -156,6 +156,7 @@ namespace
 
         /** @brief Whether the material says `doubleSided`. Left out of the file when it does not. */
         bool doubleSided = false;
+        float specularFactor = -1.0f;  ///< Below nothing: the file does not speak of it.
 
         /**
          * @brief How many animations to declare. None of them is ever imported.
@@ -319,6 +320,7 @@ namespace
                 }
             }
             if (fixture.doubleSided) { json << R"("doubleSided":true,)"; }
+            if (fixture.specularFactor >= 0.0f) { json << R"("extensions":{"KHR_materials_specular":{"specularFactor":)" << fixture.specularFactor << R"(}},)"; }
             json << R"("emissiveFactor":[0.1,0.2,0.3]}],)"
                  << R"("textures":[{"source":0}],"images":[{"uri":"paint.png"}],)";
         }
@@ -740,6 +742,23 @@ CNA_STUDIO_TEST(MaterialsComeAcrossAsMuchAsABasicEffectCanExpress)
     CNA_STUDIO_EXPECT(material.normalTexturePath.empty());
     CNA_STUDIO_EXPECT(material.metallicRoughnessTexturePath.empty());
 
+    std::filesystem::remove_all(directory);
+}
+
+/** @brief How much a dielectric reflects comes over from the file, and is all of it where the file says nothing. */
+CNA_STUDIO_TEST(TheStrengthOfAReflectionIsReadFromTheFile)
+{
+    const std::filesystem::path directory = makeScratchDirectory("gltfspecular");
+    for (const auto& [said, expected] : {std::pair{-1.0f, 1.0f}, {0.0f, 0.0f}, {0.5f, 0.5f}})
+    {
+        GltfFixture fixture = makeTriangleFixture();
+        fixture.withMaterial = true;
+        fixture.specularFactor = said;
+        const ModelImportResult imported = loadModel(writeGltf(directory, fixture).string());
+        CNA_STUDIO_EXPECT(imported.succeeded);
+        CNA_STUDIO_EXPECT_EQ(imported.mesh.materials.size(), std::size_t{1});
+        CNA_STUDIO_EXPECT(nearlyEqual(imported.mesh.materials[0].specularFactor, expected));
+    }
     std::filesystem::remove_all(directory);
 }
 
