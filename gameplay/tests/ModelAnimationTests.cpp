@@ -264,3 +264,41 @@ CNA_STUDIO_TEST(AModelTakesOnTheShapesOfItsFile)
     world.advance(0.6f);
     CNA_STUDIO_EXPECT(animation.shape("Tall") == 0.0f);
 }
+
+CNA_STUDIO_TEST(AJointIsTurnedOnTopOfWhatPlays)
+{
+    const CNA::Studio::MeshData model = load();
+    World world{std::make_shared<ComponentTypes>()};
+    std::vector<std::string> said;
+    world.setLogSink([&](LogLevel, const std::string& text) { said.push_back(text); });
+    world.setModelProvider([&](const Uuid&) { return &model; });
+    Entity& column = world.createEntity("Column");
+    column.add<ModelRenderer>().model.id = Uuid::generate();
+    ModelAnimation& animation = column.add<ModelAnimation>();
+    animation.clip = "Slide";
+    animation.blend = 0.0f;
+    world.advance(0.5f);
+    const Vector3 root = animation.joint("Root")->position, tip = animation.joint("Tip")->position, block = animation.joint("Block")->position;
+    CNA_STUDIO_EXPECT(near(root, {1.5f, 0, 0}, 1e-3f) && near(block, {1.5f, 1.5f, 0}, 1e-3f));
+    // A quarter about the axis that comes out of the picture, at the joint: what is above it lies to the side. The
+    // joint itself, and what is not below it, are where they were, and the slide goes on.
+    const Quaternion quarter = axisAngle({0.0f, 0.0f, 1.0f}, 1.5707963f);
+    animation.turnJoint("Tip", quarter);
+    world.advance(0.0f);
+    CNA_STUDIO_EXPECT(near(animation.joint("Root")->position, root, 1e-3f) && near(animation.joint("Tip")->position, tip, 1e-3f));
+    const Vector3 aside = animation.joint("Block")->position - tip;
+    CNA_STUDIO_EXPECT(std::fabs(std::fabs(aside.x) - 0.5f) < 1e-3f && std::fabs(aside.y) < 1e-3f);
+    // The one above it by a quarter back: the two together leave the block as upright as it was, beside.
+    animation.turnJoint("Root", axisAngle({0.0f, 0.0f, 1.0f}, -1.5707963f));
+    world.advance(0.0f);
+    const Vector3 up = animation.joint("Block")->position - animation.joint("Tip")->position;
+    CNA_STUDIO_EXPECT(near(up, {0, 0.5f, 0}, 1e-3f) && near(animation.joint("Root")->position, root, 1e-3f) && std::fabs(animation.joint("Tip")->position.y) < 1e-3f);
+    // No turn at all lets go; and a joint that is not there is said once.
+    animation.turnJoint("Tip", Quaternion{});
+    animation.turnJoint("Root", Quaternion{});
+    animation.turnJoint("Nose", quarter);
+    world.advance(0.0f);
+    world.advance(0.0f);
+    CNA_STUDIO_EXPECT(near(animation.joint("Block")->position, block, 1e-3f));
+    CNA_STUDIO_EXPECT(said.size() == 1 && said[0].find("'Nose'") != std::string::npos);
+}

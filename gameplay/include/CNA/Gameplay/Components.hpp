@@ -136,6 +136,16 @@ namespace CNA::Gameplay
         [[nodiscard]] std::optional<Studio::WorldTransform> joint(std::string_view name) const;
 
         /**
+         * @brief Turns a joint, and with it all below, by so much on top of whatever plays: a head that looks where the
+         * game wants it to.
+         *
+         * About the axes of the model's file, in which +Y is up, through the joint's own place. It stays so until it is
+         * turned otherwise; the game moves it softly, by asking for a little more in every frame. No turn at all lets
+         * it go. Of two joints of which one is below the other, the lower one turns with the upper one and then by its own.
+         */
+        void turnJoint(const std::string& joint, const Quaternion& by);
+
+        /**
          * @brief Gives the model so much of one of its shapes (a glTF morph target): 0 none, 1 all of it.
          *
          * Whatever an animation says about it, until it is let go again. By the name it has in the file.
@@ -169,6 +179,7 @@ namespace CNA::Gameplay
         struct Over { std::string joint; Playing playing; float speed = 1.0f; float share = 0.0f; bool leaves = false; };
         std::vector<Over> over_;
         std::map<std::string, float> set_;
+        std::map<std::string, Quaternion> turned_;  ///< By the joint's name: see `turnJoint`.
         std::vector<Matrix> places_;
         std::vector<std::vector<float>> weights_;
     };

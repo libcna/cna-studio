@@ -132,6 +132,12 @@ namespace CNA::Gameplay
         return std::ranges::any_of(over_, [&](const Over& one) { return !one.leaves && one.joint == on; });
     }
 
+    void ModelAnimation::turnJoint(const std::string& joint, const Quaternion& by)
+    {
+        if (std::fabs(by.x) + std::fabs(by.y) + std::fabs(by.z) < 1.0e-5f) { turned_.erase(joint); return; }
+        turned_[joint] = by;
+    }
+
     void ModelAnimation::advance(float seconds)
     {
         const Studio::MeshData* from = model();
@@ -193,6 +199,29 @@ namespace CNA::Gameplay
             return false;
         });
         places_ = pose.places(*from);
+        std::erase_if(turned_, [&](const auto& one) {
+            if (std::ranges::contains(from->nodes, one.first, &Studio::ModelNode::name)) { return false; }
+            world().log(LogLevel::Warning, "the model of '" + entity().name() + "' has no joint '" + one.first + "' to turn");
+            return true;
+        });
+        if (!turned_.empty())
+        {
+            // A joint comes before what is below it, so when one is reached all above it have been turned already.
+            for (std::size_t i = 0; i < places_.size(); ++i)
+            {
+                const auto asked = turned_.find(from->nodes[i].name);
+                if (asked == turned_.end()) { continue; }
+                const Vector3 at{places_[i].m41, places_[i].m42, places_[i].m43};
+                const Matrix turn = Studio::multiply(Studio::multiply(Studio::createTranslation(at * -1.0f), Studio::createFromQuaternion(asked->second)), Studio::createTranslation(at));
+                std::vector<bool> below(places_.size(), false);
+                for (std::size_t k = i; k < places_.size(); ++k)
+                {
+                    const int parent = from->nodes[k].parent;
+                    below[k] = k == i || (parent >= 0 && below[static_cast<std::size_t>(parent)]);
+                    if (below[k]) { places_[k] = Studio::multiply(places_[k], turn); }
+                }
+            }
+        }
         weights_.resize(from->nodes.size());
         for (std::size_t i = 0; i < weights_.size(); ++i) { weights_[i] = pose.weights(i); }
         std::erase_if(set_, [&](const auto& one) {
