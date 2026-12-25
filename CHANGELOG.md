@@ -59,6 +59,9 @@ CNA Studio 2 is an environment for making whole games, with an editor of its own
 - **The lamps on a long thing are those near the eye**: a wall as long as a street is reached by a dozen lamps and
   drawn with as many as the scene's **Lamps per Surface**; they were the first of the scene's list, and are now those
   nearest to whoever looks.
+- **A game takes less memory**: CNA's copies of every picture and mesh, kept for a graphics card that loses them, are
+  kept only on Windows, where Direct3D 9 does; and the points of a model's part that neither bends nor changes its
+  form are let go once they are on the card.
 - **A renderer that cannot light a scene from its sky**, as the one for Windows cannot, gives it the sky's middling
   colour as light from everywhere instead of a warning: a scene made for the sky's light was black there wherever
   the sun did not reach.

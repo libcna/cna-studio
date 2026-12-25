@@ -425,6 +425,12 @@ namespace CNA::Gameplay
         public:
             explicit SceneGame(GameRun& run) : run_(run), graphics_(this)
             {
+#if !defined(_WIN32)
+                // CNA keeps every picture and every mesh once more in memory, to give them to the graphics card again
+                // should it lose them. OpenGL does not lose them; a page in a browser that does asks to be loaded anew;
+                // and for a large game the copies are most of what it takes. Direct3D 9 does lose them.
+                getGraphicsDeviceProperty().SetContextRecoveryEnabled(false);
+#endif
                 graphics_.setGraphicsProfileProperty(gfx::GraphicsProfile::HiDef);
                 graphics_.setPreferredBackBufferWidthProperty(run.options.width);
                 graphics_.setPreferredBackBufferHeightProperty(run.options.height);
@@ -733,7 +739,16 @@ namespace CNA::Gameplay
                 CnaEngine::Graphics::CaptureOptions options;
                 options.path = path;
                 options.opaque = true;
-                const auto result = CnaEngine::Graphics::CaptureBackBuffer(getGraphicsDeviceProperty(), options);
+                // The picture is written from the copy a texture keeps in memory, which this host has told the device
+                // to do without: for this one texture it is kept.
+                gfx::GraphicsDevice& device = getGraphicsDeviceProperty();
+#if !defined(_WIN32)
+                device.SetContextRecoveryEnabled(true);
+#endif
+                const auto result = CnaEngine::Graphics::CaptureBackBuffer(device, options);
+#if !defined(_WIN32)
+                device.SetContextRecoveryEnabled(false);
+#endif
                 return result.success ? std::string{} : result.error.empty() ? "the frame could not be read" : result.error;
             }
 

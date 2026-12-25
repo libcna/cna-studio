@@ -14,6 +14,7 @@
 #include "CNA/Studio/Scene/SceneSky.hpp"
 
 #include "CNA/GraphicsRendererSelection.hpp"
+#include "CNA/Internal/Renderers/Common/IGraphicsRenderer.hpp"  // For `ShareCpuPixels`: see `uploadPicture`.
 #include "CnaEngine/Enhanced/PbrMaterialBinder.hpp"
 #include "CnaEngine/Enhanced/ShadowReception.hpp"
 #include "CnaEngine/Graphics/ForwardRenderer.hpp"
@@ -239,6 +240,7 @@ namespace CNA::Gameplay
             std::vector<std::optional<Matrix>> restInverse;  ///< For each node, from the model to it, as the file was saved.
             std::vector<std::unique_ptr<gfx::Texture2D>> images;  ///< For each of the file's; null for one that is a file of its own.
             xna::BoundingSphere bounds;  ///< Of all the parts, as they stand in the file.
+            bool bare = false;           ///< Whether parts of `source` have let go of their points: see `makeWhole`.
         };
 
         gfx::GraphicsDevice& device;
@@ -449,6 +451,11 @@ namespace CNA::Gameplay
                     }
                     made->SetData(level, nullptr, pixels.data(), 0, static_cast<int>(pixels.size()));
                 }
+#if !defined(_WIN32)
+                // The host has told the device that nothing is to be kept for a lost context. The picture lets go of
+                // its copy then, but the renderer was given a share of it when the picture was made and holds on.
+                made->GetRenderer().ShareCpuPixels(nullptr);
+#endif
                 return made;
             }
             catch (const std::exception& error) { problem("'" + name + "': " + error.what()); }
@@ -609,10 +616,32 @@ namespace CNA::Gameplay
             return primitives.emplace(shape, upload(primitiveMesh(shape).parts.front())).first->second;
         }
 
-        Model* model(const Uuid& id)
+        /** @brief Has the points of a model whose parts have let go of theirs, read from its file again. */
+        void makeWhole(const Uuid& id, Model& model)
+        {
+            if (!model.bare) { return; }
+            model.bare = false;
+            const Studio::AssetRecord* asset = assets.find(id);
+            if (asset == nullptr) { return; }
+            Studio::ModelImportResult again = Studio::loadModel(assets.resolvePath(asset->sourcePath), Studio::ModelImportSettings::fromJson(asset->importerSettings));
+            if (!again.succeeded || again.mesh.parts.size() != model.source.parts.size()) { return; }
+            for (std::size_t i = 0; i < again.mesh.parts.size(); ++i)
+            {
+                Studio::MeshPart& part = model.source.parts[i];
+                if (part.vertices.empty()) { part.vertices = std::move(again.mesh.parts[i].vertices); }
+                if (part.indices.empty()) { part.indices = std::move(again.mesh.parts[i].indices); }
+            }
+        }
+
+        /** @param whole Whether whoever asks reads the model's points: physics does, which makes shapes of them. */
+        Model* model(const Uuid& id, bool whole = false)
         {
             if (!id.isValid()) { return nullptr; }
-            if (const auto found = models.find(id); found != models.end()) { return found->second.get(); }
+            if (const auto found = models.find(id); found != models.end())
+            {
+                if (whole && found->second != nullptr) { makeWhole(id, *found->second); }
+                return found->second.get();
+            }
             std::unique_ptr<Model>& slot = models[id];
             const Studio::AssetRecord* asset = record(id, "model");
             if (asset == nullptr) { return nullptr; }
@@ -640,6 +669,15 @@ namespace CNA::Gameplay
                 catch (const std::exception& error) { problem("'" + asset->sourcePath + "' part '" + part.name + "': " + error.what()); }
             }
             made->source = std::move(imported.mesh);
+            // The points of a part are on the graphics card now. To draw it, only a part that is bent or changes its
+            // form is ever read again; of all others the names, the nodes and the materials are enough.
+            for (Studio::MeshPart& part : made->source.parts)
+            {
+                if (whole || part.skin >= 0 || !part.shapes.empty()) { continue; }
+                made->bare = true;
+                std::vector<Studio::MeshVertex>{}.swap(part.vertices);  // `= {}` would empty them and keep their memory.
+                std::vector<std::uint32_t>{}.swap(part.indices);
+            }
             for (Studio::MeshImage& image : made->source.images)
             {
                 std::unique_ptr<gfx::Texture2D>& picture = made->images.emplace_back();
@@ -1771,7 +1809,7 @@ namespace CNA::Gameplay
     Studio::MeshProvider SceneRenderer::meshes()
     {
         return [this](const Uuid& id) -> const Studio::MeshData* {
-            const Impl::Model* found = impl_->model(id);
+            const Impl::Model* found = impl_->model(id, true);
             return found == nullptr ? nullptr : &found->source;
         };
     }

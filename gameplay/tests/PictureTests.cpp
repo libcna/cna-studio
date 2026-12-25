@@ -250,6 +250,19 @@ int main(int argc, char** argv)
         expect(at(model, 80, 73) > at(model, 80, 46) + 40, "a textured model is the way its file says in a " + suffix + " scene");
     }
 
+    // Something falls on a model that is drawn as well, and lies on it. The renderer lets go of a model's points once
+    // they are on the graphics card, and physics makes its shapes of the points the renderer has: both have to get them.
+    {
+        const std::string falling = entity(triple(0, 19, 0), kUpright, triple(8, 8, 8),
+                                           "\"CNA.MeshRenderer\":{\"shape\":\"Box\",\"color\":[255,255,255,255]},\"CNA.BoxCollider\":{},\"CNA.RigidBody\":{\"mass\":1}");
+        const auto after = [&](const std::string& name, const std::string& more) {
+            return draw(name, true, camera(triple(0, 0, 100), 60) + falling + entity(triple(0, -4, 0), kUpright, "[1,1,1]", crate + more), 150, "\"ambientColor\":[255,255,255,255]");
+        };
+        const auto highest = [&](const StudioDecodedImage& image) { for (int y = 0; y < 120; ++y) { if (at(image, 80, y) > 140) { return y; } } return 120; };
+        const int lies = highest(after("lies-on-a-model", ",\"CNA.ModelCollider\":{\"convex\":true}")), falls = highest(after("falls-past-a-model", ""));
+        expect(lies < falls - 8, "a thing lies on a model that is drawn: its top is at " + std::to_string(lies) + ", and at " + std::to_string(falls) + " with nothing to lie on");
+    }
+
     // The maps of a material. Each is compared with the same map the other way round, or with none.
     for (const bool yUp : {true, false})
     {
