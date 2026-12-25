@@ -99,6 +99,7 @@ namespace CNA::Gameplay
         type.field("drawDistance", &ModelRenderer::drawDistance);
         type.field("farModel", &ModelRenderer::farModel).asset("Model");
         type.field("farDistance", &ModelRenderer::farDistance);
+        type.field("shadowModel", &ModelRenderer::shadowModel).asset("Model");
     }
 
     void SpriteRenderer::describe(ComponentType<SpriteRenderer>& type)

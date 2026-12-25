@@ -298,6 +298,17 @@ int main(int argc, char** argv)
         expect(at(wet, 80, 96) > at(wet, 20, 96) + 25, "there, and not beside it");
         expect(std::abs(at(kept, 80, 96) - at(dry, 80, 96)) <= 2, "and what does not get wet stays as it was: " + seen);
         expect(std::abs(at(plain, 80, 96) - at(plain, 20, 96)) <= 3, "nothing is mirrored when the player wants none: " + seen);
+
+        // A model casts the shadow of its Shadow Model. The floor lies edge-on to this sun and casts none that one could see.
+        const auto before = [&](const std::string& name, const std::string& shown, const std::string& more) {
+            return at(draw(name, true, camera(triple(0, 0, 200), 120) + box(triple(0, 0, 0), triple(400, 400, 2)) + light("Directional", triple(0, 0, 0), "[0,0.3826834,0,0.9238795]", 1.0, 1)
+                                           + entity(triple(0, 0, 30), kUpright, "[0.6,0.6,0.6]", "\"CNA.ModelRenderer\":{\"model\":\"" + shown + "\"" + more + "}")), 50, 60);
+        };
+        const std::string crateToo = std::string{",\"shadowModel\":\""} + kCrate + "\"";
+        const int thin = before("shadow-of-floor", floor, ""), thick = before("shadow-of-crate", kCrate, ""), lent = before("shadow-lent", floor, crateToo),
+                  taken = before("shadow-taken", kCrate, ",\"shadowModel\":\"" + floor + "\""), off = before("shadow-off", floor, crateToo + ",\"castShadows\":false");
+        const std::string cast = std::to_string(thin) + ", " + std::to_string(thick) + ", " + std::to_string(lent) + ", " + std::to_string(taken) + ", " + std::to_string(off);
+        expect(thin > 100 && thick < 20 && lent < 20 && taken > 100 && off > 100, "a model casts the shadow of its Shadow Model: " + cast);
         // Water: the same floor with waves on it, and no rain. What is under the box is where its image is pulled about; so it is looked for in a few places.
         const StudioDecodedImage river = over("water", "0", ",\"waves\":1");
         settings = "\"reflections\":0";

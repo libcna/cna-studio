@@ -91,6 +91,14 @@ namespace CNA::Gameplay
         float drawDistance = 0.0f;  ///< Farther from the camera than this it is not drawn. 0: always.
         AssetRef farModel;          ///< A simpler model that is drawn in its place beyond `farDistance`.
         float farDistance = 60.0f;
+        /**
+         * @brief A model that casts the shadow in its place, and is never seen itself.
+         *
+         * For a tree, whose leaves are pictures with holes: those cast nothing, and its shadow would be that of bare
+         * boughs. Or a simpler one, to spare the graphics card. It casts at any distance, whatever `farModel` is;
+         * not for what an animation moves.
+         */
+        AssetRef shadowModel;
     };
 
     /**

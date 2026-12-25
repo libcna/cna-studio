@@ -314,6 +314,9 @@ namespace CNA::Studio
             PropertyDescriptor farModel = makeProperty("farModel", "Far Model", PropertyType::AssetReference, PropertyValue{PropertyValue::AssetReference{}},
                                                        "A simpler model that is drawn in its place when it is far.");
             farModel.assetType = "Model";
+            PropertyDescriptor shadowModel = makeProperty("shadowModel", "Shadow Model", PropertyType::AssetReference, PropertyValue{PropertyValue::AssetReference{}},
+                                                          "What casts the shadow in its place and is not seen itself: solid leaves for a tree whose leaves are pictures, or something simpler.");
+            shadowModel.assetType = "Model";
 
             descriptor.properties = {
                 std::move(model),
@@ -327,6 +330,7 @@ namespace CNA::Studio
                              "Farther from the camera than this it is not drawn. 0 draws it always."),
                 std::move(farModel),
                 makeProperty("farDistance", "Far From", PropertyType::Float, PropertyValue{60.0}, "How far from the camera the Far Model takes its place."),
+                std::move(shadowModel),
             };
             return descriptor;
         }

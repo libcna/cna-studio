@@ -388,6 +388,8 @@ namespace CNA::Gameplay
         eng::RenderQueue queue;
         std::vector<eng::RenderItem> items;
         std::vector<char> casts;
+        std::vector<eng::RenderItem> shades;  // The shadow models: they cast, and are not drawn.
+        eng::Material shade;
         struct Box { Vector3 low, high; };
         std::vector<Box> boxes;                        ///< Of each item, in the scene: a ball round a street is a town.
         std::deque<eng::Material> lampMaterials;       ///< Those of surfaces that are drawn once more for another lamp.
@@ -1096,6 +1098,7 @@ namespace CNA::Gameplay
             wetness = std::clamp(world.environment().wetness, 0.0f, 1.0f);
             items.clear();
             casts.clear();
+            shades.clear();
             boxes.clear();
             options.clear();
             usedLampMaterials = 0;
@@ -1160,6 +1163,20 @@ namespace CNA::Gameplay
                     places = &mine;
                 }
                 const bool moves = places != nullptr && places->size() == shown->source.nodes.size();
+                // What bends casts its own: a shadow that stands still under somebody who walks is none.
+                Model* const instead = renderer.castShadows && !moves && renderer.shadowModel.isSet() ? model(renderer.shadowModel.id) : nullptr;
+                const bool castsItself = renderer.castShadows && instead == nullptr;
+                if (instead != nullptr && meshView != MeshView::Nothing)
+                {
+                    for (const GpuPart& part : instead->parts)
+                    {
+                        eng::RenderItem& item = shades.emplace_back();
+                        item.mesh = &part.mesh;
+                        item.material = &shade;
+                        item.world = toXna(matrix);
+                        item.bounds = eng::WorldBounds(part.mesh, item.world);
+                    }
+                }
                 for (GpuPart& part : shown->parts)
                 {
                     Uuid wanted = renderer.material.id;
@@ -1179,7 +1196,7 @@ namespace CNA::Gameplay
                     }, waves);
                     const std::vector<float>* weights = moves && !other && source.node >= 0 && !source.shapes.empty() ? &animation->weights()[static_cast<std::size_t>(source.node)] : nullptr;
                     if (moves && addSkinned(*shown, part, surface, matrix, *places, weights, renderer)) { continue; }
-                    add(inShape(renderer.entity().id(), part.mesh, part.shapeable.get(), source, weights), surface, moves ? carried(*shown, part, matrix, *places) : matrix, renderer.castShadows, renderer.receiveShadows);
+                    add(inShape(renderer.entity().id(), part.mesh, part.shapeable.get(), source, weights), surface, moves ? carried(*shown, part, matrix, *places) : matrix, castsItself, renderer.receiveShadows);
                     if (waves > 0.0f && !boxes.empty()) { waters.emplace_back(items.size() - 1, waves); }
                     if (wets && !boxes.empty() && boxes.back().high.y - boxes.back().low.y < 0.3f && surface.specularFactor > 0.0f && surface.roughness < kRoughestReflection) { ground.push_back(items.size() - 1); }
                 }
@@ -1982,6 +1999,7 @@ namespace CNA::Gameplay
             if (world.environment().shadowDistance < 0.0f) { return 0; }  // A scene that asks for none gets none, and pays for none.
             std::vector<eng::RenderItem> casters;
             for (std::size_t i = 0; i < items.size(); ++i) { if (casts[i] != 0) { casters.push_back(items[i]); } }
+            casters.insert(casters.end(), shades.begin(), shades.end());
             if (sun == nullptr || casters.empty() || shadowsUnavailable) { return 0; }
             try
             {

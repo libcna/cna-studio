@@ -52,6 +52,8 @@ CNA Studio 2 is an environment for making whole games, with an editor of its own
 - **Streets at night**: a scene says how many lamps reach one surface (**Lamps per Surface**), a Light has a **Draw
   Distance**, and **Glow** dims or brightens what materials give off, so that one town has its windows dark by day and
   lit by night.
+- **Shadows of leaves**: a Model Renderer has a **Shadow Model** that casts the shadow in its place and is not seen itself.
+  Leaves are pictures with holes, and those cast nothing: with solid ones in its Shadow Model a tree gives shade.
 - **Water**: a Model Renderer with **Waves** above nought is water. Two dozen waves run over it, each as fast as waves
   of its length are, and what stands round it is mirrored in it and pulled about by them. The player's setting
   `reflections` leaves the waves and spares the mirror, and the line of `CNA_GAME_FRAME_STATS` says what the mirror costs.
