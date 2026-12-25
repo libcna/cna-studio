@@ -7,8 +7,8 @@
 # window with a pointer and a keyboard on a virtual screen. No graphics card is involved: Mesa draws.
 # It makes a game, builds it, plays it and runs it without Studio.
 #
-# Since the editor of 2.0 this file has not run anywhere: the repository has no remote. docs/STATUS.md says which
-# steps were tried by hand.
+# It runs on GitHub since 2026-12-25, when the repository of 2.0 was published. docs/STATUS.md says which steps had been
+# tried by hand before.
 
 name: build
 

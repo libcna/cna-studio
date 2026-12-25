@@ -233,7 +233,7 @@ a scene in a scene, sequences, shared animations, several lamps a surface) and w
 thread, an editor for roads and terrain, ragdolls, post-processing). `../last-tram` is the game that asks for it.
 
 1. A game on a Windows machine with a graphics card. Windows in VirtualBox has played both examples, but without its driver.
-2. CI has run nowhere: there is no remote. Its steps pass by hand on Ubuntu 24.04: the job `linux` (GCC 13.3 Debug,
+2. CI runs on GitHub since 2026-12-25; how it ends there is not yet written down here. By hand its steps pass on Ubuntu 24.04: the job `linux` (GCC 13.3 Debug,
    Clang 18 Release, warnings as errors) and `editor` (as a Release); those of `sanitizers` on Debian 13. What GitHub's
    own machines differ in is unknown.
 3. The editor on a real screen of high resolution, and used by hand under Wayland; tests have no mouse there.
