@@ -5,6 +5,7 @@
 #include "CNA/Gameplay/PrimitiveMesh.hpp"
 #include "CNA/Studio/Assets/AssetDatabase.hpp"
 #include "CNA/Gameplay/EnvironmentLight.hpp"
+#include "CNA/Gameplay/Occlusion.hpp"
 #include "CNA/Gameplay/Waves.hpp"
 #include "CNA/Studio/Assets/EnvironmentMapDocument.hpp"
 #include "CNA/Studio/Assets/ImageDecode.hpp"
@@ -288,6 +289,20 @@ namespace CNA::Gameplay
         };
         Water water;
         std::vector<std::pair<std::size_t, float>> waters;  ///< Which of the items are water, and how high its waves are.
+
+        /** @brief A triangle of an `Occluder`. */
+        struct Wall { Vector3 a, b, c, normal; };
+        std::unordered_map<Uuid, std::vector<Wall>> wallsOf;            ///< Of each model that is one.
+        std::vector<std::pair<Matrix, const std::vector<Wall>*>> walls; ///< Those of this frame, and where they stand.
+        /** @brief What is hidden from one camera. */
+        struct Sight
+        {
+            Occlusion occlusion;
+            Matrix from;
+            bool ready = false;
+        };
+        Sight sight, mirrored;  ///< From the camera, and from the one in the mirror.
+        int hidden = 0;         ///< How many things the last picture did without.
 
         std::unordered_map<Uuid, std::unique_ptr<gfx::Texture2D>> textures;  ///< Null: tried and failed.
         std::map<std::pair<gfx::TextureAddressMode, gfx::TextureFilter>, gfx::SamplerState> samplers;
@@ -1052,6 +1067,9 @@ namespace CNA::Gameplay
             lampMaterialOf.clear();
             ground.clear();
             waters.clear();
+            walls.clear();
+            sight.ready = mirrored.ready = false;
+            if (!camera.orthographic) { world.each<Occluder>([&](const Occluder& one) { if (const std::vector<Wall>& shape = wallsIn(one.model.id); !shape.empty()) { walls.emplace_back(renderMatrix(one.entity()), &shape); } }); }
             if (glow != keptGlow || wetness != keptWetness || meshView != keptView) { kept.clear(); keptGlow = glow; keptWetness = wetness; keptView = meshView; }
             usedMaterials = 0;
             usedPalettes = 0;
@@ -1134,6 +1152,51 @@ namespace CNA::Gameplay
             std::erase_if(shaped, [](const auto& one) { return !one.second.used; });
         }
 
+        /** @brief The triangles of an `Occluder`'s model. They are read once and never reach the graphics card. */
+        const std::vector<Wall>& wallsIn(const Uuid& id)
+        {
+            const auto [known, isNew] = wallsOf.try_emplace(id);
+            std::vector<Wall>& out = known->second;
+            const Studio::AssetRecord* asset = isNew ? record(id, "model") : nullptr;
+            if (asset == nullptr) { return out; }
+            const Studio::ModelImportResult imported = Studio::loadModel(assets.resolvePath(asset->sourcePath), Studio::ModelImportSettings::fromJson(asset->importerSettings));
+            if (!imported.succeeded) { problem("'" + asset->sourcePath + "' cannot be read as a model"); return out; }
+            const auto up = [](const Vector3& p) { return Vector3{p.x, -p.y, p.z}; };  // As `prepare` does it.
+            for (const Studio::MeshPart& part : imported.mesh.parts)
+            {
+                for (std::size_t i = 0; i + 2 < part.indices.size(); i += 3)
+                {
+                    const Studio::MeshVertex &a = part.vertices[part.indices[i]], &b = part.vertices[part.indices[i + 1]], &c = part.vertices[part.indices[i + 2]];
+                    out.push_back({up(a.position), up(b.position), up(c.position), up(a.normal + b.normal + c.normal)});
+                }
+            }
+            return out;
+        }
+
+        /** @brief What @p view cannot see for walls. @param floor Of a mirror: the walls count only above it. */
+        const Occlusion& hiddenFrom(Sight& kept, const eng::Camera& view, const float* floor = nullptr)
+        {
+            const xna::Matrix whole = view.View() * view.Projection();
+            const Matrix matrix{whole.M11, whole.M12, whole.M13, whole.M14, whole.M21, whole.M22, whole.M23, whole.M24, whole.M31, whole.M32, whole.M33, whole.M34, whole.M41, whole.M42, whole.M43, whole.M44};
+            if (kept.ready && kept.from == matrix) { return kept.occlusion; }
+            kept.ready = true;
+            kept.from = matrix;
+            const xna::Vector3 at = view.Position();
+            const Vector3 eye{at.X, at.Y, at.Z};
+            kept.occlusion.begin(matrix, eye, floor != nullptr ? std::optional<float>{*floor} : std::nullopt);
+            for (const auto& [place, shape] : walls)
+            {
+                const bool still = place == Matrix{};
+                for (const Wall& wall : *shape)
+                {
+                    if (still) { kept.occlusion.add(wall.a, wall.b, wall.c, wall.normal); }
+                    else { kept.occlusion.add(Studio::transformPosition(place, wall.a), Studio::transformPosition(place, wall.b), Studio::transformPosition(place, wall.c), Studio::transformPosition(place, wall.normal) - Vector3{place.m41, place.m42, place.m43}); }
+                }
+            }
+            kept.occlusion.finish();
+            return kept.occlusion;
+        }
+
         /**
          * @brief Finds what of the items is in the picture, and puts those that are the same thing in many places together.
          *
@@ -1149,6 +1212,9 @@ namespace CNA::Gameplay
             using Kind = std::tuple<const eng::GpuMesh*, const eng::Material*, bool, int>;
             std::map<Kind, std::vector<std::size_t>> kinds;
             const eng::VisibilitySettings everywhere;
+            const Occlusion* behind = walls.empty() ? nullptr : &hiddenFrom(above != nullptr ? mirrored : sight, view, above);
+            if (behind != nullptr && behind->isEmpty()) { behind = nullptr; }
+            hidden = 0;
             // A thing as long as a street has a dozen lamps along it, all of them as near to it as a lamp can be, and
             // is drawn with one or two. Those are to be the ones near whoever looks, not the first of the list: so a
             // lamp counts for less the further it is from the eye. For a thing the size of a lamp's pool of light
@@ -1170,6 +1236,7 @@ namespace CNA::Gameplay
                     if (away - size > (mirror.water ? kMirroredInWater : kMirrored) || size < away * (mirror.water ? 0.01f : 0.006f)) { continue; }
                 }
                 if (eng::Classify(item, view, everywhere) != eng::Visibility::Visible) { continue; }
+                if (behind != nullptr && behind->hides(boxes[i].low, boxes[i].high)) { ++hidden; continue; }
                 SceneBinder::ItemOptions& how = options[i];
                 how.light = -1;
                 reaching.clear();
@@ -1298,6 +1365,7 @@ namespace CNA::Gameplay
             {
                 const Box& box = boxes[one.first];
                 if (box.high.y > eye.y - 0.15f || eye.y - box.high.y > 60.0f || eng::Classify(items[one.first], view, everywhere) != eng::Visibility::Visible) { continue; }
+                if (!walls.empty() && hiddenFrom(sight, view).hides(box.low, box.high)) { continue; }
                 const float aside = std::max({box.low.x - eye.x, eye.x - box.high.x, box.low.z - eye.z, eye.z - box.high.z, 0.0f});
                 if (aside < nearest) { nearest = aside; chosen = &one; }
             }
@@ -2209,6 +2277,7 @@ namespace CNA::Gameplay
             stats.triangles += item.mesh->PrimitiveCount() * count;
         }
         stats.sprites = static_cast<int>(quads.size() + over.size());
+        stats.hidden = self.hidden;
         stats.mirrorDraws = self.mirror.draws + mirrorCalls;
         stats.triangles += self.mirror.triangles;
         stats.drawCalls = static_cast<int>(self.seen.size()) + spriteCalls + skyCalls + stats.mirrorDraws;
@@ -2235,6 +2304,8 @@ namespace CNA::Gameplay
         // Costly, and not to be made again at every step of a drag at some material's roughness.
         if (impl_->surroundings && (!asset.isValid() || asset == impl_->surroundings->map || asset == impl_->surroundings->panorama)) { impl_->surroundings.reset(); }
         impl_->fonts.invalidate(asset);
+        impl_->walls.clear();
+        if (asset.isValid()) { impl_->wallsOf.erase(asset); } else { impl_->wallsOf.clear(); }
         std::erase_if(impl_->pages, [&](const auto& page) { return !asset.isValid() || page.first.first == asset; });
         if (!asset.isValid()) { impl_->textures.clear(); impl_->shaped.clear(); impl_->models.clear(); impl_->meshBoxes.clear(); impl_->sameNodes.clear(); return; }
         impl_->textures.erase(asset);

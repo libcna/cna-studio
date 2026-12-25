@@ -58,6 +58,8 @@ namespace CNA::Studio
         inline constexpr const char* kCapsuleCollider = "CNA.CapsuleCollider";
         inline constexpr const char* kTilemapCollider = "CNA.TilemapCollider";
         inline constexpr const char* kModelCollider = "CNA.ModelCollider";
+        /** @brief A shape one cannot see through: what is behind it is not drawn. */
+        inline constexpr const char* kOccluder = "CNA.Occluder";
         /** @brief What makes an entity fall, and be pushed by others. */
         inline constexpr const char* kRigidBody = "CNA.RigidBody";
         inline constexpr const char* kCharacter = "CNA.Character";

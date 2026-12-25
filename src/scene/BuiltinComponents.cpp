@@ -554,6 +554,19 @@ namespace CNA::Studio
             return descriptor;
         }
 
+        ComponentDescriptor makeOccluder()
+        {
+            ComponentDescriptor descriptor;
+            descriptor.typeId = BuiltinComponentIds::kOccluder;
+            descriptor.displayName = "Occluder";
+            descriptor.category = "Rendering (3D)";
+            PropertyDescriptor model = makeProperty("model", "Model", PropertyType::AssetReference, PropertyValue{PropertyValue::AssetReference{}},
+                                                    "A shape of few triangles that lies within the walls one sees. What is wholly behind it is not drawn, and costs nothing.");
+            model.assetType = "Model";
+            descriptor.properties = {std::move(model)};
+            return descriptor;
+        }
+
         ComponentDescriptor makeRigidBody()
         {
             ComponentDescriptor descriptor;
@@ -933,6 +946,7 @@ namespace CNA::Studio
         registry.registerComponent(makeCapsuleCollider());
         registry.registerComponent(makeTilemapCollider());
         registry.registerComponent(makeModelCollider());
+        registry.registerComponent(makeOccluder());
         registry.registerComponent(makeRigidBody());
         registry.registerComponent(makeCharacter());
         registry.registerComponent(makeJoint());

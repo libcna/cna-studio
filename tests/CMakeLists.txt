@@ -228,7 +228,7 @@ if(CNA_STUDIO_WITH_CNA)
        OR CNA_GRAPHICS_RENDERER STREQUAL "STUB")
         set(CNA_STUDIO_TEST_SURFACE "SDL_VIDEODRIVER=dummy")
     else()
-        set(CNA_STUDIO_TEST_SURFACE "DISPLAY=${CNA_STUDIO_TEST_DISPLAY}")
+        set(CNA_STUDIO_TEST_SURFACE "DISPLAY=${CNA_STUDIO_TEST_DISPLAY};LIBGL_ALWAYS_SOFTWARE=1")
     endif()
 
     # The invariant the whole product rests on, checked by doing it: export the example project
@@ -265,7 +265,7 @@ if(CNA_STUDIO_WITH_CNA)
     else()
         set_property(TEST CnaStudioStandaloneExport APPEND PROPERTY LABELS "needs-display")
         set_tests_properties(CnaStudioStandaloneExport PROPERTIES
-            ENVIRONMENT "DISPLAY=${CNA_STUDIO_TEST_DISPLAY}")
+            ENVIRONMENT "DISPLAY=${CNA_STUDIO_TEST_DISPLAY};LIBGL_ALWAYS_SOFTWARE=1")
     endif()
 
     # `plan.md` CORE-10 -- the whole Core workflow, once, in order.
@@ -316,14 +316,24 @@ if(CNA_STUDIO_WITH_CNA)
     # `CONFIGURE_DEPENDS` so a template added without re-running CMake by hand still gets a case.
     # The glob is over manifests rather than directories: a directory without one is not a template,
     # and the catalogue skips it for the same reason.
+    find_program(CNA_STUDIO_XVFB_RUN xvfb-run)
     file(GLOB _templateManifests CONFIGURE_DEPENDS
          "${CMAKE_CURRENT_SOURCE_DIR}/../templates/*/template.json")
     foreach(_manifest IN LISTS _templateManifests)
         get_filename_component(_templateDirectory "${_manifest}" DIRECTORY)
         get_filename_component(_templateId "${_templateDirectory}" NAME)
 
+        # A game on the runtime is run as well: on a screen of its own and drawn by the processor, as the pictures of
+        # gameplay/tests are. The others get the display of this suite below.
+        file(READ "${_manifest}" _manifestText)
+        set(_screen)
+        set(_environment "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy")
+        if(_manifestText MATCHES "CnaGameplay" AND CNA_STUDIO_XVFB_RUN)
+            set(_screen "${CNA_STUDIO_XVFB_RUN}" -a -s "-screen 0 1280x800x24")
+            set(_environment "SDL_VIDEODRIVER=x11;SDL_AUDIODRIVER=dummy;LIBGL_ALWAYS_SOFTWARE=1")
+        endif()
         add_test(NAME CnaStudioTemplateBuilds_${_templateId}
-            COMMAND "${CMAKE_COMMAND}"
+            COMMAND ${_screen} "${CMAKE_COMMAND}"
                 "-DSTUDIO=$<TARGET_FILE:cna-studio>"
                 "-DTEMPLATE=${_templateId}"
                 "-DCNA_ROOT=${CNA_STUDIO_CNA_ROOT}"
@@ -335,11 +345,10 @@ if(CNA_STUDIO_WITH_CNA)
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/../cmake/TemplateBuildTest.cmake")
 
         # A game on the runtime compiles in seconds, because its SDK is already built.
-        file(READ "${_manifest}" _manifestText)
         if(_manifestText MATCHES "CnaGameplay")
             set_tests_properties(CnaStudioTemplateBuilds_${_templateId} PROPERTIES
                 FIXTURES_REQUIRED cna-game-sdk RESOURCE_LOCK cna-studio-heavy-build TIMEOUT 600
-                ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy")
+                ENVIRONMENT "${_environment}")
             continue()
         endif()
 
@@ -354,7 +363,7 @@ if(CNA_STUDIO_WITH_CNA)
             set_property(TEST CnaStudioTemplateBuilds_${_templateId}
                          APPEND PROPERTY LABELS "needs-display")
             set_tests_properties(CnaStudioTemplateBuilds_${_templateId} PROPERTIES
-                ENVIRONMENT "DISPLAY=${CNA_STUDIO_TEST_DISPLAY}")
+                ENVIRONMENT "DISPLAY=${CNA_STUDIO_TEST_DISPLAY};LIBGL_ALWAYS_SOFTWARE=1")
         endif()
 
         # They all build CNA into their own tree, so running four at once on a small machine is how
@@ -384,7 +393,7 @@ if(CNA_STUDIO_WITH_CNA)
             TIMEOUT 180)
     else()
         set_tests_properties(CnaSceneLoaderDemo PROPERTIES
-            ENVIRONMENT "DISPLAY=${CNA_STUDIO_TEST_DISPLAY}"
+            ENVIRONMENT "DISPLAY=${CNA_STUDIO_TEST_DISPLAY};LIBGL_ALWAYS_SOFTWARE=1"
             LABELS "needs-display"
             TIMEOUT 180)
     endif()
@@ -469,7 +478,7 @@ if(TARGET cna-studio-editor-window AND CNA_STUDIO_XVFB_RUN AND X11_XTest_FOUND)
             COMMAND "${CNA_STUDIO_XVFB_RUN}" -a -s "-screen 0 1440x900x24"
                 "$<TARGET_FILE:cna-studio-editor-e2e>" ${_scenario} --graphics=OPENGLES3
                 "--work-dir=${CMAKE_CURRENT_BINARY_DIR}/editor-e2e-${_scenario}" "--examples=${CMAKE_SOURCE_DIR}/examples")
-        set_tests_properties(CnaStudioEditor_${_scenario} PROPERTIES TIMEOUT 240 ENVIRONMENT "SDL_VIDEODRIVER=x11;SDL_AUDIODRIVER=dummy")
+        set_tests_properties(CnaStudioEditor_${_scenario} PROPERTIES TIMEOUT 240 ENVIRONMENT "SDL_VIDEODRIVER=x11;SDL_AUDIODRIVER=dummy;LIBGL_ALWAYS_SOFTWARE=1")
     endforeach()
     # The same hands on a screen whose desktop is set to 200 %.
     foreach(_scenario editing assets layout)
@@ -478,7 +487,7 @@ if(TARGET cna-studio-editor-window AND CNA_STUDIO_XVFB_RUN AND X11_XTest_FOUND)
                 "$<TARGET_FILE:cna-studio-editor-e2e>" ${_scenario} --graphics=OPENGLES3
                 "--work-dir=${CMAKE_CURRENT_BINARY_DIR}/editor-e2e-${_scenario}-200" "--examples=${CMAKE_SOURCE_DIR}/examples")
         set_tests_properties(CnaStudioEditor_${_scenario}_at_200 PROPERTIES TIMEOUT 300
-            ENVIRONMENT "SDL_VIDEODRIVER=x11;SDL_AUDIODRIVER=dummy;SDL_VIDEO_X11_SCALING_FACTOR=2")
+            ENVIRONMENT "SDL_VIDEODRIVER=x11;SDL_AUDIODRIVER=dummy;LIBGL_ALWAYS_SOFTWARE=1;SDL_VIDEO_X11_SCALING_FACTOR=2")
     endforeach()
     if(TARGET cna-studio-game-e2e)
         if(CNA_STUDIO_BWRAP)
@@ -499,7 +508,7 @@ if(TARGET cna-studio-editor-window AND CNA_STUDIO_XVFB_RUN AND X11_XTest_FOUND)
                     "--work-dir=${CMAKE_SOURCE_DIR}/build-consumer/studio-editor-${_scenario}")
             set_tests_properties(CnaStudioEditor_${_scenario} PROPERTIES
                 FIXTURES_REQUIRED cna-game-sdk RESOURCE_LOCK cna-studio-heavy-build TIMEOUT 900
-                ENVIRONMENT "SDL_VIDEODRIVER=x11;SDL_AUDIODRIVER=dummy;CNA_GAMEPLAY_SDK=${CNA_STUDIO_SDK_DIR}")
+                ENVIRONMENT "SDL_VIDEODRIVER=x11;SDL_AUDIODRIVER=dummy;LIBGL_ALWAYS_SOFTWARE=1;CNA_GAMEPLAY_SDK=${CNA_STUDIO_SDK_DIR}")
         endforeach()
     endif()
 endif()

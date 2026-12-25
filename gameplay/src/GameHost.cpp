@@ -652,7 +652,7 @@ namespace CNA::Gameplay
                 {
                     const auto ms = [](auto span) { char text[16]; std::snprintf(text, sizeof text, "%.2f", std::chrono::duration<double, std::milli>(span).count()); return std::string{text}; };
                     run_.log(LogLevel::Info, "frame " + std::to_string(run_.frames) + ": ready in " + ms(prepared - from) + " ms, drawn in " + ms(drawn - prepared) + " ms; " + std::to_string(stats_.drawCalls) + " draw calls (" + std::to_string(stats_.mirrorDraws) + " for what is mirrored), "
-                                                 + std::to_string(stats_.meshes) + " meshes, " + std::to_string(stats_.triangles) + " triangles, " + std::to_string(stats_.lights) + " lights, " + std::to_string(stats_.shadowCasters) + " shadow casters; of getting ready, finding what is seen "
+                                                 + std::to_string(stats_.meshes) + " meshes, " + std::to_string(stats_.hidden) + " more hidden by walls, " + std::to_string(stats_.triangles) + " triangles, " + std::to_string(stats_.lights) + " lights, " + std::to_string(stats_.shadowCasters) + " shadow casters; of getting ready, finding what is seen "
                                                  + std::to_string(stats_.collecting).substr(0, 5) + " ms, lights " + std::to_string(stats_.lighting).substr(0, 5) + " ms, shadows " + std::to_string(stats_.shadowing).substr(0, 5) + " ms");
                     run_.log(LogLevel::Info, "most triangles: " + renderer_->heaviest(12));
                     run_.log(LogLevel::Info, "most draws: " + renderer_->heaviest(400, true));

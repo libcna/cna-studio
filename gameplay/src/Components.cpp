@@ -81,6 +81,12 @@ namespace CNA::Gameplay
         type.field("castShadows", &MeshRenderer::castShadows);
     }
 
+    void Occluder::describe(ComponentType<Occluder>& type)
+    {
+        type.label("Occluder").category("Rendering (3D)");
+        type.field("model", &Occluder::model).asset("Model").tooltip("A shape of few triangles that lies within the walls one sees. What is wholly behind it is not drawn, and costs nothing.");
+    }
+
     void ModelRenderer::describe(ComponentType<ModelRenderer>& type)
     {
         type.field("model", &ModelRenderer::model).asset("Model");
@@ -378,6 +384,7 @@ namespace CNA::Gameplay
         types.add<Light>(Ids::kLight);
         types.add<MeshRenderer>(Ids::kMeshRenderer);
         types.add<ModelRenderer>(Ids::kModelRenderer);
+        types.add<Occluder>(Ids::kOccluder);
         types.add<SpriteRenderer>(Ids::kSpriteRenderer);
         types.add<Text>(Ids::kText);
         types.add<OnScreen>(Ids::kOnScreen);

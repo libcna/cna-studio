@@ -94,6 +94,20 @@ namespace CNA::Gameplay
     };
 
     /**
+     * @brief A shape one cannot see through: what is wholly behind it is not drawn.
+     *
+     * For houses and hills. The model is never seen; it is one of few triangles that lies a little within the walls
+     * that are, so that nothing which hangs on them is taken for hidden. Each triangle hides from the side its
+     * normal points to.
+     */
+    class Occluder final : public Component
+    {
+    public:
+        static void describe(ComponentType<Occluder>& type);
+        AssetRef model;
+    };
+
+    /**
      * @brief Plays the animations that came with the model of the `ModelRenderer` beside it.
      *
      * Give `clip` another name, or call `play`, and it goes over to that one within `blend` seconds.

@@ -160,6 +160,7 @@ namespace
         for (std::string line; std::getline(log, line);)
         {
             if (line.ends_with("the software renderer draws no fog")) { continue; }
+            if (line.find("no graphics card draws this") != std::string::npos) { continue; }  // As it is meant to be here.
             if (line.starts_with("[warn]") || line.starts_with("[error]")) { expect(false, name + " says " + line); }
         }
         StudioDecodedImage image = CNA::Studio::studioDecodeImageFile(picture.string()).image;
@@ -306,6 +307,18 @@ int main(int argc, char** argv)
         const std::string wet2 = std::to_string(about(river, 80)) + " under the box, " + std::to_string(about(river, 20)) + " beside it, " + std::to_string(about(dull, 80)) + " without reflections";
         expect(about(river, 80) > about(river, 20) + 25, "water mirrors what is over it without any rain: " + wet2);
         expect(std::abs(about(dull, 80) - about(dull, 20)) <= 4, "and does not when the player wants none: " + wet2);
+
+        // An Occluder is not seen itself, so it shows by what is missing: the same floor stood on its edge, twelve units
+        // square, hides the box behind its middle. One that reaches out beyond its edge is drawn, and one before it.
+        const auto behind = [&](const std::string& name, const std::string& turned) {
+            const auto box = [&](const std::string& at) { return entity(at, kUpright, "[2,2,2]", "\"CNA.MeshRenderer\":{\"shape\":\"Box\",\"color\":[255,255,255,255],\"material\":\"" + lit + "\"}"); };
+            return draw(name, true, entity(triple(0, 0, 20), kUpright, "[1,1,1]", "\"CNA.Camera\":{\"projection\":\"Perspective\",\"isPrimary\":true,\"clearColor\":[0,0,0,255],\"fieldOfView\":60,\"nearPlane\":0.1,\"farPlane\":100}")
+                                        + entity(triple(0, 0, 0), turned, "[0.2,0.2,0.2]", "\"CNA.Occluder\":{\"model\":\"" + floor + "\"}") + box(triple(0, 0, -10)) + box(triple(9, 0, -10)) + box(triple(-3, 0, 5)));
+        };
+        const StudioDecodedImage hides = behind("occluder", "[0.7071068,0,0,0.7071068]"), turnedAway = behind("occluder-from-behind", "[-0.7071068,0,0,0.7071068]");
+        const std::string found = std::to_string(at(hides, 80, 60)) + " behind it, " + std::to_string(at(hides, 111, 60)) + " at its edge, " + std::to_string(at(hides, 59, 60)) + " before it";
+        expect(at(hides, 80, 60) < 5 && at(hides, 111, 60) > 200 && at(hides, 59, 60) > 200, "what is wholly behind an occluder is not drawn: " + found);
+        expect(at(turnedAway, 80, 60) > 200, "and it hides only from the side it looks to");
     }
 
     // The maps of a material. Each is compared with the same map the other way round, or with none.

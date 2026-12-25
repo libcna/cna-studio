@@ -37,6 +37,9 @@ CNA Studio 2 is an environment for making whole games, with an editor of its own
 
 ### Added
 
+- **What is hidden is not drawn**: an Occluder is a shape of few triangles that lies within the walls of a house, or within a
+  hill, and is never seen. Whatever is wholly behind it is left out of the picture, and of what wet ground and water mirror.
+  In a town that is most of what lies before the camera.
 - **Large scenes**: what is not in the picture is not drawn, many of the same thing are drawn at once, a Model Renderer
   has a **Draw Distance** and a simpler **Far Model**, and a scene too large for one shadow map has a **Shadow Distance**
   round the camera. A town of 2,600 entities is drawn from the 150 that are before the camera.
