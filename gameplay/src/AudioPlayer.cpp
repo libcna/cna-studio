@@ -150,6 +150,11 @@ namespace CNA::Gameplay
         if (self.sounds.State() == CnaEngine::Audio::AudioState::Silent) { self.problem("no sound: " + self.sounds.SilentReason()); }
     }
 
+    void AudioPlayer::prepare(const World& world)
+    {
+        world.each<AudioSource>([&](const AudioSource& source) { if (source.playOnAwake) { (void)impl_->clip(source.clip.id); } });
+    }
+
     void AudioPlayer::stopAll() { impl_->sounds.StopAll(); impl_->sources.clear(); impl_->carried.clear(); }
 
     void AudioPlayer::changeScene(const World& next)

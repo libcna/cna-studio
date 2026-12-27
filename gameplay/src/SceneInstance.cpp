@@ -181,7 +181,7 @@ namespace CNA::Gameplay
                 for (std::size_t i = 0; i < below.size(); ++i)
                 {
                     if (auto* one = below[i]->get<SceneInclude>(); one != nullptr && one->isEnabled() && !one->scene.empty()) { asked.push_back(one); }
-                    below.insert(below.end(), below[i]->children().begin(), below[i]->children().end());
+                    for (Entity* child : below[i]->children()) { below.push_back(child); }
                 }
             }
             for (SceneInclude* one : asked)
@@ -206,7 +206,7 @@ namespace CNA::Gameplay
                     for (std::size_t i = 0; i < below.size(); ++i)
                     {
                         if (auto* camera = below[i]->get<Camera>()) { camera->isPrimary = false; }
-                        below.insert(below.end(), below[i]->children().begin(), below[i]->children().end());
+                        for (Entity* child : below[i]->children()) { below.push_back(child); }
                     }
                 }
             }

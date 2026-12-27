@@ -124,6 +124,8 @@ CNA Studio 2 is an environment for making whole games, with an editor of its own
 
 ### Fixed
 
+- **A scene was heard before it was seen.** Its music and sounds began while its models and pictures were still being read,
+  seconds before the first picture. They begin with it now; music that the scene before it had as well plays on.
 - **A game in 3D runs faster.** What stood beside or behind the camera was drawn into the shadow map although its shadow
   fell where nobody looked, and so was what stands behind walls with all of its shadow: in the street of a town that was
   most of it. And asking an entity for one of its components, which a frame does many thousand times, now

@@ -1813,7 +1813,8 @@ namespace
         hand.click("reload-scene");
         hand.until("the running game loads the scene anew", [&] { return began() == before + 1 && state() == GameWorkflow::State::Playing; });
         hand.press("ctrl+shift+F5");
-        hand.until("Restart ends the game and builds", [&] { return state() == GameWorkflow::State::Building; });
+        // Where nothing has to be compiled the build may be over before anybody has looked: then the next game has begun.
+        hand.until("Restart ends the game and builds", [&] { return state() == GameWorkflow::State::Building || began() > before + 1; });
         const float ended = cubeEnded();
         hand.until("the cube was back where the scene has it", [&] { return near(ended, 0.0f, 0.0001f); });
         hand.until("and starts it anew", [&] { return state() == GameWorkflow::State::Playing && editor.session().game().frameStats()["framesPerSecond"].asNumber() > 0.0; }, 300);

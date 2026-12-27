@@ -550,6 +550,7 @@ namespace CNA::Gameplay
                 if (run_.session.worldRevision() != revision_)
                 {
                     revision_ = run_.session.worldRevision();
+                    seen_ = false;
                     passes_.clear();
                     audio_->changeScene(*run_.session.world());
                 }
@@ -565,7 +566,10 @@ namespace CNA::Gameplay
                 const auto& size = getGraphicsDeviceProperty().getViewportProperty();
                 const ViewCamera camera = gameView(*run_.session.world(), aspectOf(size));
                 audio_->setPaused(run_.session.isPaused());
-                audio_->update(*run_.session.world(), camera, seconds);
+                // The first picture of a scene waits for its models and textures, which may take seconds: nothing of the scene is
+                // heard before it is seen. What is asked for until then is played with it, and music that goes on goes on.
+                if (seen_) { audio_->update(*run_.session.world(), camera, seconds); }
+                else { audio_->prepare(*run_.session.world()); }
                 for (const std::string& text : renderer_->takeProblems()) { run_.log(LogLevel::Warning, text); }
                 for (const std::string& text : audio_->takeProblems()) { run_.log(LogLevel::Warning, text); }
                 Game::Update(time);
@@ -710,6 +714,7 @@ namespace CNA::Gameplay
                 }
 
                 ++run_.frames;
+                seen_ = true;
                 for (const PlaySession::ScreenshotRequest& request : run_.session.takeScreenshotRequests())
                 {
                     run_.answerScreenshot(request, capture(request.path));
@@ -847,6 +852,7 @@ namespace CNA::Gameplay
             std::unique_ptr<AudioPlayer> audio_;
             std::vector<Pass> passes_;
             std::uint64_t revision_ = 0;
+            bool seen_ = false;  ///< Whether a picture of the scene has been drawn.
             SceneRenderStats stats_;
             std::unique_ptr<gfx::RenderTarget2D> small_;  ///< What the scene is drawn into when the player asked for it smaller than the window.
             std::string typed_;

@@ -19,6 +19,8 @@ namespace CNA::Gameplay
 
         /** @brief Starts, moves and stops voices to match @p world. Call once a frame. */
         void update(const World& world, const ViewCamera& camera, float seconds);
+        /** @brief Reads what @p world begins with, and plays none of it: for the time in which nothing of the scene is seen yet. */
+        void prepare(const World& world);
         void stopAll();
         /** @brief Stops what belongs to the scene that is gone, but for music that @p next begins with as well. */
         void changeScene(const World& next);
