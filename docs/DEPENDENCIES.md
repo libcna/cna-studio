@@ -5,7 +5,7 @@
 
 | Dependency | Licence | Used by | Revision |
 |---|---|---|---|
-| CNA | MS-PL | runtime, editor | `81df8645124c`, the v0.3.0 release |
+| CNA | MS-PL | runtime, editor | `81df8645124c`, the v0.3.0 release, with one patch: see below |
 | CNA Engine | MIT | runtime: forward renderer, PBR materials, shadows, audio voices, key names | sibling checkout, last tested `d151220` |
 | Sharp Runtime, easy-gl, meta-gl | see each repository | CNA | sibling checkouts, last tested `6f59d393`, `6fde799`, `9027351` |
 | SDL3, SDL3_mixer | zlib | CNA | CNA's submodules |
@@ -14,6 +14,17 @@
 | CNAUI | MIT | the new editor only, never a game | `008e9b05ec4d` |
 
 Sibling repositories are read-only here. Nothing is patched in them.
+
+## What is patched
+
+`cmake/patches/<name>/*.patch` are changes a dependency has made itself after its pin, which Studio cannot do without
+until the pin moves. `tools/fetch-dependencies.sh` applies them to the checkout in `.deps/`, takes them off again before
+it moves that checkout to another revision, and `--check` wants each of them there, whole. `dependencies.txt` names them
+after the revision. A sibling is never patched: where `.deps/<name>` is a link to one, there is nothing to patch with.
+
+| Patch | From | Why |
+|---|---|---|
+| `cna/directx9-without-a8b8g8r8.patch` | CNA `b08eee25c` (2026-12-23): its changes to `modules/renderers/directx9/src` and `include` | CNA 0.3.0 stores `SurfaceFormat::Color` as `D3DFMT_A8B8G8R8` and fails with the first texture where a Direct3D 9 driver has no such format, as the one of VirtualBox has not ([G-15](CNA-GAPS.md)). The whole of that CNA cannot be taken: see *Why CNA is pinned* |
 
 ## Working beside siblings, and releasing
 

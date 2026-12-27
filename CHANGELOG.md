@@ -126,9 +126,10 @@ CNA Studio 2 is an environment for making whole games, with an editor of its own
 
 - **A game that could not draw was heard and not seen.** Where the graphics driver failed before the first picture, a game
   went on with the renderer `SOFTWARE`, which opens no window: on a Windows whose Direct3D 9 refuses the textures of
-  CNA 0.3.0, as the one of VirtualBox does, there was sound and nothing else. A game for Windows now has OpenGL 3.3 as
-  well and starts anew with it; where nothing can draw, a window says why. `SOFTWARE` is left for runs that write a
-  picture to a file.
+  CNA 0.3.0, as the one of VirtualBox does, there was sound and nothing else. Studio now builds CNA with CNA's own
+  later fix for those textures (`cmake/patches/cna`, see `docs/DEPENDENCIES.md`), and Direct3D 9 draws there. Where it
+  fails for another reason, a game for Windows has OpenGL 3.3 as well and starts anew with it; where nothing can draw,
+  a window says why. `SOFTWARE` is left for runs that write a picture to a file.
 - **In a browser the mouse turned the view slower the larger the page was.** A game that holds the mouse was told how far
   it went in points of its own window, of which a page twice as wide has half as many for the same way of the hand. It
   is told now as the page has it, on a page of any size; `CNA_GAME_SCREEN_STATS` says how far that was in all, and the

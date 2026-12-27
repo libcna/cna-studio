@@ -1,0 +1,810 @@
+CNA: the renderer DIRECTX9 on drivers without D3DFMT_A8B8G8R8, and on Windows itself
+
+From CNA's own repository (https://github.com/libcna/cna, MS-PL), commit b08eee25c of 2026-12-23,
+"fix(directx9,sdl-gpu): draw on Windows itself and on drivers without A8B8G8R8 or SM6": what it changes in
+modules/renderers/directx9/src and include, and nothing else of it. CNA 0.3.0, which Studio is pinned to, stores
+SurfaceFormat::Color as D3DFMT_A8B8G8R8 and fails with the first texture where a Direct3D 9 driver has no such
+format, as the one of VirtualBox has not. See docs/CNA-GAPS.md, G-15, and docs/DEPENDENCIES.md.
+
+tools/fetch-dependencies.sh applies this to .deps/cna. It goes when the pin moves past that commit.
+
+diff --git a/modules/renderers/directx9/include/CNA/Internal/Renderers/DirectX9/D3D9ProfileCapabilities.hpp b/modules/renderers/directx9/include/CNA/Internal/Renderers/DirectX9/D3D9ProfileCapabilities.hpp
+index 8e67434a7..971a08b30 100644
+--- a/modules/renderers/directx9/include/CNA/Internal/Renderers/DirectX9/D3D9ProfileCapabilities.hpp
++++ b/modules/renderers/directx9/include/CNA/Internal/Renderers/DirectX9/D3D9ProfileCapabilities.hpp
+@@ -24,8 +24,56 @@
+ 
+ #include <d3d9.h>
+ 
++#include <cstddef>
++#include <cstdint>
++
+ namespace CNA::Internal::Renderers::DirectX9
+ {
++    /** @brief The native format a SurfaceFormat is stored in, and how its bytes relate to XNA's. */
++    struct D3D9StorageFormatEXT
++    {
++        /** @brief Format to create the resource (and its staging surfaces) with. */
++        D3DFORMAT format = D3DFMT_UNKNOWN;
++        /** @brief Whether red and blue trade places between XNA's byte order and the storage. */
++        bool swapRedBlue = false;
++    };
++
++    /**
++     * @brief Chooses the native storage of a SurfaceFormat on the default adapter.
++     *
++     * Direct3D 9 does not guarantee D3DFMT_A8B8G8R8, SurfaceFormat::Color's own byte order, and
++     * some drivers (VirtualBox's among them) refuse it. Color is then stored as D3DFMT_A8R8G8B8,
++     * which shaders and render states see identically; only CPU transfers have to swap red and
++     * blue. Every other format is SurfaceFormatToD3D9()'s, as is Color when neither is supported,
++     * so that creation reports the failure. CNA_DEBUG_D3D9_NO_A8B8G8R8=1 pretends the driver
++     * refuses A8B8G8R8.
++     * @param d3d9 Interface to ask.
++     * @param surfaceFormat XNA SurfaceFormat ordinal.
++     * @param usage D3DUSAGE_* flags of the resource (0 or D3DUSAGE_RENDERTARGET).
++     * @param resourceType Resource kind; support differs between them.
++     * @return The native format and the transfer rule that goes with it.
++     */
++    D3D9StorageFormatEXT ResolveStorageFormatEXT(
++        IDirect3D9* d3d9, int surfaceFormat, DWORD usage, D3DRESOURCETYPE resourceType);
++
++    /** @brief ResolveStorageFormatEXT() for the interface that created `device`. */
++    D3D9StorageFormatEXT ResolveStorageFormatEXT(
++        IDirect3DDevice9* device, int surfaceFormat, DWORD usage, D3DRESOURCETYPE resourceType);
++
++    /** @brief ResolveStorageFormatEXT() before any device or interface exists. */
++    D3D9StorageFormatEXT ResolveStorageFormatEXT(
++        int surfaceFormat, DWORD usage, D3DRESOURCETYPE resourceType);
++
++    /**
++     * @brief Copies one row between XNA's byte order and the storage; the swap is its own inverse.
++     * @param destination First byte to write.
++     * @param source First byte to read; must not overlap the destination.
++     * @param bytes Row length in bytes, a multiple of four when swapping.
++     * @param swapRedBlue D3D9StorageFormatEXT::swapRedBlue of the resource.
++     */
++    void CopyStorageRowEXT(std::uint8_t* destination, const std::uint8_t* source,
++                           std::size_t bytes, bool swapRedBlue);
++
+     /**
+      * @brief Queries the real D3DCAPS9 of the default adapter's HAL device type, WITHOUT
+      * creating a live IDirect3DDevice9. IDirect3D9::GetDeviceCaps() is a genuine, lightweight,
+diff --git a/modules/renderers/directx9/include/CNA/Internal/Renderers/DirectX9/D3D9RenderTargets.hpp b/modules/renderers/directx9/include/CNA/Internal/Renderers/DirectX9/D3D9RenderTargets.hpp
+index ba2a28e17..a3c828183 100644
+--- a/modules/renderers/directx9/include/CNA/Internal/Renderers/DirectX9/D3D9RenderTargets.hpp
++++ b/modules/renderers/directx9/include/CNA/Internal/Renderers/DirectX9/D3D9RenderTargets.hpp
+@@ -31,6 +31,7 @@
+ 
+ #include "CNA/Internal/Renderers/Common/IGraphicsRenderer.hpp"
+ #include "D3D9DefaultPoolResourceEXT.hpp"
++#include "D3D9ProfileCapabilities.hpp"
+ 
+ #include <d3d9.h>
+ #include <wrl/client.h>
+@@ -189,7 +190,7 @@ namespace CNA::Internal::Renderers::DirectX9
+         int height_ = 0;
+         int levelCount_ = 1;
+         int surfaceFormat_ = 0;
+-        D3DFORMAT nativeFormat_ = D3DFMT_A8B8G8R8;
++        D3D9StorageFormatEXT storage_{};
+         int bytesPerTexel_ = 4;
+         int depthFormatOrdinal_ = 0;
+         bool hasDepth_ = false;
+@@ -328,7 +329,7 @@ namespace CNA::Internal::Renderers::DirectX9
+         int size_ = 0;
+         int levelCount_ = 1;
+         int surfaceFormat_ = 0;
+-        D3DFORMAT nativeFormat_ = D3DFMT_A8B8G8R8;
++        D3D9StorageFormatEXT storage_{};
+         int bytesPerTexel_ = 4;
+         int depthFormatOrdinal_ = 0;
+         bool hasDepth_ = false;
+diff --git a/modules/renderers/directx9/include/CNA/Internal/Renderers/DirectX9/D3D9Textures.hpp b/modules/renderers/directx9/include/CNA/Internal/Renderers/DirectX9/D3D9Textures.hpp
+index e20faaacb..3d8e5d4c9 100644
+--- a/modules/renderers/directx9/include/CNA/Internal/Renderers/DirectX9/D3D9Textures.hpp
++++ b/modules/renderers/directx9/include/CNA/Internal/Renderers/DirectX9/D3D9Textures.hpp
+@@ -51,6 +51,7 @@ namespace CNA::Internal::Renderers::DirectX9
+         int height_ = 0;
+         int mipLevels_ = 1;
+         int surfaceFormat_ = 0;
++        bool swapRedBlue_ = false; // the storage is A8R8G8B8 (ResolveStorageFormatEXT)
+     };
+ 
+     /// Real D3D9 cube-map texture renderer (D9-51). Face order (0..5) is D3D9's own native
+@@ -110,6 +111,7 @@ namespace CNA::Internal::Renderers::DirectX9
+         int size_ = 0;
+         int mipLevels_ = 1;
+         int surfaceFormat_ = 0;
++        bool swapRedBlue_ = false; // the storage is A8R8G8B8 (ResolveStorageFormatEXT)
+     };
+ 
+     /// Real D3D9 volume (3D) texture renderer (D9-51). D9-51's own plan note: volume-texture
+@@ -156,5 +158,6 @@ namespace CNA::Internal::Renderers::DirectX9
+         int depth_ = 0;
+         int mipLevels_ = 1;
+         int surfaceFormat_ = 0;
++        bool swapRedBlue_ = false; // the storage is A8R8G8B8 (ResolveStorageFormatEXT)
+     };
+ }
+diff --git a/modules/renderers/directx9/include/CNA/Internal/Renderers/DirectX9/D3D9VertexStreams.hpp b/modules/renderers/directx9/include/CNA/Internal/Renderers/DirectX9/D3D9VertexStreams.hpp
+index 2685282ab..aaea3727b 100644
+--- a/modules/renderers/directx9/include/CNA/Internal/Renderers/DirectX9/D3D9VertexStreams.hpp
++++ b/modules/renderers/directx9/include/CNA/Internal/Renderers/DirectX9/D3D9VertexStreams.hpp
+@@ -40,8 +40,12 @@ namespace CNA::Internal::Renderers::DirectX9
+          * @brief Binds sources with their independent offsets and input rates.
+          * @param declaration Native declaration, or null when the caller already bound one.
+          * @param instances Instance count; zero selects ordinary per-vertex input.
++         * @param baseVertex Base vertex of the draw. An instanced draw takes it into the offsets of
++         *        the per-vertex streams: VirtualBox's Windows driver applies BaseVertexIndex to
++         *        the instance data as well.
++         * @return BaseVertexIndex for the draw: zero once the offsets contain it.
+          */
+-        void Bind(IDirect3DVertexDeclaration9* declaration, int instances = 0);
++        INT Bind(IDirect3DVertexDeclaration9* declaration, int instances = 0, int baseVertex = 0);
+ 
+     private:
+         struct Stream
+diff --git a/modules/renderers/directx9/include/CNA/Internal/Renderers/DirectX9/DirectX9Renderer.hpp b/modules/renderers/directx9/include/CNA/Internal/Renderers/DirectX9/DirectX9Renderer.hpp
+index e59ce8d05..ee951856e 100644
+--- a/modules/renderers/directx9/include/CNA/Internal/Renderers/DirectX9/DirectX9Renderer.hpp
++++ b/modules/renderers/directx9/include/CNA/Internal/Renderers/DirectX9/DirectX9Renderer.hpp
+@@ -298,7 +298,7 @@ namespace CNA::Internal::Renderers::DirectX9
+         /// THROWS a named error rather than silently degrading to fewer targets -- the exact
+         /// invisible-capability trap the retired D3D11 renderer accepted but this
+         /// authenticity-focused renderer deliberately does not). DirectX 9 render targets are
+-        /// D3DFMT_A8B8G8R8 (the current Color-only render-target contract), so design decision
++        /// D3DFMT_A8B8G8R8 or its A8R8G8B8 stand-in (ResolveStorageFormatEXT()), so design decision
+         /// 13's "same bit depth" requirement is always trivially satisfied -- nothing to actively
+         /// enforce. No independent per-target blending exists either (ApplyBlendState() is a
+         /// single global SetRenderState() sequence) -- also trivially satisfied.
+@@ -591,6 +591,10 @@ namespace CNA::Internal::Renderers::DirectX9
+         /// keeps a caller that catches the original exception from drawing or clearing into stale
+         /// state; a complete successful application of the affected state category (or target
+         /// transition) makes rendering available again.
++        ///
++        /// Also opens the native scene. Microsoft's runtime fails every draw outside
++        /// BeginScene()/EndScene() with D3DERR_INVALIDCALL; Wine and DXVK draw anyway. The scene
++        /// stays open until Present() or Reset(), so a frame normally has one.
+         void EnsureRenderReadyEXT() const;
+ 
+         /// Test-only control surface for the narrow checked-HRESULT wrappers.  Injection is
+@@ -669,6 +673,11 @@ namespace CNA::Internal::Renderers::DirectX9
+         /// frame; D3DERR_DEVICENOTRESET -> fire DeviceResetting, Reset(), restore the viewport,
+         /// fire DeviceReset, clear deviceLost_.
+         void PollDeviceLost();
++        /// Opens the native scene unless it is open; see EnsureRenderReadyEXT().
++        void BeginSceneEXT() const;
++        /// Closes the open native scene, which neither Present() nor Reset() may meet.
++        void EndSceneEXT();
++
+         /// D9-34/D9-40: the actual Resetting->Reset()->Reset event sequence, shared by the real
+         /// TestCooperativeLevel()-driven path (PollDeviceLost()) and DebugRestoreContext()'s
+         /// simulated one (which skips the TestCooperativeLevel wait since nothing really lost the
+@@ -895,6 +904,8 @@ namespace CNA::Internal::Renderers::DirectX9
+         /// still sends every native state call; these bits only prevent a caught native failure
+         /// from being followed by a draw/clear before the relevant complete application succeeds.
+         unsigned int unsafeRenderStateMask_ = 0;
++        /// Whether BeginScene() has succeeded without its EndScene() yet.
++        mutable bool sceneOpen_ = false;
+         struct NativeFailureInjectionEXT
+         {
+             bool active = false;
+diff --git a/modules/renderers/directx9/src/D3D9CompiledEffect.cpp b/modules/renderers/directx9/src/D3D9CompiledEffect.cpp
+index 01868c54a..5821885ad 100644
+--- a/modules/renderers/directx9/src/D3D9CompiledEffect.cpp
++++ b/modules/renderers/directx9/src/D3D9CompiledEffect.cpp
+@@ -963,7 +963,8 @@ namespace CNA::Internal::Renderers::DirectX9
+                 "SetVertexDeclaration");
+ 
+         D3D9VertexStreamsEXT streamScope(*this, fallback, params, caps_.MaxStreams);
+-        streamScope.Bind(nullptr, FirstInstanceStream(params) ? instanceCount : 0);
++        const INT baseVertex = streamScope.Bind(
++            nullptr, FirstInstanceStream(params) ? instanceCount : 0, params.baseVertex);
+ 
+         const auto bindSamplers = [&](const MOJOSHADER_parseData* parseData, bool vertexStage)
+         {
+@@ -1043,7 +1044,7 @@ namespace CNA::Internal::Renderers::DirectX9
+                 const int availableVertices = params.numVertices > 0 ? params.numVertices : std::max(
+                     0, fallbackBuffer.GetVertexCount() - std::max(0, params.baseVertex));
+                 CheckHr(device_->DrawIndexedPrimitive(
+-                            ToD3D9Topology(primitive), static_cast<INT>(params.baseVertex), static_cast<UINT>(params.minVertexIndex),
++                            ToD3D9Topology(primitive), baseVertex, static_cast<UINT>(params.minVertexIndex),
+                             static_cast<UINT>(availableVertices),
+                             static_cast<UINT>(params.startIndex),
+                             static_cast<UINT>(primitiveCount)),
+diff --git a/modules/renderers/directx9/src/D3D9InstancedDraw.cpp b/modules/renderers/directx9/src/D3D9InstancedDraw.cpp
+index 2630f12de..21d185926 100644
+--- a/modules/renderers/directx9/src/D3D9InstancedDraw.cpp
++++ b/modules/renderers/directx9/src/D3D9InstancedDraw.cpp
+@@ -54,6 +54,25 @@ namespace CNA::Internal::Renderers::DirectX9
+             std::snprintf(buf, sizeof(buf), "0x%08lX", static_cast<unsigned long>(hr));
+             return buf;
+         }
++
++        // GpuDrawParams::vertexColorEnabled is true by default, also for renderer-level geometry
++        // of bare positions: no declaration, and a stride with no room for a colour after them.
++        // There is no COLOR0 to multiply then. Declared buffers, which the public API always
++        // makes, still go to the stock effect, which refuses a colour that is not there.
++        bool HasOnlyUndeclaredPositions(const GpuDrawParams& params)
++        {
++            constexpr int positionBytes = 3 * sizeof(float);
++            for (int i = 0; i < params.vertexStreamCount; ++i)
++            {
++                const auto& stream = params.vertexStreams[i];
++                if (stream.instanceFrequency > 0) continue;
++                const auto* buffer = dynamic_cast<const D3D9VertexBufferRenderer*>(stream.buffer);
++                if (!buffer || stream.strideInBytes != positionBytes ||
++                    !buffer->GetDeclarationEXT().GetElements().empty())
++                    return false;
++            }
++            return true;
++        }
+     }
+ 
+     void DirectX9Renderer::DrawInstancedPrimitivesEx(
+@@ -85,7 +104,8 @@ namespace CNA::Internal::Renderers::DirectX9
+         }
+ #endif
+         D3D9VertexStreamsEXT streamScope(*this, vb, params, caps_.MaxStreams);
+-        if (params.skinned || params.pbr || params.vertexColorEnabled)
++        if (params.skinned || params.pbr ||
++            (params.vertexColorEnabled && !HasOnlyUndeclaredPositions(params)))
+         {
+             // CNAEXT matrix instancing: XNA stock shaders have no instance attributes. Apply
+             // each authored world matrix through the real stock/PBR draw so vertex colours,
+@@ -183,12 +203,13 @@ namespace CNA::Internal::Renderers::DirectX9
+         device_->SetVertexShaderConstantF(0, vpRegs, 4);
+         device_->SetVertexShaderConstantF(4, params.diffuseColor, 1);
+ 
+-        streamScope.Bind(GetOrCreateStreamDeclarationEXT(vb, params, true), instanceCount);
++        const INT baseVertex = streamScope.Bind(
++            GetOrCreateStreamDeclarationEXT(vb, params, true), instanceCount, params.baseVertex);
+         device_->SetIndices(d3dIb.GetBufferEXT());
+ 
+         // BaseVertex/startIndex address geometry only. The binding scope applies every
+-        // independent stream offset; native instance frequencies never add baseVertex to matrices.
+-        device_->DrawIndexedPrimitive(ToD3D9Topology(primitive), static_cast<INT>(params.baseVertex), static_cast<UINT>(params.minVertexIndex),
++        // independent stream offset, and baseVertex with them; it never reaches the matrices.
++        device_->DrawIndexedPrimitive(ToD3D9Topology(primitive), baseVertex, static_cast<UINT>(params.minVertexIndex),
+                                       static_cast<UINT>(params.numVertices > 0 ? params.numVertices :
+                                               d3dVb.GetVertexCount() - params.baseVertex),
+                                       static_cast<UINT>(params.startIndex), static_cast<UINT>(primitiveCount));
+diff --git a/modules/renderers/directx9/src/D3D9ProfileCapabilities.cpp b/modules/renderers/directx9/src/D3D9ProfileCapabilities.cpp
+index 96f23ce94..e77ef3938 100644
+--- a/modules/renderers/directx9/src/D3D9ProfileCapabilities.cpp
++++ b/modules/renderers/directx9/src/D3D9ProfileCapabilities.cpp
+@@ -1,13 +1,80 @@
+ // SPDX-License-Identifier: MS-PL
+ #include "CNA/Internal/Renderers/Common/RenderTargetSamplePolicy.hpp"
+ #include "CNA/Internal/Renderers/DirectX9/D3D9ProfileCapabilities.hpp"
++#include "CNA/Internal/Renderers/DirectX9/D3D9FormatMapping.hpp"
+ 
+ #include <wrl/client.h>
+ 
++#include <cstdlib>
++#include <cstring>
++
+ namespace CNA::Internal::Renderers::DirectX9
+ {
+     using Microsoft::WRL::ComPtr;
+ 
++    namespace
++    {
++        /// Read on every call, not cached: a test turns it on and off within one process.
++        bool PretendNoA8B8G8R8()
++        {
++            const char* value = std::getenv("CNA_DEBUG_D3D9_NO_A8B8G8R8");
++            return value != nullptr && std::strcmp(value, "1") == 0;
++        }
++    }
++
++    D3D9StorageFormatEXT ResolveStorageFormatEXT(
++        IDirect3D9* d3d9, int surfaceFormat, DWORD usage, D3DRESOURCETYPE resourceType)
++    {
++        const D3D9StorageFormatEXT natural{SurfaceFormatToD3D9(surfaceFormat), false};
++        if (natural.format != D3DFMT_A8B8G8R8 || d3d9 == nullptr)
++            return natural;
++
++        D3DDISPLAYMODE mode{};
++        if (FAILED(d3d9->GetAdapterDisplayMode(D3DADAPTER_DEFAULT, &mode)))
++            return natural;
++        const auto supported = [&](D3DFORMAT format) {
++            return SUCCEEDED(d3d9->CheckDeviceFormat(
++                D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, mode.Format, usage, resourceType, format));
++        };
++        if (!PretendNoA8B8G8R8() && supported(D3DFMT_A8B8G8R8))
++            return natural;
++        return supported(D3DFMT_A8R8G8B8) ? D3D9StorageFormatEXT{D3DFMT_A8R8G8B8, true} : natural;
++    }
++
++    D3D9StorageFormatEXT ResolveStorageFormatEXT(
++        IDirect3DDevice9* device, int surfaceFormat, DWORD usage, D3DRESOURCETYPE resourceType)
++    {
++        ComPtr<IDirect3D9> d3d9;
++        if (device != nullptr)
++            device->GetDirect3D(d3d9.GetAddressOf());
++        return ResolveStorageFormatEXT(d3d9.Get(), surfaceFormat, usage, resourceType);
++    }
++
++    D3D9StorageFormatEXT ResolveStorageFormatEXT(
++        int surfaceFormat, DWORD usage, D3DRESOURCETYPE resourceType)
++    {
++        ComPtr<IDirect3D9> d3d9;
++        d3d9.Attach(Direct3DCreate9(D3D_SDK_VERSION));
++        return ResolveStorageFormatEXT(d3d9.Get(), surfaceFormat, usage, resourceType);
++    }
++
++    void CopyStorageRowEXT(std::uint8_t* destination, const std::uint8_t* source,
++                           std::size_t bytes, bool swapRedBlue)
++    {
++        if (!swapRedBlue)
++        {
++            std::memcpy(destination, source, bytes);
++            return;
++        }
++        for (std::size_t at = 0; at + 4 <= bytes; at += 4)
++        {
++            destination[at + 0] = source[at + 2];
++            destination[at + 1] = source[at + 1];
++            destination[at + 2] = source[at + 0];
++            destination[at + 3] = source[at + 3];
++        }
++    }
++
+     D3DCAPS9 QueryAdapterCapsEXT()
+     {
+         D3DCAPS9 caps{};
+diff --git a/modules/renderers/directx9/src/D3D9RenderTargets.cpp b/modules/renderers/directx9/src/D3D9RenderTargets.cpp
+index 080d0b65b..c5eff0f93 100644
+--- a/modules/renderers/directx9/src/D3D9RenderTargets.cpp
++++ b/modules/renderers/directx9/src/D3D9RenderTargets.cpp
+@@ -2,13 +2,13 @@
+ #include "CNA/Internal/Renderers/DirectX9/D3D9RenderTargets.hpp"
+ #include "CNA/Internal/Renderers/DirectX9/DirectX9Renderer.hpp"
+ #include "CNA/Internal/Renderers/DirectX9/D3D9FormatMapping.hpp"
++#include "CNA/Internal/Renderers/DirectX9/D3D9ProfileCapabilities.hpp"
+ 
+ #include "CNA/Internal/Graphics/SurfaceFormatDecoder.hpp"
+ 
+ #include <algorithm>
+ #include <cstdint>
+ #include <cstdio>
+-#include <cstring>
+ #include <stdexcept>
+ #include <string>
+ #include <vector>
+@@ -69,7 +69,9 @@ namespace CNA::Internal::Renderers::DirectX9
+         : owner_(&owner), device_(device)
+         , width_(w), height_(h)
+         , levelCount_(mipMap ? FullMipLevelCount(w, h) : 1)
+-        , surfaceFormat_(surfaceFormat), nativeFormat_(SurfaceFormatToD3D9(surfaceFormat))
++        , surfaceFormat_(surfaceFormat)
++        , storage_(ResolveStorageFormatEXT(device, surfaceFormat, D3DUSAGE_RENDERTARGET,
++                                           D3DRTYPE_TEXTURE))
+         , bytesPerTexel_(CNA::Internal::Graphics::SurfaceFormatDecoder::BytesPerTexel(surfaceFormat))
+         , depthFormatOrdinal_(depthFormat)
+         , hasDepth_(DepthFormatToD3D9(depthFormat) != D3DFMT_UNKNOWN)
+@@ -86,7 +88,7 @@ namespace CNA::Internal::Renderers::DirectX9
+ 
+     void D3D9RenderTargetRenderer::Recreate()
+     {
+-        const D3DFORMAT colorFormat = nativeFormat_;
++        const D3DFORMAT colorFormat = storage_.format;
+         appliedMultiSampleCount_ = owner_->ClampMultiSampleCountEXT(colorFormat, requestedMultiSampleCount_);
+ 
+         HRESULT hr = device_->CreateTexture(
+@@ -205,10 +207,10 @@ namespace CNA::Internal::Renderers::DirectX9
+         // A D3DUSAGE_RENDERTARGET surface in D3DPOOL_DEFAULT cannot be locked, so the upload goes
+         // through a system-memory surface and UpdateSurface, the mirror image of GetData's
+         // GetRenderTargetData readback. Storage is in the requested native format, rows
+-        // top-first, so the caller's bytes are copied row by row with no swizzle or flip.
++        // top-first, so the caller's bytes are copied row by row with no flip.
+         ComPtr<IDirect3DSurface9> staging;
+         HRESULT hr = device_->CreateOffscreenPlainSurface(
+-            static_cast<UINT>(w), static_cast<UINT>(h), nativeFormat_, D3DPOOL_SYSTEMMEM,
++            static_cast<UINT>(w), static_cast<UINT>(h), storage_.format, D3DPOOL_SYSTEMMEM,
+             staging.GetAddressOf(), nullptr);
+         if (FAILED(hr))
+             throw std::runtime_error(
+@@ -221,9 +223,9 @@ namespace CNA::Internal::Renderers::DirectX9
+                 "D3D9RenderTargetRenderer::UpdatePixels: LockRect failed, hr=" + FormatHr(hr));
+         auto* dst = static_cast<std::uint8_t*>(locked.pBits);
+         for (int row = 0; row < h; ++row)
+-            std::memcpy(dst + static_cast<std::size_t>(row) * locked.Pitch,
+-                        data + static_cast<std::size_t>(row) * sourceStride,
+-                        static_cast<std::size_t>(rowBytes));
++            CopyStorageRowEXT(dst + static_cast<std::size_t>(row) * locked.Pitch,
++                              data + static_cast<std::size_t>(row) * sourceStride,
++                              static_cast<std::size_t>(rowBytes), storage_.swapRedBlue);
+         staging->UnlockRect();
+ 
+         ComPtr<IDirect3DSurface9> target;
+@@ -308,7 +310,7 @@ namespace CNA::Internal::Renderers::DirectX9
+         // readback path is a copy into system memory, which also synchronises with the GPU.
+         ComPtr<IDirect3DSurface9> staging;
+         hr = device_->CreateOffscreenPlainSurface(
+-            static_cast<UINT>(levelW), static_cast<UINT>(levelH), nativeFormat_,
++            static_cast<UINT>(levelW), static_cast<UINT>(levelH), storage_.format,
+             D3DPOOL_SYSTEMMEM, staging.GetAddressOf(), nullptr);
+         if (FAILED(hr)) return false;
+ 
+@@ -325,8 +327,9 @@ namespace CNA::Internal::Renderers::DirectX9
+         const auto* src = static_cast<const std::uint8_t*>(locked.pBits);
+         const std::size_t rowBytes = static_cast<std::size_t>(w) * bytesPerTexel_;
+         for (int row = 0; row < h; ++row)
+-            std::memcpy(dst + static_cast<std::size_t>(row) * rowBytes,
+-                        src + static_cast<std::size_t>(row) * locked.Pitch, rowBytes);
++            CopyStorageRowEXT(dst + static_cast<std::size_t>(row) * rowBytes,
++                              src + static_cast<std::size_t>(row) * locked.Pitch, rowBytes,
++                              storage_.swapRedBlue);
+ 
+         staging->UnlockRect();
+         return true;
+@@ -349,7 +352,9 @@ namespace CNA::Internal::Renderers::DirectX9
+         : owner_(&owner), device_(device)
+         , size_(size)
+         , levelCount_(mipMap ? FullMipLevelCount(size, size) : 1)
+-        , surfaceFormat_(surfaceFormat), nativeFormat_(SurfaceFormatToD3D9(surfaceFormat))
++        , surfaceFormat_(surfaceFormat)
++        , storage_(ResolveStorageFormatEXT(device, surfaceFormat, D3DUSAGE_RENDERTARGET,
++                                           D3DRTYPE_CUBETEXTURE))
+         , bytesPerTexel_(CNA::Internal::Graphics::SurfaceFormatDecoder::BytesPerTexel(surfaceFormat))
+         , depthFormatOrdinal_(depthFormat)
+         , hasDepth_(DepthFormatToD3D9(depthFormat) != D3DFMT_UNKNOWN)
+@@ -367,7 +372,7 @@ namespace CNA::Internal::Renderers::DirectX9
+     {
+         HRESULT hr = device_->CreateCubeTexture(
+             static_cast<UINT>(size_), static_cast<UINT>(levelCount_), D3DUSAGE_RENDERTARGET,
+-            nativeFormat_, D3DPOOL_DEFAULT, texture_.ReleaseAndGetAddressOf(), nullptr);
++            storage_.format, D3DPOOL_DEFAULT, texture_.ReleaseAndGetAddressOf(), nullptr);
+         if (FAILED(hr))
+             throw std::runtime_error("D3D9RenderTargetCubeRenderer: CreateCubeTexture failed, hr=" + FormatHr(hr));
+ 
+@@ -432,7 +437,7 @@ namespace CNA::Internal::Renderers::DirectX9
+         // also the synchronisation point.
+         ComPtr<IDirect3DSurface9> staging;
+         hr = device_->CreateOffscreenPlainSurface(
+-            static_cast<UINT>(levelSize), static_cast<UINT>(levelSize), nativeFormat_,
++            static_cast<UINT>(levelSize), static_cast<UINT>(levelSize), storage_.format,
+             D3DPOOL_SYSTEMMEM, staging.GetAddressOf(), nullptr);
+         if (FAILED(hr)) return false;
+ 
+@@ -449,8 +454,9 @@ namespace CNA::Internal::Renderers::DirectX9
+         const auto* src = static_cast<const std::uint8_t*>(locked.pBits);
+         const std::size_t rowBytes = static_cast<std::size_t>(w) * bytesPerTexel_;
+         for (int row = 0; row < h; ++row)
+-            std::memcpy(dst + static_cast<std::size_t>(row) * rowBytes,
+-                        src + static_cast<std::size_t>(row) * locked.Pitch, rowBytes);
++            CopyStorageRowEXT(dst + static_cast<std::size_t>(row) * rowBytes,
++                              src + static_cast<std::size_t>(row) * locked.Pitch, rowBytes,
++                              storage_.swapRedBlue);
+ 
+         staging->UnlockRect();
+         return true;
+@@ -484,18 +490,18 @@ namespace CNA::Internal::Renderers::DirectX9
+         if (!texture_) Recreate();
+         ComPtr<IDirect3DSurface9> staging;
+         HRESULT hr = device_->CreateOffscreenPlainSurface(
+-            static_cast<UINT>(w), static_cast<UINT>(h), nativeFormat_, D3DPOOL_SYSTEMMEM,
++            static_cast<UINT>(w), static_cast<UINT>(h), storage_.format, D3DPOOL_SYSTEMMEM,
+             staging.GetAddressOf(), nullptr);
+         if (FAILED(hr)) return false;
+         D3DLOCKED_RECT locked{};
+         hr = staging->LockRect(&locked, nullptr, 0);
+         if (FAILED(hr)) return false;
+         for (int row = 0; row < h; ++row)
+-            std::memcpy(static_cast<std::uint8_t*>(locked.pBits) +
+-                            static_cast<std::size_t>(row) * locked.Pitch,
+-                        static_cast<const std::uint8_t*>(data) +
+-                            static_cast<std::size_t>(row) * rowBytes,
+-                        static_cast<std::size_t>(rowBytes));
++            CopyStorageRowEXT(static_cast<std::uint8_t*>(locked.pBits) +
++                                  static_cast<std::size_t>(row) * locked.Pitch,
++                              static_cast<const std::uint8_t*>(data) +
++                                  static_cast<std::size_t>(row) * rowBytes,
++                              static_cast<std::size_t>(rowBytes), storage_.swapRedBlue);
+         hr = staging->UnlockRect();
+         if (FAILED(hr)) return false;
+         ComPtr<IDirect3DSurface9> target;
+diff --git a/modules/renderers/directx9/src/D3D9Textures.cpp b/modules/renderers/directx9/src/D3D9Textures.cpp
+index aa14350e3..2c62a2041 100644
+--- a/modules/renderers/directx9/src/D3D9Textures.cpp
++++ b/modules/renderers/directx9/src/D3D9Textures.cpp
+@@ -1,13 +1,12 @@
+ // SPDX-License-Identifier: MS-PL
+ #include "CNA/Internal/Renderers/DirectX9/D3D9Textures.hpp"
+ #include "CNA/Internal/Graphics/SurfaceFormatDecoder.hpp"
+-#include "CNA/Internal/Renderers/DirectX9/D3D9FormatMapping.hpp"
++#include "CNA/Internal/Renderers/DirectX9/D3D9ProfileCapabilities.hpp"
+ 
+ #include "Microsoft/Xna/Framework/Graphics/SurfaceFormat.hpp"
+ 
+ #include <algorithm>
+ #include <cstdio>
+-#include <cstring>
+ #include <stdexcept>
+ 
+ namespace CNA::Internal::Renderers::DirectX9
+@@ -72,7 +71,9 @@ namespace CNA::Internal::Renderers::DirectX9
+         , mipLevels_(data.mipLevels > 0 ? data.mipLevels : 1)
+         , surfaceFormat_(data.surfaceFormat)
+     {
+-        const D3DFORMAT nativeFormat = SurfaceFormatToD3D9(surfaceFormat_);
++        const auto [nativeFormat, swapRedBlue] =
++            ResolveStorageFormatEXT(device_.Get(), surfaceFormat_, 0, D3DRTYPE_TEXTURE);
++        swapRedBlue_ = swapRedBlue;
+         if (nativeFormat == D3DFMT_UNKNOWN)
+             throw std::runtime_error(
+                 "D3D9TextureRenderer: requested SurfaceFormat has no D3D9 mapping");
+@@ -101,9 +102,9 @@ namespace CNA::Internal::Renderers::DirectX9
+         auto* dst = static_cast<uint8_t*>(locked.pBits);
+         for (int row = 0; row < rows; ++row)
+         {
+-            std::memcpy(dst + static_cast<std::size_t>(row) * locked.Pitch,
+-                        rgba + static_cast<std::size_t>(row) * sourceRowBytes,
+-                        copyBytes);
++            CopyStorageRowEXT(dst + static_cast<std::size_t>(row) * locked.Pitch,
++                              rgba + static_cast<std::size_t>(row) * sourceRowBytes,
++                              copyBytes, swapRedBlue_);
+         }
+         texture_->UnlockRect(0);
+     }
+@@ -122,8 +123,8 @@ namespace CNA::Internal::Renderers::DirectX9
+         const int rows = StorageRows(surfaceFormat_, levelH);
+         for (int row = 0; row < rows; ++row)
+         {
+-            std::memcpy(dst + static_cast<std::size_t>(row) * locked.Pitch,
+-                        rgba + static_cast<std::size_t>(row) * rowBytes, rowBytes);
++            CopyStorageRowEXT(dst + static_cast<std::size_t>(row) * locked.Pitch,
++                              rgba + static_cast<std::size_t>(row) * rowBytes, rowBytes, swapRedBlue_);
+         }
+         texture_->UnlockRect(static_cast<UINT>(level));
+     }
+@@ -138,7 +139,9 @@ namespace CNA::Internal::Renderers::DirectX9
+         , size_(size), mipLevels_(mipMap ? CalculateMipLevels(size, size) : 1)
+         , surfaceFormat_(surfaceFormat)
+     {
+-        const D3DFORMAT nativeFormat = SurfaceFormatToD3D9(surfaceFormat_);
++        const auto [nativeFormat, swapRedBlue] =
++            ResolveStorageFormatEXT(device_.Get(), surfaceFormat_, 0, D3DRTYPE_CUBETEXTURE);
++        swapRedBlue_ = swapRedBlue;
+         if (nativeFormat == D3DFMT_UNKNOWN)
+             throw std::runtime_error(
+                 "D3D9TextureCubeRenderer: requested SurfaceFormat has no D3D9 mapping");
+@@ -174,8 +177,8 @@ namespace CNA::Internal::Renderers::DirectX9
+         auto* dst = static_cast<uint8_t*>(locked.pBits);
+         for (int row = 0; row < rows; ++row)
+         {
+-            std::memcpy(dst + static_cast<std::size_t>(row) * locked.Pitch,
+-                        src + static_cast<std::size_t>(row) * rowBytes, rowBytes);
++            CopyStorageRowEXT(dst + static_cast<std::size_t>(row) * locked.Pitch,
++                              src + static_cast<std::size_t>(row) * rowBytes, rowBytes, swapRedBlue_);
+         }
+         texture_->UnlockRect(static_cast<D3DCUBEMAP_FACES>(face), static_cast<UINT>(level));
+         return true;
+@@ -207,8 +210,8 @@ namespace CNA::Internal::Renderers::DirectX9
+         const auto* src = static_cast<const uint8_t*>(locked.pBits);
+         for (int row = 0; row < rows; ++row)
+         {
+-            std::memcpy(dst + static_cast<std::size_t>(row) * rowBytes,
+-                        src + static_cast<std::size_t>(row) * locked.Pitch, rowBytes);
++            CopyStorageRowEXT(dst + static_cast<std::size_t>(row) * rowBytes,
++                              src + static_cast<std::size_t>(row) * locked.Pitch, rowBytes, swapRedBlue_);
+         }
+         texture_->UnlockRect(static_cast<D3DCUBEMAP_FACES>(face), static_cast<UINT>(level));
+         return true;
+@@ -225,7 +228,9 @@ namespace CNA::Internal::Renderers::DirectX9
+         , mipLevels_(mipMap ? CalculateMipLevels(std::max(w, std::max(h, depth)), 1) : 1)
+         , surfaceFormat_(surfaceFormat)
+     {
+-        const D3DFORMAT nativeFormat = SurfaceFormatToD3D9(surfaceFormat_);
++        const auto [nativeFormat, swapRedBlue] =
++            ResolveStorageFormatEXT(device_.Get(), surfaceFormat_, 0, D3DRTYPE_VOLUMETEXTURE);
++        swapRedBlue_ = swapRedBlue;
+         if (nativeFormat == D3DFMT_UNKNOWN)
+             throw std::runtime_error(
+                 "D3D9Texture3DRenderer: requested SurfaceFormat has no D3D9 mapping");
+@@ -277,7 +282,7 @@ namespace CNA::Internal::Renderers::DirectX9
+                 uint8_t* dstRow = dst
+                     + static_cast<std::size_t>(slice) * locked.SlicePitch
+                     + static_cast<std::size_t>(row) * locked.RowPitch;
+-                std::memcpy(dstRow, srcRow, rowBytes);
++                CopyStorageRowEXT(dstRow, srcRow, rowBytes, swapRedBlue_);
+             }
+         }
+         texture_->UnlockBox(static_cast<UINT>(level));
+@@ -324,7 +329,7 @@ namespace CNA::Internal::Renderers::DirectX9
+                     + static_cast<std::size_t>(row) * locked.RowPitch;
+                 uint8_t* dstRow = dst
+                     + (static_cast<std::size_t>(slice) * static_cast<std::size_t>(h) + row) * rowBytes;
+-                std::memcpy(dstRow, srcRow, rowBytes);
++                CopyStorageRowEXT(dstRow, srcRow, rowBytes, swapRedBlue_);
+             }
+         }
+         texture_->UnlockBox(static_cast<UINT>(level));
+diff --git a/modules/renderers/directx9/src/D3D9VertexStreams.cpp b/modules/renderers/directx9/src/D3D9VertexStreams.cpp
+index c10b7609e..368da11a5 100644
+--- a/modules/renderers/directx9/src/D3D9VertexStreams.cpp
++++ b/modules/renderers/directx9/src/D3D9VertexStreams.cpp
+@@ -123,8 +123,14 @@ namespace CNA::Internal::Renderers::DirectX9
+         return result;
+     }
+ 
+-    void D3D9VertexStreamsEXT::Bind(IDirect3DVertexDeclaration9* declaration, int instances)
++    INT D3D9VertexStreamsEXT::Bind(
++        IDirect3DVertexDeclaration9* declaration, int instances, int baseVertex)
+     {
++        const bool baseInOffsets = instances > 0 && baseVertex > 0 &&
++            std::all_of(streams.begin(), streams.end(), [&](const Stream& s) {
++                return s.frequency > 0 || s.offset +
++                    static_cast<std::uint64_t>(baseVertex) * s.stride <= std::numeric_limits<UINT>::max();
++            });
+         bound_ = true; // set before the first native call, covering partial binding failures
+         for (UINT slot = 0; slot < maxStreams_; ++slot)
+             if (std::none_of(streams.begin(), streams.end(),
+@@ -146,8 +152,12 @@ namespace CNA::Internal::Renderers::DirectX9
+             ++owner_.nativeCallCounts_[static_cast<std::size_t>(D3D9NativeOperationEXT::SetStreamSource)];
+             const HRESULT injected = owner_.TakeInjectedResultEXT(D3D9NativeOperationEXT::SetStreamSource);
+             Check(FAILED(injected) ? injected :
+-                device_->SetStreamSource(s.slot, s.buffer->GetBufferEXT(), s.offset, s.stride));
++                device_->SetStreamSource(s.slot, s.buffer->GetBufferEXT(),
++                    baseInOffsets && s.frequency == 0
++                        ? s.offset + static_cast<UINT>(baseVertex) * s.stride : s.offset,
++                    s.stride));
+         }
++        return baseInOffsets ? 0 : static_cast<INT>(baseVertex);
+     }
+ 
+     [[noreturn]] void D3D9VertexStreamsEXT::Refuse()
+diff --git a/modules/renderers/directx9/src/DirectX9Renderer.cpp b/modules/renderers/directx9/src/DirectX9Renderer.cpp
+index ed19d981c..378b4e840 100644
+--- a/modules/renderers/directx9/src/DirectX9Renderer.cpp
++++ b/modules/renderers/directx9/src/DirectX9Renderer.cpp
+@@ -188,6 +188,27 @@ namespace CNA::Internal::Renderers::DirectX9
+                 "D3D9 rendering is blocked because a prior checked state or target operation "
+                 "failed; reapply the affected complete state or render target transition first");
+         }
++        BeginSceneEXT();
++    }
++
++    void DirectX9Renderer::BeginSceneEXT() const
++    {
++        if (sceneOpen_) return;
++        const HRESULT hr = device_->BeginScene();
++        // A device lost since the last poll: draws are no-ops until recovery, as they are natively.
++        if (hr == D3DERR_DEVICELOST || hr == D3DERR_DEVICENOTRESET) return;
++        if (FAILED(hr))
++            throw std::runtime_error("D3D9 BeginScene failed, hr=" + FormatHr(hr));
++        sceneOpen_ = true;
++    }
++
++    void DirectX9Renderer::EndSceneEXT()
++    {
++        if (!sceneOpen_) return;
++        sceneOpen_ = false;
++        const HRESULT hr = device_->EndScene();
++        if (FAILED(hr) && hr != D3DERR_DEVICELOST && hr != D3DERR_DEVICENOTRESET)
++            CNA::Logger::Warn("D3D9 EndScene failed, hr=" + FormatHr(hr), CNA::LogCategory::RENDER);
+     }
+ 
+     void DirectX9Renderer::InjectNextNativeFailureEXT(D3D9NativeOperationEXT operation,
+@@ -429,6 +450,7 @@ namespace CNA::Internal::Renderers::DirectX9
+     HRESULT DirectX9Renderer::ResetDeviceWithPresentationFallbackEXT(
+         D3DPRESENT_PARAMETERS& parameters)
+     {
++        EndSceneEXT();
+         HRESULT hr = device_->Reset(&parameters);
+         if (SUCCEEDED(hr) || parameters.Windowed || !isFullScreen_)
+             return hr;
+@@ -898,16 +920,9 @@ namespace CNA::Internal::Renderers::DirectX9
+             const float bottom = static_cast<float>(desc.Height) - 0.5f;
+             const float quad[][4]{{-0.5f,-0.5f,0,1}, {right,-0.5f,0,1},
+                                   {-0.5f,bottom,0,1}, {right,bottom,0,1}};
++            // The caller's EnsureRenderReadyEXT() has the scene open.
+             if (SUCCEEDED(hr))
+-            {
+-                hr = device->BeginScene();
+-                if (SUCCEEDED(hr))
+-                {
+-                    hr = device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof(quad[0]));
+-                    const HRESULT end = device->EndScene();
+-                    if (SUCCEEDED(hr)) hr = end;
+-                }
+-            }
++                hr = device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof(quad[0]));
+             const HRESULT restored = saved->Apply();
+             if (FAILED(hr) || FAILED(restored))
+                 throw std::runtime_error("D3D9 float clear failed, hr=" +
+@@ -955,6 +970,7 @@ namespace CNA::Internal::Renderers::DirectX9
+         EnsureDeviceSize();
+         if (deviceLost_) return;
+ 
++        EndSceneEXT();
+         HRESULT hr = device_->Present(nullptr, nullptr, nullptr, nullptr);
+         if (hr == D3DERR_DEVICELOST)
+         {
+@@ -975,6 +991,7 @@ namespace CNA::Internal::Renderers::DirectX9
+         }
+         EnsureDeviceSize();
+         if (deviceLost_) return true;
++        EndSceneEXT();
+ 
+         D3DPRESENT_PARAMETERS parameters=BuildPresentParameters();
+         if (!parameters.Windowed) return false;
+@@ -1392,7 +1409,9 @@ namespace CNA::Internal::Renderers::DirectX9
+         if (surfaceFormat != 0 && (surfaceFormat < 13 || surfaceFormat > 19))
+             return RendererFormatVerdict::Unsupported;
+         return IsRenderTargetFormatSupportedByHardwareEXT(
+-            SurfaceFormatToD3D9(surfaceFormat), D3DRTYPE_TEXTURE, surfaceFormat == 19)
++            ResolveStorageFormatEXT(d3d9_.Get(), surfaceFormat, D3DUSAGE_RENDERTARGET,
++                                    D3DRTYPE_TEXTURE).format,
++            D3DRTYPE_TEXTURE, surfaceFormat == 19)
+             ? RendererFormatVerdict::Supported : RendererFormatVerdict::Unsupported;
+     }
+ 
+@@ -1402,7 +1421,9 @@ namespace CNA::Internal::Renderers::DirectX9
+             (surfaceFormat != 0 && (surfaceFormat < 13 || surfaceFormat > 19)))
+             return RendererFormatVerdict::Unsupported;
+         return IsRenderTargetFormatSupportedByHardwareEXT(
+-            SurfaceFormatToD3D9(surfaceFormat), D3DRTYPE_CUBETEXTURE, surfaceFormat == 19)
++            ResolveStorageFormatEXT(d3d9_.Get(), surfaceFormat, D3DUSAGE_RENDERTARGET,
++                                    D3DRTYPE_CUBETEXTURE).format,
++            D3DRTYPE_CUBETEXTURE, surfaceFormat == 19)
+             ? RendererFormatVerdict::Supported : RendererFormatVerdict::Unsupported;
+     }
+ 
+@@ -1450,7 +1471,8 @@ namespace CNA::Internal::Renderers::DirectX9
+             return RendererFormatVerdict::Unsupported;
+         }
+ 
+-        const D3DFORMAT nativeFormat = SurfaceFormatToD3D9(surfaceFormat);
++        const D3DFORMAT nativeFormat =
++            ResolveStorageFormatEXT(d3d9_.Get(), surfaceFormat, 0, D3DRTYPE_TEXTURE).format;
+         if (nativeFormat == D3DFMT_UNKNOWN)
+             return RendererFormatVerdict::Unsupported;
+ 
+@@ -1508,7 +1530,8 @@ namespace CNA::Internal::Renderers::DirectX9
+                 return RendererFormatVerdict::Unsupported;
+         }
+ 
+-        const D3DFORMAT nativeFormat = SurfaceFormatToD3D9(surfaceFormat);
++        const D3DFORMAT nativeFormat =
++            ResolveStorageFormatEXT(d3d9_.Get(), surfaceFormat, 0, D3DRTYPE_CUBETEXTURE).format;
+         D3DDISPLAYMODE mode{};
+         if (nativeFormat == D3DFMT_UNKNOWN ||
+             FAILED(d3d9_->GetAdapterDisplayMode(D3DADAPTER_DEFAULT, &mode)))
+@@ -1550,7 +1573,8 @@ namespace CNA::Internal::Renderers::DirectX9
+                 return RendererFormatVerdict::Unsupported;
+         }
+ 
+-        const D3DFORMAT nativeFormat = SurfaceFormatToD3D9(surfaceFormat);
++        const D3DFORMAT nativeFormat =
++            ResolveStorageFormatEXT(d3d9_.Get(), surfaceFormat, 0, D3DRTYPE_VOLUMETEXTURE).format;
+         D3DDISPLAYMODE mode{};
+         if (nativeFormat == D3DFMT_UNKNOWN ||
+             FAILED(d3d9_->GetAdapterDisplayMode(D3DADAPTER_DEFAULT, &mode)))
+diff --git a/modules/renderers/directx9/src/DirectX9RendererDescriptor.cpp b/modules/renderers/directx9/src/DirectX9RendererDescriptor.cpp
+index d48a19ffa..49040b402 100644
+--- a/modules/renderers/directx9/src/DirectX9RendererDescriptor.cpp
++++ b/modules/renderers/directx9/src/DirectX9RendererDescriptor.cpp
+@@ -52,7 +52,8 @@ namespace CNA::Internal::Renderers::DirectX9
+             // Only formats whose exact transfer paths are implemented here are advertised.
+             if (surfaceFormat != 0 && (surfaceFormat < 13 || surfaceFormat > 19))
+                 return false;
+-            const D3DFORMAT requested = SurfaceFormatToD3D9(surfaceFormat);
++            const D3DFORMAT requested = ResolveStorageFormatEXT(
++                surfaceFormat, D3DUSAGE_RENDERTARGET, D3DRTYPE_TEXTURE).format;
+             // Refresh IsValidSurfaceFormat IL_005a-008a requires blending for HdrBlendable;
+             // ProfileCapabilities::.cctor IL_0662-06ab lists Single through HalfVector4.
+             return requested != D3DFMT_UNKNOWN && IsRenderTargetFormatSupportedByHardwareEXT(
+@@ -73,7 +74,9 @@ namespace CNA::Internal::Renderers::DirectX9
+         [[nodiscard]] int ClampMultiSampleCount(int surfaceFormat, int requestedMultiSampleCount)
+         {
+             return ClampMultiSampleCountForFormatEXT(
+-                SurfaceFormatToD3D9(surfaceFormat), requestedMultiSampleCount);
++                ResolveStorageFormatEXT(
++                    surfaceFormat, D3DUSAGE_RENDERTARGET, D3DRTYPE_TEXTURE).format,
++                requestedMultiSampleCount);
+         }
+     }
+ 

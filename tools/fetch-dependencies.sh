@@ -12,6 +12,9 @@
 # A sibling clone is only ever read: objects are borrowed from it (git clone --shared) and its
 # submodule worktrees are linked. Without a sibling the public repository is cloned.
 #
+# cmake/patches/<name>/*.patch are changes a dependency has made itself after its pin, and that Studio cannot do
+# without until the pin moves: they are applied to the checkout in .deps/, never to a sibling.
+#
 # Safe to run again: a checkout already at its pin is left alone, and one with local changes is
 # refused rather than reset.
 set -euo pipefail
@@ -26,6 +29,28 @@ command -v git > /dev/null || { echo "git is needed" >&2; exit 1; }
 
 pin() { sed -n "s/^set($1 \"\\(.*\\)\")\$/\\1/p" "$pins"; }
 
+patches() { local patch; for patch in "$root/cmake/patches/$1"/*.patch; do [[ -e "$patch" ]] && echo "$patch"; done; return 0; }
+# Whether every patch of <name> is in its checkout, whole.
+patched() { local patch; while read -r patch; do git -C "$deps/$1" apply --reverse --check "$patch" 2>/dev/null || return 1; done < <(patches "$1"); }
+# What differs in the checkout of <name> from its revision: not the submodules that were linked, nor what its patches change.
+changes() {
+    local patch touched=""
+    if patched "$1"; then while read -r patch; do touched+="$(git -C "$deps/$1" apply --numstat "$patch" | cut -f3)"$'\n'; done < <(patches "$1"); fi
+    git -C "$deps/$1" status --porcelain --untracked-files=no --ignore-submodules=all | grep -v ' third_party/' | grep -vxF -f <(printf '%s' "$touched" | sed '/^$/d; s/^/ M /') || true
+}
+patch_() { # <name> apply|unapply
+    local patch
+    while read -r patch; do
+        if [[ "$2" == apply ]]; then
+            git -C "$deps/$1" apply --reverse --check "$patch" 2>/dev/null && continue
+            git -C "$deps/$1" apply "$patch" || { echo "$1: $(basename "$patch") does not apply" >&2; exit 1; }
+            echo "$1: patched with $(basename "$patch")"
+        else
+            git -C "$deps/$1" apply --reverse "$patch"
+        fi
+    done < <(patches "$1")
+}
+
 checkout() { # <name> <revision>
     local name="$1" revision="$2" sibling="$root/../$1" target="$deps/$1"
     [[ -L "$target" ]] && rm "$target"  # A link to the sibling, from a run without --pinned.
@@ -38,15 +63,19 @@ checkout() { # <name> <revision>
     fi
     if [[ "$(git -C "$target" rev-parse HEAD 2>/dev/null)" == "$revision" && -f "$target/CMakeLists.txt" ]]; then
         echo "$name: already at ${revision:0:12}"
+        patch_ "$name" apply
         return
     fi
-    if [[ -f "$target/CMakeLists.txt" && -n "$(git -C "$target" status --porcelain --untracked-files=no --ignore-submodules=all | grep -v ' third_party/' || true)" ]]; then
+    if [[ -f "$target/CMakeLists.txt" && -n "$(changes "$name")" ]]; then
         echo "$name: .deps/$name has local changes; not touching it" >&2
         exit 1
     fi
+    # The patches are of the revision that is left, and come off before it is.
+    if [[ -f "$target/CMakeLists.txt" && -n "$(patches "$name")" ]] && patched "$name"; then patch_ "$name" unapply; fi
     git -C "$target" cat-file -e "$revision^{commit}" 2>/dev/null || git -C "$target" fetch --quiet origin
     git -C "$target" checkout --quiet --detach "$revision"
     echo "$name: checked out ${revision:0:12}"
+    patch_ "$name" apply
 }
 
 # CNA builds SDL3 (and optionally Draco) from submodules. A sibling that has the pinned revision
@@ -80,8 +109,9 @@ check() { # <name> <revision>
     local target="$deps/$1" found
     if ! found="$(git -C "$target" rev-parse HEAD 2>/dev/null)"; then echo "$1: missing"; wrong=1
     elif [[ "$found" != "$2" ]]; then echo "$1: at ${found:0:12}, wanted ${2:0:12}"; wrong=1
-    elif [[ -n "$(git -C "$target" status --porcelain --untracked-files=no --ignore-submodules=all | grep -v ' third_party/' || true)" ]]; then echo "$1: at ${2:0:12}, with local changes"; wrong=1
-    else echo "$1: ${2:0:12}"; fi
+    elif ! patched "$1"; then echo "$1: at ${2:0:12}, without the patches of cmake/patches/$1"; wrong=1
+    elif [[ -n "$(changes "$1")" ]]; then echo "$1: at ${2:0:12}, with local changes"; wrong=1
+    else echo "$1: ${2:0:12}$(patches "$1" | sed 's|.*/| + |; s|\.patch$||' | tr -d '\n')"; fi
 }
 
 # Jolt is no sibling. A shared checkout in ~/deps at the pinned revision is linked, not copied.
