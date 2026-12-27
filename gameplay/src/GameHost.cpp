@@ -18,6 +18,7 @@
 // To ask an OpenGL driver its name: only where the window library's own headers are at hand and OpenGL draws at all.
 // A game for Windows is drawn by Direct3D and built without them.
 #if defined(CNA_PLATFORM_SDL3) && !defined(_WIN32) && __has_include(<SDL3/SDL_video.h>)
+#    include <SDL3/SDL_messagebox.h>
 #    include <SDL3/SDL_video.h>
 #    define CNA_HOST_ASKS_OPENGL 1
 #endif
@@ -450,12 +451,10 @@ namespace CNA::Gameplay
         public:
             explicit SceneGame(GameRun& run) : run_(run), graphics_(this)
             {
-#if !defined(_WIN32)
                 // CNA keeps every picture and every mesh once more in memory, to give them to the graphics card again
                 // should it lose them. OpenGL does not lose them; a page in a browser that does asks to be loaded anew;
                 // and for a large game the copies are most of what it takes. Direct3D 9 does lose them.
-                getGraphicsDeviceProperty().SetContextRecoveryEnabled(false);
-#endif
+                if (CNA::GraphicsRendererSelection::GetSelected() != CNA::GraphicsRendererType::DirectX9) { getGraphicsDeviceProperty().SetContextRecoveryEnabled(false); }
                 graphics_.setGraphicsProfileProperty(gfx::GraphicsProfile::HiDef);
                 graphics_.setPreferredDepthStencilFormatProperty(gfx::DepthFormat::Depth24Stencil8);  // For what wet ground mirrors.
                 graphics_.setPreferredBackBufferWidthProperty(run.options.width);
@@ -916,6 +915,37 @@ namespace CNA::Gameplay
 #endif
         }
 
+        /**
+         * @brief Another renderer of this build that shows what it draws, for where the one that was chosen cannot draw.
+         * @return Its name; nothing when the build has no other.
+         */
+        std::string otherRendererWithAWindow()
+        {
+            using Type = CNA::GraphicsRendererType;
+            const Type tried = CNA::GraphicsRendererSelection::IsLatched() ? CNA::GraphicsRendererSelection::GetActive() : CNA::GraphicsRendererSelection::GetSelected();
+            for (const Type type : CNA::GraphicsRendererSelection::GetAvailable())
+            {
+                // These three draw into memory or not at all: with them a game is heard and never seen.
+                if (type != tried && type != Type::Software && type != Type::Headless && type != Type::Stub) { return std::string{CNA::getGraphicsRendererName(type)}; }
+            }
+            return {};
+        }
+
+        /** @brief Says why there is no game in a window of its own: whoever started it with a click has no console to read. */
+        void tellPlayer([[maybe_unused]] const std::string& title, [[maybe_unused]] const std::string& text)
+        {
+#if defined(_WIN32)
+            const auto wide = [](const std::string& utf8) {
+                std::wstring out(static_cast<std::size_t>(::MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0)), L'\0');
+                ::MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), out.data(), static_cast<int>(out.size()));
+                return out;
+            };
+            ::MessageBoxW(nullptr, wide(text).c_str(), wide(title).c_str(), MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
+#elif defined(CNA_HOST_ASKS_OPENGL)
+            (void)SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title.c_str(), text.c_str(), nullptr);
+#endif
+        }
+
         int runHeadless(GameRun& run)
         {
             if (const std::string why = run.session.openScene(run.options.scene); !why.empty())
@@ -1003,13 +1033,27 @@ namespace CNA::Gameplay
         catch (const std::exception& error)
         {
             // Before the first picture it is the machine's graphics that failed: a driver without OpenGL, or one that
-            // refuses a kind of texture. A player who chose nothing gets the game slower rather than not at all. In
+            // refuses a kind of texture. A player who chose nothing gets the game drawn by what else this build has. In
             // Studio, and where somebody asked for a renderer, the reason is worth more.
-            if (run.frames == 0 && !run.options.headless && run.options.graphics.empty() && run.options.port == 0
-                && CNA::GraphicsRendererSelection::IsAvailable(CNA::GraphicsRendererType::Software))
+            const bool early = run.frames == 0 && !run.options.headless && run.options.port == 0;
+            // Somebody who plays, and no test: nothing was scripted and nothing is to be written.
+            const bool played = run.options.inputScript.empty() && run.options.screenshot.empty() && run.options.frames == 0;
+            if (early && run.options.graphics.empty())
             {
-                std::cerr << "[warn] " << error.what() << "\n[warn] going on with the renderer SOFTWARE, which needs no graphics driver" << std::endl;
-                if (const std::optional<int> ended = startAgainWith("SOFTWARE", argv)) { return *ended; }
+                std::string other = otherRendererWithAWindow();
+                // The renderer SOFTWARE needs no driver and opens no window: for a picture that is written to a file, not for
+                // somebody who would hear a game and never see it.
+                if (other.empty() && !played && CNA::GraphicsRendererSelection::IsAvailable(CNA::GraphicsRendererType::Software)) { other = "SOFTWARE"; }
+                if (!other.empty())
+                {
+                    std::cerr << "[warn] " << error.what() << "\n[warn] going on with the renderer " << other << std::endl;
+                    if (const std::optional<int> ended = startAgainWith(other, argv)) { return *ended; }
+                }
+            }
+            if (early && played)
+            {
+                tellPlayer(run.options.title.empty() ? run.session.projectName() : run.options.title,
+                           "The graphics of this computer cannot draw the game:\n\n" + std::string{error.what()} + "\n\nA newer driver for the graphics card may help.");
             }
             StudioMessage message;
             message.type = StudioMessageType::ReportException;

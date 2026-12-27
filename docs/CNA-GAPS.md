@@ -354,7 +354,7 @@ says which one it cannot give and why, and the sixth has a real if lesser answer
 | Current behaviour | `D3D9TextureRenderer: CreateTexture failed, hr=0x8876086C`. The renderer stores `Color` as `D3DFMT_A8B8G8R8`, which a Direct3D 9 driver may lack; VirtualBox's does. The device itself was made without complaint |
 | Expected behaviour | Ask `CheckDeviceFormat`, and store `D3DFMT_A8R8G8B8` with red and blue exchanged where the first is missing; every driver has that one |
 | Studio impact | A game shows no picture through the graphics driver on such a machine |
-| Workaround | `runGame` starts the game again with SOFTWARE when the graphics fail before the first picture. That is right but slow: about 7 pictures a second for a 2D level and one for a 3D scene, at 1280x720 |
+| Workaround | `runGame` starts the game again with another renderer that has a window when the graphics fail before the first picture: a game for Windows has OPENGL33 for it. SOFTWARE, which was tried first, opens no window, and a game was heard and not seen. In VirtualBox the game then has its window and runs, but that machine's OpenGL driver draws lit surfaces far too bright; under Wine the same renderer draws them right. CNA has mended the renderer itself after 0.3.0 (`b08eee25c`), which CNA Engine does not build against yet |
 | Test needed in CNA | A texture made and drawn with the first format reported as missing |
 
 ---

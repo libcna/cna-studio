@@ -325,9 +325,11 @@ the icon of the window, of the program for Windows and of the page for the brows
 `dist` runs on its own. `./MyGame --help` lists the options for automated tests: `--headless`,
 `--lockstep`, `--frames`, `--input-script`, `--dump-world`, `--screenshot`, `--save-directory`.
 
-Where the graphics driver fails before the first picture, a game that was installed goes on with the renderer `SOFTWARE`,
-which needs none and is slow: a few pictures a second in 2D, about one in 3D. It says so on the standard error output.
-`--graphics=NAME` chooses a renderer and then takes no other.
+Where the graphics driver fails before the first picture, a game that was installed starts anew with the other renderer
+it has that opens a window: a game for Windows is drawn by Direct3D 9 and, where that fails, by OpenGL 3.3. Where there
+is no other, or that one fails too, a window says why there is no game. Only a run that writes a picture to a file
+(`--frames` with `--screenshot`) goes on with the renderer `SOFTWARE`, which needs no driver and opens no window.
+What was done is said on the standard error output. `--graphics=NAME` chooses a renderer and then takes no other.
 
 ### For the browser
 
