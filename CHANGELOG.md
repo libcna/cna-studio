@@ -61,6 +61,12 @@ CNA Studio 2 is an environment for making whole games, with an editor of its own
 - **Water**: a Model Renderer with **Waves** above nought is water. Two dozen waves run over it, each as fast as waves
   of its length are, and what stands round it is mirrored in it and pulled about by them. The player's setting
   `reflections` leaves the waves and spares the mirror, and the line of `CNA_GAME_FRAME_STATS` says what the mirror costs.
+- **A picture as large as the machine can keep up with**: with the player's setting `renderScale` at nought the scene is
+  drawn smaller, down to half as wide and high as the window, for as long as that brings more pictures a second, and larger
+  again when there is time for it. What lies on the window stays sharp. Where the processor is what a picture waits
+  for, a smaller one would gain nothing and is left alone.
+- **`CNA_GAME_SCREEN_STATS=60`** in the environment has a game say every sixty frames how large its window, its picture and
+  the desktop are, and where the pointer is.
 - **For a slow machine**: a game draws its scene smaller than the window and stretches it when the player's setting
   `renderScale` is below one, and what lies on the window stays sharp; a scene whose **Shadow Distance** is below
   nought has no shadows and pays for none; and with `CNA_GAME_FRAME_STATS=60` in the environment a game says every
@@ -118,6 +124,13 @@ CNA Studio 2 is an environment for making whole games, with an editor of its own
 
 ### Fixed
 
+- **A game in 3D runs faster.** What stood beside or behind the camera was drawn into the shadow map although its shadow
+  fell where nobody looked, and so was what stands behind walls with all of its shadow: in the street of a town that was
+  most of it. And asking an entity for one of its components, which a frame does many thousand times, now
+  costs next to nothing; the step of a town's physics and behaviour is a fifth shorter for it.
+- **A game for Windows did not fill the screen under Wine, and the mouse reached only a part of it.** It asked Direct3D for the
+  whole screen, the window stayed as small as it was, and the game went by the size it had asked for. It
+  is a window without a frame over the whole desktop now, on Windows as well.
 - **A game for Windows was darker in the shade than the same game on Linux.** Direct3D 9 has no light from the sky in CNA,
   and what stood in for it was one colour from everywhere: nothing mirrored the sky, which is half of the light of asphalt
   in the shade. It is about as bright as it should be now. `CNA_GAME_SKY_LIGHT=plain` in the environment shows on any

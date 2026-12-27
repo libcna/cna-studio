@@ -133,7 +133,7 @@ namespace CNA::Gameplay
 
         std::vector<Piece> piecesOf(const Collider& collider, const Vector3& scale, float metres, bool flat, bool yUp, bool moves)
         {
-            if (const auto* shown = dynamic_cast<const ModelCollider*>(&collider))
+            if (const auto* shown = componentAs<ModelCollider>(const_cast<Collider*>(&collider)))
             {
                 ShapeSize size;
                 size.kind = ShapeSize::Model;
@@ -148,7 +148,7 @@ namespace CNA::Gameplay
             const auto length = [&](float value, float by) { return std::max(kSmallest, std::fabs(value) * by * metres); };
             // What is round stays round, whatever the scale.
             const float across = flat ? std::max(s.x, s.y) : std::max({s.x, s.y, s.z});
-            if (const auto* tiles = dynamic_cast<const TilemapCollider*>(&collider))
+            if (const auto* tiles = componentAs<TilemapCollider>(const_cast<Collider*>(&collider)))
             {
                 std::vector<Piece> pieces;
                 for (const Rectangle& area : tiles->solidAreas())
@@ -163,18 +163,18 @@ namespace CNA::Gameplay
                 return pieces;
             }
             ShapeSize size;
-            if (const auto* sphere = dynamic_cast<const SphereCollider*>(&collider))
+            if (const auto* sphere = componentAs<SphereCollider>(const_cast<Collider*>(&collider)))
             {
                 size.kind = ShapeSize::Sphere;
                 size.half = {length(sphere->radius, across), 0, 0};
             }
-            else if (const auto* capsule = dynamic_cast<const CapsuleCollider*>(&collider))
+            else if (const auto* capsule = componentAs<CapsuleCollider>(const_cast<Collider*>(&collider)))
             {
                 size.kind = ShapeSize::Capsule;
                 const float radius = length(capsule->radius, flat ? s.x : std::max(s.x, s.z));
                 size.half = {radius, std::max(0.0f, length(capsule->height, s.y) * 0.5f - radius), 0};
             }
-            else if (const auto* box = dynamic_cast<const BoxCollider*>(&collider))
+            else if (const auto* box = componentAs<BoxCollider>(const_cast<Collider*>(&collider)))
             {
                 size.half = {length(box->size.x, s.x * 0.5f), length(box->size.y, s.y * 0.5f), flat ? kFlatHalfDepth : length(box->size.z, s.z * 0.5f)};
             }
@@ -205,7 +205,7 @@ namespace CNA::Gameplay
         {
             for (const std::unique_ptr<Component>& component : entity.components())
             {
-                if (auto* body = dynamic_cast<RigidBody*>(component.get()); body != nullptr && body->isActive()) { return body; }
+                if (auto* body = componentAs<RigidBody>(component.get()); body != nullptr && body->isActive()) { return body; }
             }
             return nullptr;
         }
@@ -648,8 +648,8 @@ namespace CNA::Gameplay
                 {
                     for (const std::unique_ptr<Component>& component : entity->components())
                     {
-                        const Component* one = component.get();
-                        if (dynamic_cast<const Collider*>(one) != nullptr || dynamic_cast<const RigidBody*>(one) != nullptr || dynamic_cast<const Character*>(one) != nullptr) { concerned.push_back(entity); break; }
+                        Component* const one = component.get();
+                        if (componentAs<Collider>(one) != nullptr || componentAs<RigidBody>(one) != nullptr || componentAs<Character>(one) != nullptr) { concerned.push_back(entity); break; }
                     }
                 }
                 concernedAt = world.censusOf_;
@@ -662,7 +662,7 @@ namespace CNA::Gameplay
                 else if (characterOn(*entity) != nullptr) { (void)ownerOf(*entity, nullptr); }
                 for (const std::unique_ptr<Component>& component : entity->components())
                 {
-                    auto* collider = dynamic_cast<Collider*>(component.get());
+                    auto* collider = componentAs<Collider>(component.get());
                     if (collider == nullptr || !collider->isActive()) { continue; }
                     RigidBody* rigid = bodyAbove(*entity);
                     ownerOf(rigid != nullptr ? rigid->entity() : *entity, rigid).colliders.push_back(collider);

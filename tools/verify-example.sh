@@ -32,7 +32,7 @@ for item in CMakeLists.txt "$name.cnaproject" Source Scenes Assets Settings; do
 done
 cd "$work"
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "${configure[@]}" -DCMAKE_CXX_COMPILER_LAUNCHER=ccache > configure.log 2>&1 || { cat configure.log; exit 1; }
-cmake --build build --parallel 4 > build.log 2>&1 || { cat build.log; exit 1; }
+cmake --build build --parallel 3 > build.log 2>&1 || { cat build.log; exit 1; }
 rm -rf "${work:?}/dist" "${work:?}/played"
 mkdir played
 cmake --install build --prefix dist --strip > install.log

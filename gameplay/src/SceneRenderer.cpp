@@ -6,6 +6,7 @@
 #include "CNA/Studio/Assets/AssetDatabase.hpp"
 #include "CNA/Gameplay/EnvironmentLight.hpp"
 #include "CNA/Gameplay/Occlusion.hpp"
+#include "CNA/Gameplay/ShadowReach.hpp"
 #include "CNA/Gameplay/Waves.hpp"
 #include "CNA/Studio/Assets/EnvironmentMapDocument.hpp"
 #include "CNA/Studio/Assets/ImageDecode.hpp"
@@ -258,6 +259,7 @@ namespace CNA::Gameplay
 
     struct SceneRenderer::Impl
     {
+        int shadowTriangles = 0;
         std::array<double, 3> spent{};  ///< Milliseconds of the last `prepare`: finding what is seen, its lights, the shadow map.
         /** @brief What a mesh was uploaded from, kept where its form can change. */
         struct Shapeable
@@ -408,6 +410,7 @@ namespace CNA::Gameplay
         std::vector<eng::RenderItem> shades;  // The shadow models: they cast, and are not drawn.
         eng::Material shade;
         struct Box { Vector3 low, high; };
+        std::vector<Box> shadeBoxes;                   ///< Of each of the shades.
         std::vector<Box> boxes;                        ///< Of each item, in the scene: a ball round a street is a town.
         std::deque<eng::Material> lampMaterials;       ///< Those of surfaces that are drawn once more for another lamp.
         std::size_t usedLampMaterials = 0;
@@ -951,7 +954,13 @@ namespace CNA::Gameplay
             item.userData = &options.emplace_back(receivesShadow, -1);
             items.push_back(item);
             casts.push_back(castsShadow ? 1 : 0);
-            const Vector3 middle{item.bounds.Center.X, item.bounds.Center.Y, item.bounds.Center.Z}, reach{item.bounds.Radius, item.bounds.Radius, item.bounds.Radius};
+            boxes.push_back(boxOf(mesh, matrix, item.bounds));
+        }
+
+        /** @brief The box around a mesh where it stands; that of its ball where the mesh has none. */
+        [[nodiscard]] Box boxOf(const eng::GpuMesh& mesh, const Matrix& matrix, const xna::BoundingSphere& ball) const
+        {
+            const Vector3 middle{ball.Center.X, ball.Center.Y, ball.Center.Z}, reach{ball.Radius, ball.Radius, ball.Radius};
             Box box{middle - reach, middle + reach};
             if (const auto known = meshBoxes.find(&mesh); known != meshBoxes.end())
             {
@@ -962,7 +971,7 @@ namespace CNA::Gameplay
                                    std::fabs(matrix.m13) * half.x + std::fabs(matrix.m23) * half.y + std::fabs(matrix.m33) * half.z};
                 box = {centre - wide, centre + wide};
             }
-            boxes.push_back(box);
+            return box;
         }
 
         /** @brief Whether nearly all of @p mesh looks up, by its area. */
@@ -1116,6 +1125,7 @@ namespace CNA::Gameplay
             items.clear();
             casts.clear();
             shades.clear();
+            shadeBoxes.clear();
             boxes.clear();
             options.clear();
             usedLampMaterials = 0;
@@ -1192,6 +1202,7 @@ namespace CNA::Gameplay
                         item.material = &shade;
                         item.world = toXna(matrix);
                         item.bounds = eng::WorldBounds(part.mesh, item.world);
+                        shadeBoxes.push_back(boxOf(part.mesh, matrix, item.bounds));
                     }
                 }
                 for (GpuPart& part : shown->parts)
@@ -2024,13 +2035,44 @@ namespace CNA::Gameplay
             return suns.empty() ? nullptr : suns.front();
         }
 
+        /** @brief Takes out what throws no shadow into the picture, or none that one would notice. */
+        void dropUnseenShadows(std::vector<eng::RenderItem>& casters, const std::vector<Box>& around, const ViewLight& sun, const ViewCamera& camera, float radius)
+        {
+            eng::Camera view;  // As `draw` makes it, so that what the walls hide is found out once for both.
+            view.SetPosition(toXna(camera.position));
+            view.SetMatrices(toXna(camera.view), toXna(camera.projection));
+            const xna::Matrix whole = view.View() * view.Projection();
+            const Matrix seen{whole.M11, whole.M12, whole.M13, whole.M14, whole.M21, whole.M22, whole.M23, whole.M24, whole.M31, whole.M32, whole.M33, whole.M34, whole.M41, whole.M42, whole.M43, whole.M44};
+            const ShadowReach plain{seen, {0.0f, -1.0f, 0.0f}, camera.position.y, 0.0f};
+            float ground = camera.position.y;
+            for (const Box& box : boxes) { if (box.low.y < ground && plain.reaches(box.low, box.high)) { ground = box.low.y; } }
+            const ShadowReach reach{seen, sun.direction, ground, radius * 2.0f};
+            const Occlusion* walled = walls.empty() ? nullptr : &hiddenFrom(sight, view);
+            if (walled != nullptr && walled->isEmpty()) { walled = nullptr; }
+            std::size_t left = 0;
+            for (std::size_t i = 0; i < casters.size(); ++i)
+            {
+                const auto& ball = casters[i].bounds;
+                // So small from here that its shadow is a dot.
+                if (ball.Radius < length(Vector3{ball.Center.X, ball.Center.Y, ball.Center.Z} - camera.position) * 0.004f) { continue; }
+                if (!reach.reaches(around[i].low, around[i].high)) { continue; }
+                const auto [low, high] = reach.withShadow(around[i].low, around[i].high);
+                if (walled != nullptr && walled->hides(low, high)) { continue; }
+                if (left != i) { casters[left] = casters[i]; }
+                ++left;
+            }
+            casters.resize(left);
+        }
+
         int drawShadows(const World& world, const ViewLight* sun, const ViewCamera& camera)
         {
             binder->shadows = nullptr;
             if (world.environment().shadowDistance < 0.0f) { return 0; }  // A scene that asks for none gets none, and pays for none.
             std::vector<eng::RenderItem> casters;
-            for (std::size_t i = 0; i < items.size(); ++i) { if (casts[i] != 0) { casters.push_back(items[i]); } }
+            std::vector<Box> around;
+            for (std::size_t i = 0; i < items.size(); ++i) { if (casts[i] != 0) { casters.push_back(items[i]); around.push_back(boxes[i]); } }
             casters.insert(casters.end(), shades.begin(), shades.end());
+            around.insert(around.end(), shadeBoxes.begin(), shadeBoxes.end());
             if (sun == nullptr || casters.empty() || shadowsUnavailable) { return 0; }
             try
             {
@@ -2060,6 +2102,10 @@ namespace CNA::Gameplay
                     middle = toXna(camera.position) + xna::Vector3{-camera.view.m13, -camera.view.m23, -camera.view.m33} * (reach * 0.8f);
                 }
                 shadowMap->Fit(toXna(-sun->direction), middle, radius);
+                // After the map was fitted, which is not to change with the way the camera turns.
+                if (!camera.orthographic) { dropUnseenShadows(casters, around, *sun, camera, radius); }
+                shadowTriangles = 0;
+                for (const eng::RenderItem& item : casters) { shadowTriangles += static_cast<int>(item.mesh->PrimitiveCount()); }
                 shadowMap->Render(device, casters);
                 binder->shadows = shadowMap.get();
                 return shadowMap->CastersDrawn();
@@ -2426,6 +2472,7 @@ namespace CNA::Gameplay
         stats.drawCalls = static_cast<int>(self.seen.size()) + spriteCalls + skyCalls + stats.mirrorDraws;
         stats.lights = static_cast<int>(collectLights(world).size());
         stats.shadowCasters = self.binder->shadows != nullptr ? self.shadowMap->CastersDrawn() : 0;
+        stats.shadowTriangles = self.binder->shadows != nullptr ? self.shadowTriangles : 0;
         stats.collecting = self.spent[0];
         stats.lighting = self.spent[1];
         stats.shadowing = self.spent[2];

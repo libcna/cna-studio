@@ -55,7 +55,7 @@ when there are any. It also needs CMake 3.30, Ninja, a C++23 compiler, and the p
 ```bash
 tools/fetch-dependencies.sh
 cmake -S . -B build -G Ninja -DCNA_STUDIO_WITH_CNA=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo
-cmake --build build --parallel 4
+cmake --build build --parallel 3
 cmake --build build --target cna-game-sdk     # what games are built against
 build/cna-studio-editor
 ```
@@ -65,7 +65,7 @@ their tests, and the command-line tool, but nothing that draws:
 
 ```bash
 tools/fetch-dependencies.sh jolt
-cmake -S . -B build && cmake --build build --parallel 4 && ctest --test-dir build
+cmake -S . -B build && cmake --build build --parallel 3 && ctest --test-dir build
 ```
 
 | Program | |

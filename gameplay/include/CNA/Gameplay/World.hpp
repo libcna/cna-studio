@@ -257,7 +257,7 @@ namespace CNA::Gameplay
                     if (entity->isDestroyed()) { continue; }
                     for (const std::unique_ptr<Component>& component : entity->components())
                     {
-                        if (T* found = dynamic_cast<T*>(component.get())) { made->push_back({entity->handle(), component.get(), found}); }
+                        if (T* found = componentAs<T>(component.get())) { made->push_back({entity->handle(), component.get(), found}); }
                     }
                 }
                 kept = std::move(made);

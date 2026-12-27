@@ -103,7 +103,7 @@ namespace CNA::Gameplay
                 std::erase_if(entity->components_, [&](const std::unique_ptr<Component>& component) {
                     if (!component->destroyed_) { return false; }
                     // One removed by a callback just now still has to be told; the next round does.
-                    const auto* behaviour = dynamic_cast<const Behaviour*>(component.get());
+                    const auto* behaviour = componentAs<Behaviour>(component.get());
                     return behaviour == nullptr || std::ranges::find(behaviours_, behaviour) == behaviours_.end();
                 });
             }
@@ -216,7 +216,7 @@ namespace CNA::Gameplay
         // By index and by handle: a callback may add components and children.
         for (std::size_t i = 0; i < entity.components_.size(); ++i)
         {
-            if (auto* behaviour = dynamic_cast<Behaviour*>(entity.components_[i].get())) { refreshActivity(*behaviour); }
+            if (auto* behaviour = componentAs<Behaviour>(entity.components_[i].get())) { refreshActivity(*behaviour); }
         }
         const std::vector<Entity*> children = entity.children_;
         for (Entity* child : children) { refreshActivity(*child); }
@@ -429,7 +429,7 @@ namespace CNA::Gameplay
                 if (entity == nullptr || met == nullptr) { return; }
                 for (std::size_t i = 0; i < entity->components_.size(); ++i)
                 {
-                    auto* behaviour = dynamic_cast<Behaviour*>(entity->components_[i].get());
+                    auto* behaviour = componentAs<Behaviour>(entity->components_[i].get());
                     if (behaviour == nullptr || !behaviour->initialized_ || !behaviour->isActive()) { continue; }
                     const Collision collision{*met, touch.point, normal, touch.trigger};
                     if (enter) { guarded(*behaviour, "onCollisionEnter", [&] { behaviour->onCollisionEnter(collision); }); }
@@ -454,7 +454,7 @@ namespace CNA::Gameplay
         {
             for (std::size_t i = 0; i < entity->components_.size(); ++i)
             {
-                auto* behaviour = dynamic_cast<Behaviour*>(entity->components_[i].get());
+                auto* behaviour = componentAs<Behaviour>(entity->components_[i].get());
                 if (behaviour == nullptr || !behaviour->initialized_ || !behaviour->isActive()) { continue; }
                 guarded(*behaviour, "onUi", [&] { behaviour->onUi(event); });
             }

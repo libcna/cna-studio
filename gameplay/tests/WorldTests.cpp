@@ -80,6 +80,33 @@ CNA_STUDIO_TEST(CallbacksRunInTheDocumentedOrder)
     CNA_STUDIO_EXPECT_EQ(entries(), std::string{"b.disable b.destroy a.disable a.destroy"});
 }
 
+namespace
+{
+    /** @brief Something a component can be besides: what is asked for need not be where the component begins. */
+    struct Named { virtual ~Named() = default; int number = 7; };
+    class Both : public Behaviour, public Named {};
+}
+
+CNA_STUDIO_TEST(AnEntityFindsItsComponentsByWhateverTheyAre)
+{
+    World world{testTypes()};
+    Entity& plain = world.createEntity("A");
+    Entity& both = world.createEntity("B");
+    record(plain, "a");
+    both.add<Both>().number = 9;
+    // Twice, as the second answer is a remembered one.
+    for (int i = 0; i < 2; ++i)
+    {
+        CNA_STUDIO_EXPECT(plain.get<Recorder>() != nullptr && plain.get<Behaviour>() == plain.get<Recorder>());
+        CNA_STUDIO_EXPECT(plain.get<Named>() == nullptr && plain.get<Both>() == nullptr);
+        CNA_STUDIO_EXPECT(both.get<Recorder>() == nullptr && both.get<Both>() != nullptr);
+        CNA_STUDIO_EXPECT(both.get<Named>() != nullptr && both.get<Named>()->number == 9 && both.get<Named>() == static_cast<Named*>(both.get<Both>()));
+        int found = 0;
+        world.each<Behaviour>([&](Behaviour&) { ++found; });
+        CNA_STUDIO_EXPECT_EQ(found, 2);
+    }
+}
+
 CNA_STUDIO_TEST(ExecutionOrderComesBeforeCreationOrder)
 {
     World world{testTypes()};

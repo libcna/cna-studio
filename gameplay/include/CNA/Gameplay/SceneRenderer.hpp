@@ -20,7 +20,8 @@ namespace CNA::Gameplay
         int mirrorDraws = 0;  ///< Those of the draw calls that were for what wet ground or water mirrors.
         int hidden = 0;  ///< Things that an `Occluder` hides, and that were not drawn for it.
         int lights = 0;
-        int shadowCasters = 0;
+        int shadowCasters = 0;    ///< Drawn into the shadow map: those whose shadow can be in the picture.
+        int shadowTriangles = 0;  ///< And of how many triangles they are.
         /** @brief Milliseconds the last `prepare` took to find what is seen, to choose its lights, and to draw the shadow map. */
         double collecting = 0.0, lighting = 0.0, shadowing = 0.0;
     };

@@ -17,6 +17,8 @@ add_executable(cna-gameplay-tests
     EnvironmentLightTests.cpp
     WavesTests.cpp
     OcclusionTests.cpp
+    PictureSizeTests.cpp
+    ShadowReachTests.cpp
     SceneCoordinatesTests.cpp
     SequenceTests.cpp)
 target_include_directories(cna-gameplay-tests PRIVATE ../../tests)

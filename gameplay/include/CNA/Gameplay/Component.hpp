@@ -31,6 +31,10 @@
 
 #include "CNA/Gameplay/Entity.hpp"
 
+#include <array>
+#include <atomic>
+#include <cstddef>
+
 namespace CNA::Gameplay
 {
     class Input;
@@ -62,11 +66,34 @@ namespace CNA::Gameplay
     private:
         friend class Entity;
         friend class World;
+        template <typename T>
+        friend T* componentAs(Component* component);
         Entity* entity_ = nullptr;
         const ComponentTypeInfo* type_ = nullptr;
         bool enabled_ = true;
         bool destroyed_ = false;
+        std::uint16_t kind_ = 0;  ///< The number of its C++ type, from one on; given when an entity gets it.
     };
+
+    template <typename T>
+    T* componentAs(Component* component)
+    {
+        // For each kind: 0 not asked yet, 1 it is no T, else where in it the T lies, and 2. Whoever asks first writes it down,
+        // and two that ask at once write the same.
+        constexpr std::size_t kKinds = 512;
+        static constinit std::array<std::atomic<std::ptrdiff_t>, kKinds> known{};
+        if (component == nullptr) { return nullptr; }
+        const std::size_t kind = component->kind_;
+        if (kind == 0 || kind >= kKinds) { return dynamic_cast<T*>(component); }
+        const std::ptrdiff_t said = known[kind].load(std::memory_order_relaxed);
+        if (said == 1) { return nullptr; }
+        if (said != 0) { return reinterpret_cast<T*>(reinterpret_cast<char*>(component) + (said - 2)); }
+        T* const found = dynamic_cast<T*>(component);
+        const std::ptrdiff_t off = found != nullptr ? reinterpret_cast<const char*>(found) - reinterpret_cast<const char*>(component) : 0;
+        // A part that lies one byte before the component would read as "no T"; there is no such one, objects are aligned.
+        known[kind].store(found == nullptr ? 1 : off + 2, std::memory_order_relaxed);
+        return found;
+    }
 
     /** @brief What a collision callback is told. Of an end, where they touched when it was last told. */
     struct Collision

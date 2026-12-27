@@ -113,6 +113,14 @@ namespace CNA::Gameplay
         Entity* entity_;
     };
 
+    /**
+     * @brief What `dynamic_cast<T*>(component)` says, asked of the language once for each type there is and remembered.
+     *
+     * A game asks its entities for their components some hundred thousand times a second, mostly for ones they do not have.
+     */
+    template <typename T>
+    [[nodiscard]] T* componentAs(Component* component);
+
     class Entity
     {
     public:
@@ -154,7 +162,7 @@ namespace CNA::Gameplay
         {
             for (const std::unique_ptr<Component>& component : components_)
             {
-                if (T* found = dynamic_cast<T*>(component.get())) { return found; }
+                if (T* found = componentAs<T>(component.get())) { return found; }
             }
             return nullptr;
         }

@@ -4,6 +4,8 @@
 #include "CNA/Gameplay/World.hpp"
 
 #include <algorithm>
+#include <mutex>
+#include <unordered_map>
 
 namespace CNA::Gameplay
 {
@@ -121,14 +123,27 @@ namespace CNA::Gameplay
         world_->namesKnown_ = false;  // Which is the first of each name may be another now.
     }
 
+    /** @brief The number of a C++ type of components: from one on, the same for as long as the program runs. */
+    static std::uint16_t kindOf(const std::type_info& type)
+    {
+        static std::mutex door;
+        static std::unordered_map<std::type_index, std::uint16_t> kinds;
+        const std::lock_guard<std::mutex> alone{door};
+        const auto [at, isNew] = kinds.try_emplace(type, std::uint16_t{0});
+        // Past the last number there is none: such a one is asked the slow way.
+        if (isNew && kinds.size() < 0xffff) { at->second = static_cast<std::uint16_t>(kinds.size()); }
+        return at->second;
+    }
+
     Component& Entity::addComponent(std::unique_ptr<Component> component, const ComponentTypeInfo* type)
     {
         Component& added = *component;
         added.entity_ = this;
+        added.kind_ = kindOf(typeid(added));
         added.type_ = type != nullptr ? type : world_->types().find(typeid(added));
         components_.push_back(std::move(component));
         ++world_->censusOf_;
-        if (auto* behaviour = dynamic_cast<Behaviour*>(&added)) { world_->adopt(*behaviour); }
+        if (auto* behaviour = componentAs<Behaviour>(&added)) { world_->adopt(*behaviour); }
         return added;
     }
 
@@ -153,7 +168,7 @@ namespace CNA::Gameplay
     {
         if (enabled_ == enabled) { return; }
         enabled_ = enabled;
-        if (auto* behaviour = dynamic_cast<Behaviour*>(this)) { entity_->world().refreshActivity(*behaviour); }
+        if (auto* behaviour = componentAs<Behaviour>(this)) { entity_->world().refreshActivity(*behaviour); }
     }
 
     Input& Behaviour::input() const { return world().input(); }

@@ -193,7 +193,7 @@ if(CNA_STUDIO_WITH_CNA)
                     -DCNA_STUDIO_WITH_CNA=ON "-DCNA_STUDIO_CNA_ROOT=${CNA_STUDIO_CNA_ROOT}" "-DCNA_STUDIO_ENGINE_ROOT=${CNA_STUDIO_ENGINE_ROOT}"
                     "-DCNA_STUDIO_JOLT_ROOT=${CNA_STUDIO_JOLT_ROOT}" "-DCNA_STUDIO_REQUIRE_PINNED=${CNA_STUDIO_REQUIRE_PINNED}"
                     "-DCNA_STUDIO_SDK_DIR=${CMAKE_BINARY_DIR}/sdk-${system}"
-                COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}/${system}" --parallel 4 --target cna-game-sdk
+                COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}/${system}" --parallel 3 --target cna-game-sdk
                 USES_TERMINAL
                 VERBATIM)
         endfunction()

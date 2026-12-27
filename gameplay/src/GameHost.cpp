@@ -3,6 +3,7 @@
 #include "CNA/Gameplay/CnaAccess.hpp"
 #include "CNA/Gameplay/ComponentMetadata.hpp"
 #include "CNA/Gameplay/Game.hpp"
+#include "CNA/Gameplay/PictureSize.hpp"
 #include "CNA/Gameplay/PlaySession.hpp"
 #include "CNA/Gameplay/SceneRenderer.hpp"
 #include "CNA/Gameplay/Ui.hpp"
@@ -38,6 +39,7 @@
 #include <algorithm>
 #include <charconv>
 #include <chrono>
+#include <ctime>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -206,6 +208,20 @@ namespace CNA::Gameplay
                 out.push_back({frame, key[0], key.substr(1)});
             }
             return {};
+        }
+
+        /**
+         * @brief Seconds for which this thread has worked: what it waits for the graphics card, or for the screen, is not in it.
+         *
+         * Not the time the drawing takes by the clock: where a driver waits, at which call, is its own affair.
+         */
+        double threadSeconds()
+        {
+#if defined(CLOCK_THREAD_CPUTIME_ID)
+            timespec spent{};
+            if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &spent) == 0) { return static_cast<double>(spent.tv_sec) + static_cast<double>(spent.tv_nsec) * 1.0e-9; }
+#endif
+            return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         }
 
         InputSnapshot readDevices(int& wheelBefore, bool& wheelKnown, Vector2& pointer)
@@ -545,6 +561,7 @@ namespace CNA::Gameplay
                 }
                 serveDevices(run_.session.world()->input());
                 serveScreen(*run_.session.world());
+                reportScreen();
                 const auto& size = getGraphicsDeviceProperty().getViewportProperty();
                 const ViewCamera camera = gameView(*run_.session.world(), aspectOf(size));
                 audio_->setPaused(run_.session.isPaused());
@@ -575,23 +592,48 @@ namespace CNA::Gameplay
                     (void)settings.save();
                 }
                 const bool wanted = settings.flag("fullscreen");
-                if (wanted == graphics_.getIsFullScreenProperty()) { return; }
+#if defined(_WIN32)
+                // A window without a frame over the whole desktop, and not Direct3D 9's exclusive mode: that one changes the
+                // window behind the back of the library that owns it. Under Wine the window then stayed as small as it was,
+                // while everybody took it for the whole screen, the pointer too.
+                const bool now = getWindowProperty().getIsBorderlessEXTProperty();
+#else
+                const bool now = graphics_.getIsFullScreenProperty();
+#endif
+                if (wanted == now) { return; }
+                int wide = run_.options.width, high = run_.options.height;
                 if (wanted)
                 {
                     const gfx::DisplayMode desktop = gfx::GraphicsAdapter::getDefaultAdapterProperty().getCurrentDisplayModeProperty();
-                    if (desktop.getWidthProperty() > 0 && desktop.getHeightProperty() > 0)
-                    {
-                        graphics_.setPreferredBackBufferWidthProperty(desktop.getWidthProperty());
-                        graphics_.setPreferredBackBufferHeightProperty(desktop.getHeightProperty());
-                    }
+                    if (desktop.getWidthProperty() > 0 && desktop.getHeightProperty() > 0) { wide = desktop.getWidthProperty(); high = desktop.getHeightProperty(); }
                 }
-                else
-                {
-                    graphics_.setPreferredBackBufferWidthProperty(run_.options.width);
-                    graphics_.setPreferredBackBufferHeightProperty(run_.options.height);
-                }
+                graphics_.setPreferredBackBufferWidthProperty(wide);
+                graphics_.setPreferredBackBufferHeightProperty(high);
+#if defined(_WIN32)
+                getWindowProperty().setIsBorderlessEXTProperty(wanted);
+#else
                 graphics_.setIsFullScreenProperty(wanted);
+#endif
                 graphics_.ApplyChanges();
+            }
+
+            /**
+             * @brief For whoever asks why the pointer or the whole screen is wrong on a machine: with CNA_GAME_SCREEN_STATS=N
+             * in the environment, every N frames how large the window, the picture and the desktop are, and where the pointer is.
+             */
+            void reportScreen()
+            {
+                static const int every = [] { const char* asked = std::getenv("CNA_GAME_SCREEN_STATS"); return asked != nullptr ? std::atoi(asked) : 0; }();
+                if (every <= 0 || run_.frames % every != 0) { return; }
+                const auto by = [](int wide, int high) { return std::to_string(wide) + "x" + std::to_string(high); };
+                const xna::Rectangle window = getWindowProperty().getClientBoundsProperty();
+                const auto& view = getGraphicsDeviceProperty().getViewportProperty();
+                const auto& buffer = getGraphicsDeviceProperty().getPresentationParametersProperty();
+                const gfx::DisplayMode desktop = gfx::GraphicsAdapter::getDefaultAdapterProperty().getCurrentDisplayModeProperty();
+                run_.log(LogLevel::Info, "frame " + std::to_string(run_.frames) + ": window " + by(window.Width, window.Height) + ", back buffer " + by(buffer.getBackBufferWidthProperty(), buffer.getBackBufferHeightProperty())
+                                             + ", viewport " + by(view.getWidthProperty(), view.getHeightProperty()) + ", desktop " + by(desktop.getWidthProperty(), desktop.getHeightProperty())
+                                             + (run_.session.world()->settings().flag("fullscreen") ? ", fullscreen" : ", in a window") + (getIsActiveProperty() ? "" : ", not active")
+                                             + ", pointer " + std::to_string(static_cast<int>(pointer_.x)) + "," + std::to_string(static_cast<int>(pointer_.y)));
             }
 
             /** @brief Holds the pointer and shakes the gamepad as the game wants. Studio's pause, and another window, get both back. */
@@ -626,8 +668,9 @@ namespace CNA::Gameplay
                 const auto prepared = std::chrono::steady_clock::now();
                 // The player's setting "renderScale": below one the scene is drawn that much smaller and stretched over
                 // the window, and what lies on the window is drawn afterwards as sharp as ever. A machine whose graphics
-                // card is slow at filling a large screen gains with the square of it.
-                const float scale = std::clamp(static_cast<float>(run_.session.world()->settings().number("renderScale", 1.0)), 0.3f, 1.0f);
+                // card is slow at filling a large screen gains with the square of it. At 0 it is found out from how the card keeps up.
+                const float asked = static_cast<float>(run_.session.world()->settings().number("renderScale", 1.0));
+                const float scale = asked > 0.0f ? std::clamp(asked, 0.3f, 1.0f) : fittingScale();
                 if (scale < 0.99f)
                 {
                     const gfx::Viewport whole = device.getViewportProperty();
@@ -659,8 +702,8 @@ namespace CNA::Gameplay
                 if (every > 0 && run_.frames % every == 0)
                 {
                     const auto ms = [](auto span) { char text[16]; std::snprintf(text, sizeof text, "%.2f", std::chrono::duration<double, std::milli>(span).count()); return std::string{text}; };
-                    run_.log(LogLevel::Info, "frame " + std::to_string(run_.frames) + ": ready in " + ms(prepared - from) + " ms, drawn in " + ms(drawn - prepared) + " ms; " + std::to_string(stats_.drawCalls) + " draw calls (" + std::to_string(stats_.mirrorDraws) + " for what is mirrored), "
-                                                 + std::to_string(stats_.meshes) + " meshes, " + std::to_string(stats_.hidden) + " more hidden by walls, " + std::to_string(stats_.triangles) + " triangles, " + std::to_string(stats_.lights) + " lights, " + std::to_string(stats_.shadowCasters) + " shadow casters; of getting ready, finding what is seen "
+                    run_.log(LogLevel::Info, "frame " + std::to_string(run_.frames) + " at " + std::to_string(static_cast<int>(std::lround(scale * 100.0f))) + " %: ready in " + ms(prepared - from) + " ms, drawn in " + ms(drawn - prepared) + " ms; " + std::to_string(stats_.drawCalls) + " draw calls (" + std::to_string(stats_.mirrorDraws) + " for what is mirrored), "
+                                                 + std::to_string(stats_.meshes) + " meshes, " + std::to_string(stats_.hidden) + " more hidden by walls, " + std::to_string(stats_.triangles) + " triangles, " + std::to_string(stats_.lights) + " lights, " + std::to_string(stats_.shadowCasters) + " shadow casters of " + std::to_string(stats_.shadowTriangles) + " triangles; of getting ready, finding what is seen "
                                                  + std::to_string(stats_.collecting).substr(0, 5) + " ms, lights " + std::to_string(stats_.lighting).substr(0, 5) + " ms, shadows " + std::to_string(stats_.shadowing).substr(0, 5) + " ms");
                     run_.log(LogLevel::Info, "most triangles: " + renderer_->heaviest(12));
                     run_.log(LogLevel::Info, "most draws: " + renderer_->heaviest(400, true));
@@ -689,6 +732,18 @@ namespace CNA::Gameplay
 
         private:
             struct Pass { EntityHandle entity; const Behaviour* owner; DrawPass draw; };
+
+            /** @brief How large a picture this machine draws in time. A run whose time is not the clock's always has the whole of it. */
+            float fittingScale()
+            {
+                if (run_.options.lockstep) { return 1.0f; }
+                const auto now = std::chrono::steady_clock::now();
+                const double busy = threadSeconds();
+                if (pictureAt_ != std::chrono::steady_clock::time_point{}) { pictureSize_.took(std::chrono::duration<double>(now - pictureAt_).count(), busy - busyAt_); }
+                pictureAt_ = now;
+                busyAt_ = busy;
+                return pictureSize_.scale();
+            }
 
             static float aspectOf(const gfx::Viewport& view)
             {
@@ -798,6 +853,9 @@ namespace CNA::Gameplay
             char16_t surrogate_ = 0;
             bool typing_ = false;
             Vector2 pointer_;
+            PictureSize pictureSize_;
+            std::chrono::steady_clock::time_point pictureAt_;
+            double busyAt_ = 0.0;
             std::optional<std::chrono::steady_clock::time_point> stillAt_;  ///< When the gamepad is to be still again.
             int wheel_ = 0;
             bool wheelKnown_ = false;
