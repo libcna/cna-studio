@@ -54,7 +54,9 @@
 #        define NOMINMAX
 #    endif
 #    include <windows.h>
-#elif !defined(__EMSCRIPTEN__)
+#elif defined(__EMSCRIPTEN__)
+#    include <emscripten/html5.h>
+#else
 #    include <cerrno>
 #    include <cstring>
 #    include <unistd.h>
@@ -540,6 +542,17 @@ namespace CNA::Gameplay
                 InputSnapshot devices;
                 // A script replaces the devices: what the machine's mouse does must not change a test.
                 if (run_.options.inputScript.empty() && getIsActiveProperty()) { devices = readDevices(wheel_, wheelKnown_, pointer_); }
+#if defined(__EMSCRIPTEN__)
+                // SDL gives the movement in the window's own points, of which a page twice as wide as the window has half as many for
+                // the same way of the mouse: on a large page one would turn slowly. As the page has it, it is the same everywhere.
+                double wide = 0.0, high = 0.0;
+                const xna::Rectangle window = getWindowProperty().getClientBoundsProperty();
+                if (window.Width > 0 && window.Height > 0 && emscripten_get_element_css_size("#canvas", &wide, &high) == EMSCRIPTEN_RESULT_SUCCESS)
+                {
+                    devices.moved = {devices.moved.x * static_cast<float>(wide / window.Width), devices.moved.y * static_cast<float>(high / window.Height)};
+                }
+#endif
+                moved_ = moved_ + devices.moved;
                 devices.typed = std::exchange(typed_, {});
                 run_.addScript(devices);
                 const auto& surface = getGraphicsDeviceProperty().getViewportProperty();
@@ -623,7 +636,8 @@ namespace CNA::Gameplay
 
             /**
              * @brief For whoever asks why the pointer or the whole screen is wrong on a machine: with CNA_GAME_SCREEN_STATS=N
-             * in the environment, every N frames how large the window, the picture and the desktop are, and where the pointer is.
+             * in the environment, every N frames how large the window, the picture and the desktop are, where the pointer is, and how far
+             * the mouse has gone in all while the game held it.
              */
             void reportScreen()
             {
@@ -637,7 +651,8 @@ namespace CNA::Gameplay
                 run_.log(LogLevel::Info, "frame " + std::to_string(run_.frames) + ": window " + by(window.Width, window.Height) + ", back buffer " + by(buffer.getBackBufferWidthProperty(), buffer.getBackBufferHeightProperty())
                                              + ", viewport " + by(view.getWidthProperty(), view.getHeightProperty()) + ", desktop " + by(desktop.getWidthProperty(), desktop.getHeightProperty())
                                              + (run_.session.world()->settings().flag("fullscreen") ? ", fullscreen" : ", in a window") + (getIsActiveProperty() ? "" : ", not active")
-                                             + ", pointer " + std::to_string(static_cast<int>(pointer_.x)) + "," + std::to_string(static_cast<int>(pointer_.y)));
+                                             + ", pointer " + std::to_string(static_cast<int>(pointer_.x)) + "," + std::to_string(static_cast<int>(pointer_.y))
+                                             + ", held mouse moved " + std::to_string(static_cast<int>(moved_.x)) + "," + std::to_string(static_cast<int>(moved_.y)));
             }
 
             /** @brief Holds the pointer and shakes the gamepad as the game wants. Studio's pause, and another window, get both back. */
@@ -859,6 +874,7 @@ namespace CNA::Gameplay
             char16_t surrogate_ = 0;
             bool typing_ = false;
             Vector2 pointer_;
+            Vector2 moved_;  ///< How far the mouse has gone in all while the game held it: for `reportScreen`.
             PictureSize pictureSize_;
             std::chrono::steady_clock::time_point pictureAt_;
             double busyAt_ = 0.0;

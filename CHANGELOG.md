@@ -66,7 +66,7 @@ CNA Studio 2 is an environment for making whole games, with an editor of its own
   again when there is time for it. What lies on the window stays sharp. Where the processor is what a picture waits
   for, a smaller one would gain nothing and is left alone.
 - **`CNA_GAME_SCREEN_STATS=60`** in the environment has a game say every sixty frames how large its window, its picture and
-  the desktop are, and where the pointer is.
+  the desktop are, where the pointer is, and how far the mouse has gone while the game held it.
 - **For a slow machine**: a game draws its scene smaller than the window and stretches it when the player's setting
   `renderScale` is below one, and what lies on the window stays sharp; a scene whose **Shadow Distance** is below
   nought has no shadows and pays for none; and with `CNA_GAME_FRAME_STATS=60` in the environment a game says every
@@ -124,6 +124,10 @@ CNA Studio 2 is an environment for making whole games, with an editor of its own
 
 ### Fixed
 
+- **In a browser the mouse turned the view slower the larger the page was.** A game that holds the mouse was told how far
+  it went in points of its own window, of which a page twice as wide has half as many for the same way of the hand. It
+  is told now as the page has it, on a page of any size; `CNA_GAME_SCREEN_STATS` says how far that was in all, and the
+  example Beacon is tried for it in a browser.
 - **A scene was heard before it was seen.** Its music and sounds began while its models and pictures were still being read,
   seconds before the first picture. They begin with it now; music that the scene before it had as well plays on.
 - **A game in 3D runs faster.** What stood beside or behind the camera was drawn into the shadow map although its shadow

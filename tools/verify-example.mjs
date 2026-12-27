@@ -50,10 +50,20 @@ try {
     const kept = () => page.evaluate(() => Object.fromEntries(Object.entries(localStorage)));
     const key = async (name) => { await page.keyboard.press(name, { delay: 120 }); await page.waitForTimeout(150); };
     const picture = (name) => page.screenshot({ path: join(pictures, `${name}.png`) });
+    // The game says every other picture how far the mouse has gone while it held it: see `reportScreen` in GameHost.cpp.
+    // Asked of the game before it starts, by a line put before its own script.
+    await page.route('**/index.js', async (route) => {
+        const script = await readFile(join(root, 'index.js'), 'utf8');
+        await route.fulfill({ contentType: types['.js'], body: `Module.preRun = [].concat(Module.preRun ?? [], () => { ENV.CNA_GAME_SCREEN_STATS = '2'; });\n${script}` });
+    });
+    const moved = () => {
+        const told = lines.findLast((line) => line.includes('held mouse moved'))?.match(/window (\d+)x\d+.*held mouse moved (-?\d+),(-?\d+)/);
+        return told ? { window: Number(told[1]), x: Number(told[2]), y: Number(told[3]) } : null;
+    };
 
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     await until('the menu', () => said("loaded scene 'Menu'") === 1);
-    await play({ page, until, said, kept, key, picture, problems });
+    await play({ page, until, said, kept, key, picture, moved, problems });
 } catch (error) {
     problems.push(error.message);
 } finally {
